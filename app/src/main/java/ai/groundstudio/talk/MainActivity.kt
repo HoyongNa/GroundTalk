@@ -108,7 +108,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 320
+        private const val CURRENT_APK_VERSION_CODE = 321
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
         private const val REQ_KEYGUARD_UNLOCK = 9403
@@ -117,6 +117,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     @Volatile private var lastUpdateCheckMs = 0L
     @Volatile private var pendingApkUpdateFile: File? = null
     @Volatile private var pendingApkVersionName: String = ""
+    @Volatile private var pendingApkVersionCode: Int = 0
+    @Volatile private var resumeInstallAfterSettings: Boolean = false
     private var privacyScreenEnabled: Boolean = true
     private var bioCancelSignal: CancellationSignal? = null
 
@@ -214,6 +216,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     deliverPendingPcCode()
+                    emitPendingUpdateBannerIfNeeded()
                 }
             }
         }
@@ -262,7 +265,41 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 )
             } catch (_: Throwable) {}
         }
-        checkAutoUpdateAsync()
+        restoreCachedPendingApkState()
+        checkAutoUpdateAsync(force = true)
+    }
+
+    private fun restoreCachedPendingApkState() {
+        try {
+            val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
+            val savedCode = prefs.getInt("pending_apk_code", 0)
+            val savedVer = prefs.getString("pending_apk_ver", "") ?: ""
+            val cached = File(File(cacheDir, "share"), "GroundTalk-update.apk")
+            if (savedCode <= CURRENT_APK_VERSION_CODE) {
+                if (cached.exists()) cached.delete()
+                prefs.edit().remove("pending_apk_code").remove("pending_apk_ver").apply()
+                pendingApkUpdateFile = null
+                pendingApkVersionName = ""
+                pendingApkVersionCode = 0
+            } else if (cached.exists() && cached.length() > 100_000L && savedVer.isNotEmpty()) {
+                pendingApkUpdateFile = cached
+                pendingApkVersionName = savedVer
+                pendingApkVersionCode = savedCode
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun emitPendingUpdateBannerIfNeeded() {
+        val f = pendingApkUpdateFile
+        val ver = pendingApkVersionName
+        if (pendingApkVersionCode > CURRENT_APK_VERSION_CODE && f != null && f.exists() && f.length() > 100_000L && ver.isNotEmpty()) {
+            runOnUiThread {
+                if (this::webView.isInitialized) {
+                    val safeVer = ver.replace("'", "")
+                    webView.evaluateJavascript("window.__gtOnApkUpdateReady && window.__gtOnApkUpdateReady('$safeVer')", null)
+                }
+            }
+        }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
@@ -272,9 +309,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun checkAutoUpdateAsync() {
+    private fun checkAutoUpdateAsync(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastUpdateCheckMs < 180_000L) return
+        if (!force && now - lastUpdateCheckMs < 60_000L) {
+            emitPendingUpdateBannerIfNeeded()
+            return
+        }
         lastUpdateCheckMs = now
         Thread {
             try {
@@ -342,26 +382,36 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 if (remoteApkCode > CURRENT_APK_VERSION_CODE && remoteApkUrl.startsWith("https://")) {
                     val shareDir = File(cacheDir, "share").apply { mkdirs() }
                     val apkFile = File(shareDir, "GroundTalk-update.apk")
-                    val ac = (URL(remoteApkUrl).openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = true
-                        connectTimeout = 10000
-                        readTimeout = 30000
-                    }
-                    if (ac.responseCode == 200) {
-                        ac.inputStream.use { inp -> FileOutputStream(apkFile).use { out -> inp.copyTo(out) } }
-                        ac.disconnect()
-                        if (apkFile.length() > 100_000L) {
-                            pendingApkUpdateFile = apkFile
-                            pendingApkVersionName = remoteVersion
-                            runOnUiThread {
-                                if (this::webView.isInitialized) {
-                                    val safeVer = remoteVersion.replace("'", "")
-                                    webView.evaluateJavascript("window.__gtOnApkUpdateReady && window.__gtOnApkUpdateReady('$safeVer')", null)
-                                }
-                            }
+                    val alreadyCached = pendingApkVersionCode == remoteApkCode && apkFile.exists() && apkFile.length() > 100_000L
+                    var ready = alreadyCached
+                    if (!alreadyCached) {
+                        val tmpFile = File(shareDir, "GroundTalk-update.tmp")
+                        val ac = (URL(remoteApkUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            connectTimeout = 10000
+                            readTimeout = 30000
                         }
-                    } else {
-                        ac.disconnect()
+                        if (ac.responseCode == 200) {
+                            ac.inputStream.use { inp -> FileOutputStream(tmpFile).use { out -> inp.copyTo(out) } }
+                            ac.disconnect()
+                            if (tmpFile.length() > 100_000L) {
+                                if (apkFile.exists()) apkFile.delete()
+                                tmpFile.renameTo(apkFile)
+                                ready = true
+                            }
+                        } else {
+                            ac.disconnect()
+                        }
+                    }
+                    if (ready && apkFile.exists() && apkFile.length() > 100_000L) {
+                        pendingApkUpdateFile = apkFile
+                        pendingApkVersionName = remoteVersion
+                        pendingApkVersionCode = remoteApkCode
+                        prefs.edit()
+                            .putInt("pending_apk_code", remoteApkCode)
+                            .putString("pending_apk_ver", remoteVersion)
+                            .apply()
+                        emitPendingUpdateBannerIfNeeded()
                     }
                 }
             } catch (_: Throwable) {}
@@ -581,7 +631,47 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
-        checkAutoUpdateAsync()
+        emitPendingUpdateBannerIfNeeded()
+        if (resumeInstallAfterSettings) {
+            resumeInstallAfterSettings = false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                launchPendingApkInstall()
+            }
+        }
+        checkAutoUpdateAsync(force = false)
+    }
+
+    private fun launchPendingApkInstall(): Boolean {
+        val f = pendingApkUpdateFile ?: return false
+        if (!f.exists() || f.length() < 100_000L) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                resumeInstallAfterSettings = true
+                runOnUiThread {
+                    val settingsIntent = Intent(
+                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(settingsIntent)
+                }
+                return true
+            }
+            val uri = Uri.Builder()
+                .scheme("content")
+                .authority(GroundTalkShareProvider.AUTHORITY)
+                .appendPath(f.name)
+                .build()
+            runOnUiThread {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(intent)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun applyPrivacyScreenFlag(enabled: Boolean) {
@@ -848,26 +938,21 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
 
         @JavascriptInterface
+        fun getAppVersionCode(): Int = CURRENT_APK_VERSION_CODE
+
+        @JavascriptInterface
+        fun getPendingUpdateVersion(): String {
+            val f = pendingApkUpdateFile
+            return if (pendingApkVersionCode > CURRENT_APK_VERSION_CODE && f != null && f.exists() && f.length() > 100_000L) {
+                pendingApkVersionName
+            } else ""
+        }
+
+        @JavascriptInterface
         fun installDownloadedUpdate(): Boolean {
-            val f = pendingApkUpdateFile ?: return false
-            if (!f.exists() || f.length() < 100_000L) return false
-            return try {
-                val uri = Uri.Builder()
-                    .scheme("content")
-                    .authority(GroundTalkShareProvider.AUTHORITY)
-                    .appendPath(f.name)
-                    .build()
-                runOnUiThread {
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    startActivity(intent)
-                }
-                true
-            } catch (_: Throwable) {
-                false
-            }
+            val ok = launchPendingApkInstall()
+            if (!ok) checkAutoUpdateAsync(force = true)
+            return ok
         }
 
         @JavascriptInterface

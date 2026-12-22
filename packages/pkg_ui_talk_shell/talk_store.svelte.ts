@@ -175,6 +175,8 @@ interface NativeBridge {
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   shareFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   installDownloadedUpdate?: () => boolean;
+  getAppVersionCode?: () => number;
+  getPendingUpdateVersion?: () => string;
   reloadApp?: () => void;
   vibrateTap?: () => void;
   getHardwareVaultSecret?: () => string;
@@ -341,6 +343,7 @@ class GroundTalkStore {
   lightboxPhoto = $state<{ file: TalkFilePayload; dataUrl: string } | null>(null);
   otaReadyVersion = $state<string>('');
   apkUpdateVersion = $state<string>('');
+  apkUpdateUrl = $state<string>('');
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Biometric Lock, PC Away Lock, Hardware Vault)
@@ -647,6 +650,7 @@ class GroundTalkStore {
           } else if (this.appLocked) {
             this.requestBiometricUnlock();
           }
+          this.checkPersistentUpdateStatus().catch(() => {});
           this.sweepExpiredMessages();
           this.connectAllMailboxes();
           if (!this.inviteTargetRoomId && !this.needsNameSetup && this.ambientNfcAllowed) {
@@ -680,6 +684,9 @@ class GroundTalkStore {
     }
 
     await this.discoverLiveRelay();
+    if (this.isNativeApk && !this.isPcMirrorMode) {
+      this.checkPersistentUpdateStatus().catch(() => {});
+    }
 
     if (this.isPcMirrorMode) {
       this.installPcActivityListeners();
@@ -962,10 +969,40 @@ class GroundTalkStore {
     this.lightboxPhoto = null;
   }
 
+  async checkPersistentUpdateStatus() {
+    if (!this.isNativeApk || this.isPcMirrorMode) return;
+    const native = this.getNative();
+    const pendingVer = native?.getPendingUpdateVersion?.() || '';
+    if (pendingVer) {
+      this.apkUpdateVersion = pendingVer;
+    }
+    const localCode = native?.getAppVersionCode ? Number(native.getAppVersionCode()) : 310;
+    try {
+      const r = await fetch(`${RELAY_DISCOVERY_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const cfg = await r.json() as { version?: string; apkVersionCode?: number; apkUrl?: string };
+      const remoteCode = Number(cfg?.apkVersionCode || 0);
+      if (remoteCode > localCode) {
+        this.apkUpdateVersion = String(cfg?.version || '최신');
+        if (cfg?.apkUrl) this.apkUpdateUrl = String(cfg.apkUrl);
+      } else if (remoteCode > 0 && localCode >= remoteCode) {
+        this.apkUpdateVersion = '';
+        this.apkUpdateUrl = '';
+      }
+    } catch {}
+  }
+
   applyAutoUpdate() {
     const native = this.getNative();
-    if (this.apkUpdateVersion && native?.installDownloadedUpdate) {
-      native.installDownloadedUpdate();
+    if (this.apkUpdateVersion) {
+      const launched = Boolean(native?.installDownloadedUpdate?.());
+      if (launched) return;
+      if (this.apkUpdateUrl) {
+        try { window.location.href = this.apkUpdateUrl; } catch {}
+        return;
+      }
+      this.showToast('업데이트 파일을 준비 중입니다. 잠시 후 다시 눌러주세요');
+      this.checkPersistentUpdateStatus().catch(() => {});
       return;
     }
     if (this.otaReadyVersion) {
