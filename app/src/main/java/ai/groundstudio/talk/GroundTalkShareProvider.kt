@@ -67,6 +67,7 @@ class GroundTalkShareProvider : ContentProvider() {
             n.endsWith(".png") -> "image/png"
             n.endsWith(".webp") -> "image/webp"
             n.endsWith(".pdf") -> "application/pdf"
+            n.endsWith(".apk") -> "application/vnd.android.package-archive"
             n.endsWith(".txt") -> "text/plain"
             else -> "application/octet-stream"
         }

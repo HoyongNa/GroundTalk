@@ -34,8 +34,8 @@ check('GT-03', 'Pure minimal UI (ZERO 나 혼자만의 금고, ZERO 모임방, Z
   !jsTxt.includes('모임방') &&
   !jsTxt.includes('봉인 ON') &&
   !jsTxt.includes('+ NFC 터치'));
-check('GT-04', 'Mandatory v2.3.0 features present (Separated Top Media/Files & Bottom Text, Lightbox Zoom, Export/Share, Front Name, Ambient NFC, +사람, QR PC, Emoticons, 5 Fonts)',
-  ['사진 · 파일이 여기에 표시됩니다', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '+ 사람', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
+check('GT-04', 'Mandatory v3.0.0 flagship features present (Separated Media/Text, 초대하기, Custom CNC Splitter, Lightbox Zoom, Export, Auto-Update, 5 Fonts)',
+  ['보낸 사진과 파일이 여기에 정리됩니다', '초대하기', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '방 이름 변경', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',
@@ -60,8 +60,14 @@ check('GT-07', '0-GC C11 crypto core self-test PASS', c11Ok, c11Detail);
 const pkgDirs = fs.readdirSync(path.join(ROOT, 'packages')).filter((d) => fs.existsSync(path.join(ROOT, 'packages', d, 'package.toml')));
 check('GT-08', 'Flat 1-Depth ROS2 packages declared (>=9)', pkgDirs.length >= 9, `${pkgDirs.length} packages`);
 const ktTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/MainActivity.kt'), 'utf8');
-check('GT-09', 'NFC ReaderMode silences platform buzz + native FileChooser, Save & Share',
-  ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS') && ktTxt.includes('onShowFileChooser') && ktTxt.includes('saveFileBase64') && ktTxt.includes('shareFileBase64'));
+check('GT-09', 'NFC silences buzz + 240Hz unbuffered touch + OTA/APK auto-update + FileChooser/Save/Share',
+  ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS') &&
+  ktTxt.includes('requestUnbufferedDispatch') &&
+  ktTxt.includes('checkAutoUpdateAsync') &&
+  ktTxt.includes('installDownloadedUpdate') &&
+  ktTxt.includes('onShowFileChooser') &&
+  ktTxt.includes('saveFileBase64') &&
+  ktTxt.includes('shareFileBase64'));
 check('GT-10', 'Real 120Hz Ruckig+acados WASM bundled in dist_ui/assets', Boolean(wasmFile), wasmFile || 'missing');
 
 for (const c of checks) {

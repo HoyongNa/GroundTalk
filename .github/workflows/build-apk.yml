@@ -63,7 +63,7 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_NAME="GroundTalk-v2.3.0-android.apk"
+          APK_NAME="GroundTalk-v3.0.0-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
@@ -73,11 +73,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_NAME="GroundTalk-v2.3.0-android.apk"
+          APK_NAME="GroundTalk-v3.0.0-android.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "$APK_NAME" --clobber
           else
             gh release create latest "$APK_NAME" \
-              --title "GroundTalk v2.3.0 — Separated Media/Files (Top 50%) & Text Chat (Bottom 50%)" \
+              --title "GroundTalk v3.0.0 — Flagship Swiss-White CNC Custom UI · Exact Ground Studio Splitter · Auto-Update" \
               --notes "Touch-only NFC auto-flip pairing (no passwords, no send/receive choice), multi-person NFC-invited rooms, family emoticons, 5 cognitive readability fonts, Me-Only Vault, and Zero-Storage RAM PC Mirror."
           fi

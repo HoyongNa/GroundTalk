@@ -1,6 +1,7 @@
 <script lang="ts">
-  // 1. IN: Full-Screen Interactive Photo Lightbox (Pinch-Zoom 1x..5x · Double-Tap Zoom · Save · Export)
+  // 1. IN: Commercial Full-Screen Interactive Photo Lightbox (Pinch-Zoom 1x..5x · Double-Tap · Save · Export)
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
 
   let item = $derived(talk.lightboxPhoto);
   let scale = $state(1);
@@ -77,17 +78,19 @@
   }
 </script>
 
-<!-- 3. OUT: Pure Black Full-Screen Zoomable Photo Viewer + Save + Export -->
+<!-- 3. OUT: Pure Black Flagship Zoom Viewer -->
 {#if item}
-  <div class="fixed inset-0 z-50 flex flex-col bg-black text-white select-none">
+  <div class="fixed inset-0 z-50 flex flex-col bg-[#09090b] text-white select-none">
     <div class="gt-safe-top flex h-14 shrink-0 items-center justify-between px-4">
-      <span class="truncate text-[14px] font-semibold text-white/80">{item.file.name}</span>
+      <span class="truncate text-[13.5px] font-medium text-white/75">{item.file.name}</span>
       <button
         type="button"
         onclick={() => talk.closePhotoLightbox()}
         aria-label="닫기"
-        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[18px] font-bold text-white hover:bg-white/20"
-      >✕</button>
+        class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/12 text-white transition hover:bg-white/22"
+      >
+        <TalkIcons name="close" size={18} />
+      </button>
     </div>
 
     <div
@@ -108,17 +111,23 @@
       />
     </div>
 
-    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-3 bg-black/80 px-4 py-3.5 backdrop-blur">
+    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-2.5 bg-[#09090b]/85 px-4 py-3.5 backdrop-blur">
       <button
         type="button"
         onclick={() => talk.saveReceivedFile(item.file)}
-        class="min-h-[46px] flex-1 cursor-pointer rounded-2xl bg-white/15 px-4 text-[15px] font-bold text-white hover:bg-white/25 active:scale-95"
-      >저장</button>
+        class="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-white/14 px-4 text-[14.5px] font-semibold text-white transition hover:bg-white/22 active:scale-95"
+      >
+        <TalkIcons name="download" size={16} />
+        <span>저장</span>
+      </button>
       <button
         type="button"
         onclick={() => talk.exportFile(item.file)}
-        class="min-h-[46px] flex-1 cursor-pointer rounded-2xl bg-white px-4 text-[15px] font-extrabold text-zinc-950 hover:bg-zinc-200 active:scale-95"
-      >내보내기</button>
+        class="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-white px-4 text-[14.5px] font-bold text-[#111113] transition hover:bg-zinc-200 active:scale-95"
+      >
+        <TalkIcons name="share" size={16} />
+        <span>내보내기</span>
+      </button>
     </div>
   </div>
 {/if}

@@ -23,6 +23,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -36,9 +37,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -90,9 +95,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val HW_KEY_ALIAS = "groundtalk_hw_identity_v1"
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
+        private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
+        private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
+        private const val CURRENT_APK_VERSION_CODE = 300
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
     }
+
+    @Volatile private var lastUpdateCheckMs = 0L
+    @Volatile private var pendingApkUpdateFile: File? = null
+    @Volatile private var pendingApkVersionName: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -225,6 +237,110 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         setContentView(rootBox)
         webView.loadUrl("https://$ASSET_HOST/")
+        checkAutoUpdateAsync()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev != null && ev.actionMasked == MotionEvent.ACTION_DOWN && this::webView.isInitialized) {
+            try { webView.requestUnbufferedDispatch(ev) } catch (_: Throwable) {}
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun checkAutoUpdateAsync() {
+        val now = System.currentTimeMillis()
+        if (now - lastUpdateCheckMs < 180_000L) return
+        lastUpdateCheckMs = now
+        Thread {
+            try {
+                val conn = (URL("$OTA_MANIFEST_URL?_t=$now").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 8000
+                    useCaches = false
+                }
+                if (conn.responseCode != 200) return@Thread
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(text)
+
+                // Tier 1: Silent Instant OTA Web UI Update (Same Origin, Zero APK Reinstall!)
+                val remoteUiHash = json.optString("uiHash", "").trim()
+                val remoteVersion = json.optString("version", "").trim()
+                val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
+                val localUiHash = try { prefs.getString("ui_hash", "") ?: "" } catch (_: Throwable) { "" }
+                val assetsArr = json.optJSONArray("uiAssets")
+                if (remoteUiHash.isNotEmpty() && remoteUiHash != localUiHash && assetsArr != null && assetsArr.length() > 0) {
+                    val stageDir = File(filesDir, "ota_ui_stage")
+                    stageDir.deleteRecursively()
+                    stageDir.mkdirs()
+                    var allOk = true
+                    for (i in 0 until assetsArr.length()) {
+                        val rel = assetsArr.optString(i, "").trimStart('/')
+                        if (rel.isEmpty() || rel.contains("..")) { allOk = false; break }
+                        val dst = File(stageDir, rel)
+                        dst.parentFile?.mkdirs()
+                        val fc = (URL("$OTA_BASE_URL$rel?_v=$remoteUiHash").openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 8000
+                            readTimeout = 15000
+                            useCaches = false
+                        }
+                        if (fc.responseCode != 200) { fc.disconnect(); allOk = false; break }
+                        fc.inputStream.use { inp -> FileOutputStream(dst).use { out -> inp.copyTo(out) } }
+                        fc.disconnect()
+                        if (dst.length() <= 0L) { allOk = false; break }
+                    }
+                    if (allOk) {
+                        val liveDir = File(filesDir, "ota_ui")
+                        val oldDir = File(filesDir, "ota_ui_old")
+                        oldDir.deleteRecursively()
+                        if (liveDir.exists()) liveDir.renameTo(oldDir)
+                        if (stageDir.renameTo(liveDir)) {
+                            oldDir.deleteRecursively()
+                            prefs.edit().putString("ui_hash", remoteUiHash).putString("ui_ver", remoteVersion).apply()
+                            runOnUiThread {
+                                if (this::webView.isInitialized) {
+                                    val safeVer = remoteVersion.replace("'", "")
+                                    webView.evaluateJavascript("window.__gtOnOtaUpdated && window.__gtOnOtaUpdated('$safeVer')", null)
+                                }
+                            }
+                        } else if (oldDir.exists()) {
+                            oldDir.renameTo(liveDir)
+                        }
+                    } else {
+                        stageDir.deleteRecursively()
+                    }
+                }
+
+                // Tier 2: Background Native APK Auto-Download when apkVersionCode > CURRENT_APK_VERSION_CODE
+                val remoteApkCode = json.optInt("apkVersionCode", 0)
+                val remoteApkUrl = json.optString("apkUrl", "").trim()
+                if (remoteApkCode > CURRENT_APK_VERSION_CODE && remoteApkUrl.startsWith("https://")) {
+                    val shareDir = File(cacheDir, "share").apply { mkdirs() }
+                    val apkFile = File(shareDir, "GroundTalk-update.apk")
+                    val ac = (URL(remoteApkUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 10000
+                        readTimeout = 30000
+                    }
+                    if (ac.responseCode == 200) {
+                        ac.inputStream.use { inp -> FileOutputStream(apkFile).use { out -> inp.copyTo(out) } }
+                        ac.disconnect()
+                        if (apkFile.length() > 100_000L) {
+                            pendingApkUpdateFile = apkFile
+                            pendingApkVersionName = remoteVersion
+                            runOnUiThread {
+                                if (this::webView.isInitialized) {
+                                    val safeVer = remoteVersion.replace("'", "")
+                                    webView.evaluateJavascript("window.__gtOnApkUpdateReady && window.__gtOnApkUpdateReady('$safeVer')", null)
+                                }
+                            }
+                        }
+                    } else {
+                        ac.disconnect()
+                    }
+                }
+            } catch (_: Throwable) {}
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -302,7 +418,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             else -> "application/octet-stream"
         }
         return try {
-            val stream = assets.open(clean)
+            val otaFile = File(File(filesDir, "ota_ui"), clean)
+            val stream = if (otaFile.exists() && otaFile.isFile) FileInputStream(otaFile) else assets.open(clean)
             WebResourceResponse(mime, "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), stream)
         } catch (_: Throwable) {
             WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -437,6 +554,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
+        checkAutoUpdateAsync()
     }
 
     override fun onPause() {
@@ -569,6 +687,38 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 true
             } catch (_: Throwable) {
                 false
+            }
+        }
+
+        @JavascriptInterface
+        fun installDownloadedUpdate(): Boolean {
+            val f = pendingApkUpdateFile ?: return false
+            if (!f.exists() || f.length() < 100_000L) return false
+            return try {
+                val uri = Uri.Builder()
+                    .scheme("content")
+                    .authority(GroundTalkShareProvider.AUTHORITY)
+                    .appendPath(f.name)
+                    .build()
+                runOnUiThread {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(intent)
+                }
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun reloadApp() {
+            runOnUiThread {
+                if (this@MainActivity::webView.isInitialized) {
+                    webView.loadUrl("https://$ASSET_HOST/")
+                }
             }
         }
 

@@ -1,0 +1,113 @@
+<script lang="ts">
+  // Custom Precision 1.7px Swiss-White Commercial Vector Icon System (Zero Raw Unicode Symbols!)
+  export type IconName =
+    | 'brand'
+    | 'back'
+    | 'dots'
+    | 'invite'
+    | 'attach'
+    | 'smile'
+    | 'send'
+    | 'photo'
+    | 'file'
+    | 'download'
+    | 'share'
+    | 'qr'
+    | 'close'
+    | 'check'
+    | 'nfc'
+    | 'update';
+
+  interface Props {
+    name: IconName;
+    size?: number;
+    class?: string;
+  }
+  let { name, size = 18, class: cls = '' }: Props = $props();
+</script>
+
+{#if name === 'brand'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" class={cls} aria-hidden="true">
+    <rect x="2" y="2" width="20" height="20" rx="6.5" fill="#111113" />
+    <circle cx="9.8" cy="12" r="4.1" stroke="#ffffff" stroke-width="1.8" />
+    <circle cx="14.2" cy="12" r="4.1" stroke="#ffffff" stroke-width="1.8" stroke-opacity="0.72" />
+    <circle cx="12" cy="12" r="1.4" fill="#10b981" />
+  </svg>
+{:else if name === 'back'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M15 5l-7 7 7 7" />
+  </svg>
+{:else if name === 'dots'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" class={cls}>
+    <circle cx="5.5" cy="12" r="1.65" />
+    <circle cx="12" cy="12" r="1.65" />
+    <circle cx="18.5" cy="12" r="1.65" />
+  </svg>
+{:else if name === 'invite'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <circle cx="9.5" cy="8" r="3.5" />
+    <path d="M3.5 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" />
+    <path d="M19 8v6M16 11h6" />
+  </svg>
+{:else if name === 'attach'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+{:else if name === 'smile'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+    <path d="M8.5 14.3c1 1.5 2.2 2.2 3.5 2.2s2.5-.7 3.5-2.2" />
+  </svg>
+{:else if name === 'send'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </svg>
+{:else if name === 'photo'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="3" y="4.5" width="18" height="15" rx="3" />
+    <circle cx="8.5" cy="9.5" r="1.4" />
+    <path d="M21 15.5l-4.5-4.5-6 6-2.5-2.5L3 19" />
+  </svg>
+{:else if name === 'file'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" />
+    <path d="M14 3v5h5" />
+  </svg>
+{:else if name === 'download'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14" />
+  </svg>
+{:else if name === 'share'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 15V4M7.5 8.5L12 4l4.5 4.5" />
+    <path d="M5 13v5a2 2 0 002 2h10a2 2 0 002-2v-5" />
+  </svg>
+{:else if name === 'qr'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.2" />
+    <rect x="14" y="3.5" width="6.5" height="6.5" rx="1.2" />
+    <rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2" />
+    <path d="M14 14h2.5v2.5H14zM18.5 14h2v2M14 18.5h2.5M18.5 18.5h2v2" />
+  </svg>
+{:else if name === 'close'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class={cls}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+{:else if name === 'check'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+{:else if name === 'nfc'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" class={cls}>
+    <rect x="6" y="3" width="12" height="18" rx="2.8" />
+    <path d="M9.5 10.2a3.6 3.6 0 015 0M10.7 12.5a1.9 1.9 0 012.6 0" />
+    <circle cx="12" cy="14.7" r="0.9" fill="currentColor" stroke="none" />
+  </svg>
+{:else if name === 'update'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M20 12a8 8 0 10-2.3 5.65" />
+    <path d="M20 4v5h-5" />
+  </svg>
+{/if}

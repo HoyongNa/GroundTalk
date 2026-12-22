@@ -166,6 +166,8 @@ interface NativeBridge {
   stopHardwareNfc?: () => void;
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   shareFileBase64?: (filename: string, mime: string, b64: string) => boolean;
+  installDownloadedUpdate?: () => boolean;
+  reloadApp?: () => void;
   vibrateTap?: () => void;
 }
 
@@ -311,6 +313,8 @@ class GroundTalkStore {
   fileSending = $state<boolean>(false);
   imeOpen = $state<boolean>(false);
   lightboxPhoto = $state<{ file: TalkFilePayload; dataUrl: string } | null>(null);
+  otaReadyVersion = $state<string>('');
+  apkUpdateVersion = $state<string>('');
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -534,9 +538,18 @@ class GroundTalkStore {
         __gtOnAppResume?: () => void;
         __gtOnDeepLinkPcCode?: (code: string) => void;
         __gtOnImeState?: (open: boolean) => void;
+        __gtOnOtaUpdated?: (ver: string) => void;
+        __gtOnApkUpdateReady?: (ver: string) => void;
       };
       w.__gtOnImeState = (open: boolean) => {
         this.imeOpen = Boolean(open);
+      };
+      w.__gtOnOtaUpdated = (ver: string) => {
+        this.otaReadyVersion = ver || '최신';
+        this.showToast(`새 UI 업데이트(${this.otaReadyVersion}) 준비됨`, 5000);
+      };
+      w.__gtOnApkUpdateReady = (ver: string) => {
+        this.apkUpdateVersion = ver || '최신';
       };
       w.__gtOnNativeNfcStatus = () => {};
       w.__gtOnNativeNfcServed = (tok: string) => {
@@ -702,6 +715,18 @@ class GroundTalkStore {
 
   closePhotoLightbox() {
     this.lightboxPhoto = null;
+  }
+
+  applyAutoUpdate() {
+    const native = this.getNative();
+    if (this.apkUpdateVersion && native?.installDownloadedUpdate) {
+      native.installDownloadedUpdate();
+      return;
+    }
+    if (this.otaReadyVersion) {
+      if (native?.reloadApp) native.reloadApp();
+      else window.location.reload();
+    }
   }
 
   updateBackgroundPhotoTransform(panX: number, panY: number, scale: number, persist: boolean) {
