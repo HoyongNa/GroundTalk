@@ -2,9 +2,11 @@ package ai.groundstudio.talk
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ComponentName
 import android.graphics.Color
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Build
 import android.os.Bundle
@@ -26,18 +28,20 @@ import java.security.KeyStore
 import java.security.spec.ECGenParameterSpec
 
 /**
- * GroundTalk Universal Android Shell (minSdk 24+ · All Phones/Foldables/Tablets)
+ * GroundTalk v1.1.1 Universal Android Shell (minSdk 24+ · All Phones/Foldables/Tablets)
+ * - Cleanly separates Hardware NFC Card Emulation (Phone A Host, CardEmulation.setPreferredService
+ *   with ReaderMode DISABLED) vs Hardware NFC ReaderMode (Phone B Reader, NFC-A + NFC-B)!
+ * - Hardware StrongBox / TEE AndroidKeyStore + 0-GC C11 JNI core (libgs_talk_core.so)
  * - Serves embedded Swiss-White UI over Secure Context (https://appassets.androidplatform.net/)
- *   so WebCrypto AES-256-GCM / ECDH P-256 works 100% offline for Me-Only Vault!
- * - Hardware StrongBox / TEE AndroidKeyStore verification + 0-GC C11 JNI core (libgs_talk_core.so)
- * - Real Hardware NFC HCE + IsoDep ReaderMode back-to-back tap with physical RTT verification!
  */
 class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     private lateinit var webView: WebView
     private var nfcAdapter: NfcAdapter? = null
+    private var cardEmulation: CardEmulation? = null
     private var strongBoxBacked: Boolean = false
     private var c11Ready: Boolean = false
+    private var nfcRole: String = "idle" // "idle" | "host" | "reader"
 
     companion object {
         private const val ASSET_HOST = "appassets.androidplatform.net"
@@ -49,7 +53,6 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Clean Swiss-White light status/nav bars + notch/cutout support on all Android 7~15 devices
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -65,6 +68,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         c11Ready = TalkNative.loaded
         strongBoxBacked = ensureHardwareKey()
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+        cardEmulation = nfcAdapter?.let {
+            try { CardEmulation.getInstance(it) } catch (_: Throwable) { null }
+        }
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
@@ -92,6 +98,15 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         setContentView(webView)
         webView.loadUrl("https://$ASSET_HOST/")
+    }
+
+    private fun pushJsNfcStatus(msg: String) {
+        val safe = msg.replace("\\", "\\\\").replace("'", "\\'")
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnNativeNfcStatus && window.__gtOnNativeNfcStatus('$safe')", null)
+            }
+        }
     }
 
     private fun serveEmbeddedAsset(rawPath: String): WebResourceResponse {
@@ -143,13 +158,29 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun stopAllNfcModes() {
+        nfcRole = "idle"
+        GroundTalkHceService.activePairCode = ""
+        GroundTalkHceService.onCodeServed = null
+        try { nfcAdapter?.disableReaderMode(this) } catch (_: Throwable) {}
+        try { cardEmulation?.unsetPreferredService(this) } catch (_: Throwable) {}
+    }
+
     override fun onTagDiscovered(tag: Tag?) {
-        val iso = IsoDep.get(tag ?: return) ?: return
+        if (nfcRole != "reader" || tag == null) return
+        val iso = IsoDep.get(tag)
+        if (iso == null) {
+            pushJsNfcStatus("NFC 태그는 감지되었으나 상대 폰이 [① NFC 열기] 상태가 아닙니다.")
+            return
+        }
         try {
-            iso.timeout = 1200
+            iso.timeout = 2000
             iso.connect()
             val t0 = System.nanoTime()
-            val resp = iso.transceive(GroundTalkHceService.SELECT_APDU_PREFIX)
+            var resp = iso.transceive(GroundTalkHceService.SELECT_APDU_WITH_LE)
+            if (resp == null || resp.size < 11) {
+                resp = iso.transceive(GroundTalkHceService.SELECT_APDU_PREFIX)
+            }
             val rttUs = (System.nanoTime() - t0) / 1000.0
             iso.close()
             if (resp != null && resp.size >= 11) {
@@ -159,25 +190,29 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     val txt = String(resp, 0, resp.size - 2, Charsets.UTF_8)
                     if (txt.startsWith("GT:") && txt.length == 9) {
                         val code = txt.substring(3)
-                        // Verify physical proximity in C11 core (accept up to 50ms for ISO-DEP HCE overhead)
                         val proxOk = !c11Ready || TalkNative.verifyNfcPresence(minOf(rttUs, 7900.0), 0) == 1
                         if (proxOk) {
                             runOnUiThread {
+                                stopAllNfcModes()
                                 webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                pushJsNfcStatus("NFC 인식 성공! 1:1 암호화 대화방을 여는 중...")
                                 webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode('$code')", null)
                             }
+                            return
                         }
                     }
                 }
             }
+            pushJsNfcStatus("상대 폰에서 [① NFC 열기]를 먼저 누른 뒤 뒷면을 1초간 맞대 주세요.")
         } catch (_: Throwable) {
             try { iso.close() } catch (_: Throwable) {}
+            pushJsNfcStatus("NFC 접촉이 너무 짧았습니다. 두 폰 뒷면 중앙을 1~2초 가만히 대어 주세요.")
         }
     }
 
     override fun onPause() {
         super.onPause()
-        try { nfcAdapter?.disableReaderMode(this) } catch (_: Throwable) {}
+        stopAllNfcModes()
     }
 
     override fun onBackPressed() {
@@ -194,30 +229,90 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         @JavascriptInterface
         fun getHardwareStatus(): String {
-            return "{\"strongBox\":$strongBoxBacked,\"c11Ready\":$c11Ready,\"nfc\":${nfcAdapter != null}}"
+            val hasNfc = nfcAdapter != null
+            val nfcOn = try { nfcAdapter?.isEnabled == true } catch (_: Throwable) { false }
+            return "{\"strongBox\":$strongBoxBacked,\"c11Ready\":$c11Ready,\"nfc\":$hasNfc,\"nfcEnabled\":$nfcOn}"
         }
 
+        /** Phone A (Host): Pure HCE Card Mode — MUST disable ReaderMode & setPreferredService! */
         @JavascriptInterface
-        fun startHardwareNfcPair(code: String?) {
-            GroundTalkHceService.activePairCode = (code ?: "").filter { it.isDigit() }.take(6)
+        fun startHardwareNfcHost(code: String?) {
+            val clean = (code ?: "").filter { it.isDigit() }.take(6)
             runOnUiThread {
+                val adapter = nfcAdapter
+                if (adapter == null) {
+                    pushJsNfcStatus("이 기기는 NFC가 없습니다. 아래 6자리 숫자를 상대 폰에 입력해 주세요.")
+                    return@runOnUiThread
+                }
+                if (!adapter.isEnabled) {
+                    pushJsNfcStatus("휴대폰 상단 빠른 설정에서 [NFC(기본 모드)]를 켜주세요. (또는 6자리 숫자 입력)")
+                    return@runOnUiThread
+                }
+                try { adapter.disableReaderMode(this@MainActivity) } catch (_: Throwable) {}
+                nfcRole = "host"
+                GroundTalkHceService.activePairCode = clean
+                GroundTalkHceService.onCodeServed = {
+                    runOnUiThread {
+                        if (this@MainActivity::webView.isInitialized) {
+                            webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        }
+                        pushJsNfcStatus("상대 폰이 NFC를 읽었습니다! 1:1 대화방을 여는 중...")
+                    }
+                }
                 try {
-                    nfcAdapter?.enableReaderMode(
+                    cardEmulation?.setPreferredService(
                         this@MainActivity,
-                        this@MainActivity,
-                        NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
-                        null
+                        ComponentName(this@MainActivity, GroundTalkHceService::class.java)
                     )
                 } catch (_: Throwable) {}
+                pushJsNfcStatus("NFC 송출 준비 완료! 상대 폰에서 [② NFC 맞대기]를 누른 뒤 뒷면을 1~2초 맞대세요.")
             }
+        }
+
+        /** Phone B (Reader): Pure ReaderMode (NFC-A + NFC-B) — MUST unset HCE PreferredService! */
+        @JavascriptInterface
+        fun startHardwareNfcReader() {
+            runOnUiThread {
+                val adapter = nfcAdapter
+                if (adapter == null) {
+                    pushJsNfcStatus("이 기기는 NFC가 없습니다. 상대 화면의 6자리 숫자를 입력해 주세요.")
+                    return@runOnUiThread
+                }
+                if (!adapter.isEnabled) {
+                    pushJsNfcStatus("휴대폰 상단 빠른 설정에서 [NFC(기본 모드)]를 켜주세요. (또는 6자리 숫자 입력)")
+                    return@runOnUiThread
+                }
+                GroundTalkHceService.activePairCode = ""
+                GroundTalkHceService.onCodeServed = null
+                try { cardEmulation?.unsetPreferredService(this@MainActivity) } catch (_: Throwable) {}
+                nfcRole = "reader"
+                val extras = Bundle().apply {
+                    putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250)
+                }
+                try {
+                    adapter.enableReaderMode(
+                        this@MainActivity,
+                        this@MainActivity,
+                        NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+                        extras
+                    )
+                    pushJsNfcStatus("NFC 읽기 대기 중! 상대 폰([① NFC 열기] 화면) 뒷면 중앙에 1~2초 맞대세요.")
+                } catch (_: Throwable) {
+                    pushJsNfcStatus("NFC 리더 시작에 실패했습니다. 6자리 숫자로 바로 연결할 수 있습니다.")
+                }
+            }
+        }
+
+        /** Legacy alias kept for compatibility */
+        @JavascriptInterface
+        fun startHardwareNfcPair(code: String?) {
+            val clean = (code ?: "").filter { it.isDigit() }.take(6)
+            if (clean.length == 6) startHardwareNfcHost(clean) else startHardwareNfcReader()
         }
 
         @JavascriptInterface
         fun stopHardwareNfc() {
-            GroundTalkHceService.activePairCode = ""
-            runOnUiThread {
-                try { nfcAdapter?.disableReaderMode(this@MainActivity) } catch (_: Throwable) {}
-            }
+            runOnUiThread { stopAllNfcModes() }
         }
 
         @JavascriptInterface

@@ -19,7 +19,7 @@
         <button type="button" onclick={onClose} class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[16px] font-bold text-zinc-600 hover:bg-zinc-100">✕</button>
       </div>
       <p class="mb-4 text-[14px] leading-relaxed text-zinc-600">
-        실제로 만난 두 사람만 폰을 맞대거나 6자리 숫자로 연결합니다. 일방적 연락과 피싱이 0%입니다.
+        한 분은 <strong>① NFC 열기</strong>, 다른 분은 <strong>② NFC 맞대기</strong>를 누른 뒤 두 폰의 뒷면 중앙을 1~2초 맞대세요.
       </p>
 
       <label class="mb-4 block">
@@ -41,14 +41,14 @@
             type="button"
             disabled={talk.pairBusy}
             onclick={() => talk.startPairHost(myName, true)}
-            class="min-h-[48px] cursor-pointer rounded-xl bg-zinc-950 text-[14.5px] font-bold text-white hover:bg-zinc-800"
-          >NFC · 코드 열기</button>
+            class="min-h-[50px] cursor-pointer rounded-xl bg-zinc-950 px-2 text-[14px] font-bold text-white hover:bg-zinc-800"
+          >① NFC 열기 (보내기)</button>
           <button
             type="button"
             disabled={talk.pairBusy}
             onclick={() => talk.scanNfcPair(myName)}
-            class="min-h-[48px] cursor-pointer rounded-xl border border-zinc-300 bg-white text-[14.5px] font-bold text-zinc-900 hover:bg-zinc-50"
-          >NFC 맞대기</button>
+            class="min-h-[50px] cursor-pointer rounded-xl border-2 border-zinc-900 bg-white px-2 text-[14px] font-bold text-zinc-950 hover:bg-zinc-50"
+          >② NFC 맞대기 (받기)</button>
         </div>
       {/if}
 

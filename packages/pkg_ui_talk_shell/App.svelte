@@ -27,7 +27,7 @@
 
   let roomList = $derived(talk.isPcMirrorMode ? talk.pcRooms : talk.rooms);
   let fontLabel = $derived(talk.fontScale === 'normal' ? '글자 보통' : (talk.fontScale === 'large' ? '글자 크게' : '글자 아주크게'));
-  let apkUrl = $derived(talk.apiUrl('/download/GroundTalk-v1.1.0-android.apk'));
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v1.1.1-android.apk';
 
   function openRoom(id: string) {
     talk.selectRoom(id);
@@ -162,7 +162,7 @@
   </div>
 
   {#if !talk.isPcMirrorMode}
-    <TouchPairModal open={talk.modal === 'pair'} onClose={() => { talk.modal = 'none'; }} />
-    <PcMirrorModal open={talk.modal === 'pc_mirror'} onClose={() => { talk.modal = 'none'; }} />
+    <TouchPairModal open={talk.modal === 'pair'} onClose={() => talk.closeModals()} />
+    <PcMirrorModal open={talk.modal === 'pc_mirror'} onClose={() => talk.closeModals()} />
   {/if}
 {/if}

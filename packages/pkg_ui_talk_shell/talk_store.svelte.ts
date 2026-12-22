@@ -61,6 +61,8 @@ export type FontScaleLevel = 'normal' | 'large' | 'xlarge';
 interface NativeBridge {
   getRelayUrl?: () => string;
   getHardwareStatus?: () => string;
+  startHardwareNfcHost?: (code: string) => void;
+  startHardwareNfcReader?: () => void;
   startHardwareNfcPair?: (code: string) => void;
   stopHardwareNfc?: () => void;
   vibrateTap?: () => void;
@@ -206,9 +208,16 @@ class GroundTalkStore {
       } catch {}
     }
 
-    // Hook for Android Native Hardware NFC tap callback
+    // Hooks for Android Native Hardware NFC tap & live status feedback
     if (typeof window !== 'undefined') {
-      (window as unknown as { __gtOnNativeNfcCode?: (code: string) => void }).__gtOnNativeNfcCode = (code: string) => {
+      const w = window as unknown as {
+        __gtOnNativeNfcCode?: (code: string) => void;
+        __gtOnNativeNfcStatus?: (msg: string) => void;
+      };
+      w.__gtOnNativeNfcStatus = (msg: string) => {
+        if (msg) this.pairStatus = msg;
+      };
+      w.__gtOnNativeNfcCode = (code: string) => {
         if (code && code.length === 6) {
           this.modal = 'pair';
           this.joinPairByCode(code, this.myAlias || '나', true);
@@ -532,8 +541,10 @@ class GroundTalkStore {
       this.pairCode = d.code;
       this.pairStatus = '상대방 폰 뒷면과 맞대거나, 아래 큰 6자리 숫자를 상대 폰에 입력해 주세요.';
 
-      // Native Android Hardware NFC HCE broadcast if inside APK
-      this.getNative()?.startHardwareNfcPair?.(d.code);
+      // Native Android Hardware NFC HCE Card Mode (ReaderMode OFF, PreferredService ON!)
+      const native = this.getNative();
+      if (native?.startHardwareNfcHost) native.startHardwareNfcHost(d.code);
+      else native?.startHardwareNfcPair?.(d.code);
 
       if (nfcMode && 'NDEFReader' in window) {
         try {
@@ -597,9 +608,19 @@ class GroundTalkStore {
   }
 
   async scanNfcPair(myName: string) {
-    if (this.getNative()?.startHardwareNfcPair) {
+    this.setMyAlias(myName);
+    const native = this.getNative();
+    if (native?.startHardwareNfcReader) {
+      this.pairCode = '';
+      this.pairEs?.close();
+      this.pairEs = null;
+      this.pairStatus = 'NFC 읽기 대기 중 — 상대 폰([① NFC 열기] 화면) 뒷면 중앙에 1~2초 맞대세요.';
+      native.startHardwareNfcReader();
+      return;
+    }
+    if (native?.startHardwareNfcPair) {
       this.pairStatus = '상대방 폰 뒷면에 가까이 대어 주세요 (하드웨어 NFC 수신 대기 중)...';
-      this.getNative()?.startHardwareNfcPair?.('');
+      native.startHardwareNfcPair('');
       return;
     }
     if (!('NDEFReader' in window)) {
@@ -629,6 +650,15 @@ class GroundTalkStore {
     } catch {
       this.pairStatus = 'NFC를 켜거나 아래 6자리 숫자로 바로 연결해 주세요.';
     }
+  }
+
+  closeModals() {
+    this.modal = 'none';
+    this.pairCode = '';
+    this.pairStatus = '';
+    this.pairEs?.close();
+    this.pairEs = null;
+    this.getNative()?.stopHardwareNfc?.();
   }
 
   private async createPairedRoom(
