@@ -58,26 +58,39 @@
       if (talk.inviteTargetRoomId) { talk.cancelRoomInvite(); return true; }
       return false;
     };
+    return () => {
+      talk.chatBackHandler = null;
+    };
+  });
+
+  $effect(() => {
+    const el = splitContainerEl;
+    if (!el) return;
     const syncH = () => {
-      if (splitContainerEl && splitContainerEl.clientHeight > 60) {
-        containerHeight = splitContainerEl.clientHeight;
-      }
+      const h = el.clientHeight;
+      if (h > 60) containerHeight = h;
     };
     syncH();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncH) : null;
-    if (ro && splitContainerEl) ro.observe(splitContainerEl);
+    ro?.observe(el);
     window.addEventListener('resize', syncH);
     return () => {
-      talk.chatBackHandler = null;
       ro?.disconnect();
       window.removeEventListener('resize', syncH);
     };
   });
 
   $effect(() => {
-    if (splitContainerEl && splitContainerEl.clientHeight > 60) {
-      containerHeight = splitContainerEl.clientHeight;
-    }
+    void showEmoticons;
+    void talk.imeOpen;
+    void talk.inviteTargetRoomId;
+    tick().then(() => {
+      requestAnimationFrame(() => {
+        if (splitContainerEl && splitContainerEl.clientHeight > 60) {
+          containerHeight = splitContainerEl.clientHeight;
+        }
+      });
+    });
   });
 
   $effect(() => {
