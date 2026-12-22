@@ -161,6 +161,7 @@ interface NativeBridge {
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
 const VAULT_BLOB_STORAGE = 'gt_device_vault_blob_v1';
 const MY_ALIAS_STORAGE = 'gt_my_alias_v1';
+const MY_ALIAS_SET_STORAGE = 'gt_my_alias_set_v1';
 const MY_DEVICE_ID_STORAGE = 'gt_my_device_id_v1';
 const FONT_SCALE_STORAGE = 'gt_font_scale_v1';
 const FONT_FAMILY_STORAGE = 'gt_font_family_v1';
@@ -177,6 +178,7 @@ class GroundTalkStore {
   fontScale = $state<FontScaleLevel>(this.loadFontScale());
   fontFamily = $state<CognitiveFontId>(this.loadFontFamily());
   myAlias = $state<string>(this.loadMyAlias());
+  needsNameSetup = $state<boolean>(this.checkNeedsNameSetup());
   myDeviceId = this.loadMyDeviceId();
   rooms = $state<TalkRoom[]>([]);
   activeRoomId = $state<string>('vault_me');
@@ -209,7 +211,9 @@ class GroundTalkStore {
   pcActiveRoomId = $state<string>('vault_me');
 
   private deviceVaultKey: CryptoKey | null = null;
-  private mailboxSources = new Map<string, EventSource>();
+  private mailboxWaitAbort: AbortController | null = null;
+  private mailboxWaitGen = 0;
+  private seenBlobIds: string[] = [];
   private pairEs: EventSource | null = null;
   private pairKeyPair: EphemeralKeyPair | null = null;
   private activePairToken = '';
@@ -218,7 +222,8 @@ class GroundTalkStore {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private handledPairTokens = new Set<string>();
   private nfcCooldownUntil = 0;
-  private mirrorEs: EventSource | null = null;
+  private mirrorWaitAbort: AbortController | null = null;
+  private mirrorWaitGen = 0;
   private mirrorAesKey: CryptoKey | null = null;
   private pcKeyPair: EphemeralKeyPair | null = null;
   private pcIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -305,9 +310,9 @@ class GroundTalkStore {
   private loadMyAlias(): string {
     if (this.isPcMirrorMode) return '';
     try {
-      return localStorage.getItem(MY_ALIAS_STORAGE) || '나';
+      return localStorage.getItem(MY_ALIAS_STORAGE) || '';
     } catch {
-      return '나';
+      return '';
     }
   }
 
@@ -325,11 +330,38 @@ class GroundTalkStore {
     }
   }
 
+  private checkNeedsNameSetup(): boolean {
+    if (this.isPcMirrorMode) return false;
+    try {
+      const done = localStorage.getItem(MY_ALIAS_SET_STORAGE) === '1';
+      const alias = (localStorage.getItem(MY_ALIAS_STORAGE) || '').trim();
+      return !done || !alias || alias === '나';
+    } catch {
+      return false;
+    }
+  }
+
+  completeNameSetup(name: string) {
+    const clean = name.trim().slice(0, 20);
+    if (!clean) return;
+    this.myAlias = clean;
+    this.needsNameSetup = false;
+    try {
+      localStorage.setItem(MY_ALIAS_STORAGE, clean);
+      localStorage.setItem(MY_ALIAS_SET_STORAGE, '1');
+    } catch {}
+    this.getNative()?.vibrateTap?.();
+    this.ensureAmbientNfcSession(true);
+  }
+
   setMyAlias(name: string) {
     const clean = name.trim().slice(0, 20) || '나';
     this.myAlias = clean;
     if (!this.isPcMirrorMode) {
-      try { localStorage.setItem(MY_ALIAS_STORAGE, clean); } catch {}
+      try {
+        localStorage.setItem(MY_ALIAS_STORAGE, clean);
+        if (clean !== '나') localStorage.setItem(MY_ALIAS_SET_STORAGE, '1');
+      } catch {}
     }
   }
 
@@ -388,8 +420,11 @@ class GroundTalkStore {
         }
       };
       w.__gtOnAppResume = () => {
-        if (!this.isPcMirrorMode && !this.inviteTargetRoomId) {
-          this.ensureAmbientNfcSession(true);
+        if (!this.isPcMirrorMode) {
+          this.connectAllMailboxes();
+          if (!this.inviteTargetRoomId && !this.needsNameSetup) {
+            this.ensureAmbientNfcSession(true);
+          }
         }
       };
       w.__gtOnDeepLinkPcCode = (code: string) => {
@@ -572,25 +607,64 @@ class GroundTalkStore {
     this.startRoomInviteNfc(id);
   }
 
-  /* ── Blind Mailbox Real-Time SSE Sync (1:1 & Multi-Person) ── */
+  /* ── Blind Mailbox Real-Time Event-Driven Long-Poll Push (Zero Cloudflare Buffering!) ── */
   private connectAllMailboxes() {
-    for (const r of this.rooms) {
-      if ((r.kind === 'peer_1to1' || r.kind === 'group_nfc') && !r.burned && r.recvMailboxId) {
-        this.subscribeMailbox(r);
+    if (this.isPcMirrorMode) return;
+    this.mailboxWaitAbort?.abort();
+    this.mailboxWaitAbort = null;
+    const gen = ++this.mailboxWaitGen;
+    const activeIds = this.rooms
+      .filter((r) => (r.kind === 'peer_1to1' || r.kind === 'group_nfc') && !r.burned && r.recvMailboxId)
+      .map((r) => r.recvMailboxId);
+    if (activeIds.length === 0) return;
+
+    const runLoop = async () => {
+      while (gen === this.mailboxWaitGen) {
+        const ids = this.rooms
+          .filter((r) => (r.kind === 'peer_1to1' || r.kind === 'group_nfc') && !r.burned && r.recvMailboxId)
+          .map((r) => r.recvMailboxId);
+        if (ids.length === 0) return;
+        const ac = new AbortController();
+        this.mailboxWaitAbort = ac;
+        try {
+          const seenParam = this.seenBlobIds.slice(-96).join(',');
+          const qs = `ids=${encodeURIComponent(ids.join(','))}${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
+          const res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
+            cache: 'no-store',
+            signal: ac.signal,
+          });
+          if (gen !== this.mailboxWaitGen) return;
+          if (res.ok) {
+            const d = await res.json() as { ok: boolean; items?: Record<string, Array<{ id: string; blob: string }>> };
+            if (d?.ok && d.items) {
+              for (const [mbId, list] of Object.entries(d.items)) {
+                const room = this.rooms.find((r) => r.recvMailboxId === mbId && !r.burned);
+                if (!room) continue;
+                for (const item of list) {
+                  if (!this.seenBlobIds.includes(item.id)) {
+                    this.seenBlobIds.push(item.id);
+                    if (this.seenBlobIds.length > 128) this.seenBlobIds.shift();
+                  }
+                  await this.handleIncomingBlob(room.id, item.id, item.blob);
+                }
+              }
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        } catch (e) {
+          if (gen !== this.mailboxWaitGen) return;
+          if ((e as Error)?.name !== 'AbortError') {
+            await new Promise((r) => setTimeout(r, 1800));
+          }
+        }
       }
-    }
+    };
+    runLoop();
   }
 
-  private subscribeMailbox(room: TalkRoom) {
-    if (this.mailboxSources.has(room.id) || room.burned || !room.recvMailboxId) return;
-    const es = new EventSource(this.apiUrl(`/api/mailbox/stream?id=${encodeURIComponent(room.recvMailboxId)}`));
-    es.addEventListener('blob', async (ev: MessageEvent) => {
-      try {
-        const item = JSON.parse(ev.data) as { id: string; blob: string };
-        await this.handleIncomingBlob(room.id, item.id, item.blob);
-      } catch {}
-    });
-    this.mailboxSources.set(room.id, es);
+  private subscribeMailbox(_room: TalkRoom) {
+    this.connectAllMailboxes();
   }
 
   private async handleIncomingBlob(roomId: string, blobId: string, blob: string) {
@@ -630,9 +704,7 @@ class GroundTalkStore {
           prevHash: payload.prevHash,
         },
       ];
-      const es = this.mailboxSources.get(room.id);
-      es?.close();
-      this.mailboxSources.delete(room.id);
+      this.connectAllMailboxes();
     } else {
       room.lastHash = payload.msgHash;
       room.updatedAt = payload.ts;
@@ -739,14 +811,11 @@ class GroundTalkStore {
       } catch {}
     }
 
-    const es = this.mailboxSources.get(room.id);
-    es?.close();
-    this.mailboxSources.delete(room.id);
-
     room.burned = true;
     room.secretB64 = '';
     room.sendMailboxId = '';
     room.recvMailboxId = '';
+    this.connectAllMailboxes();
     room.messages = [
       ...room.messages,
       {
@@ -905,10 +974,7 @@ class GroundTalkStore {
       room.recvMailboxId = mailboxId;
       room.safetyCode = safetyCode;
       room.memberCount = 2;
-      const oldEs = this.mailboxSources.get(room.id);
-      oldEs?.close();
-      this.mailboxSources.delete(room.id);
-      this.subscribeMailbox(room);
+      this.connectAllMailboxes();
       this.rooms = [...this.rooms];
       await this.persistVault();
     }
@@ -1184,30 +1250,58 @@ class GroundTalkStore {
       this.mirrorPcLabel = d.pcLabel || 'PC 브라우저';
       this.mirrorLinked = true;
 
-      this.mirrorEs?.close();
-      const es = new EventSource(this.apiUrl(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=phone`));
-      this.mirrorEs = es;
-      es.addEventListener('frame', async (ev: MessageEvent) => {
-        if (!this.mirrorAesKey) return;
-        try {
-          const f = JSON.parse(ev.data) as { cipher: string };
-          const cmd = await decryptJson<{ cmd: string; roomId?: string; text?: string; sealed?: boolean; stickerId?: string }>(this.mirrorAesKey, f.cipher);
-          if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
-            await this.sendMessage(cmd.text || '', Boolean(cmd.sealed), cmd.roomId, cmd.stickerId);
-          }
-        } catch {}
-      });
-      es.addEventListener('burned', () => {
-        this.clearPhoneMirrorState();
-      });
-
+      this.startPhoneMirrorWaitLoop(d.sid);
       await this.pushSnapshotToPc();
       this.modal = 'none';
+      this.showToast('PC와 안전하게 연결되었습니다');
     } catch (e) {
       this.mirrorError = e instanceof Error ? e.message : String(e);
     } finally {
       this.mirrorBusy = false;
     }
+  }
+
+  private startPhoneMirrorWaitLoop(sid: string) {
+    this.mirrorWaitAbort?.abort();
+    const gen = ++this.mirrorWaitGen;
+    const loop = async () => {
+      while (gen === this.mirrorWaitGen && this.mirrorLinked && this.mirrorSid === sid) {
+        const ac = new AbortController();
+        this.mirrorWaitAbort = ac;
+        try {
+          const r = await fetch(this.apiUrl(`/api/mirror/wait?sid=${encodeURIComponent(sid)}&role=phone&linked=1`), {
+            cache: 'no-store',
+            signal: ac.signal,
+          });
+          if (gen !== this.mirrorWaitGen) return;
+          if (r.status === 404) {
+            this.clearPhoneMirrorState();
+            return;
+          }
+          if (r.ok) {
+            const d = await r.json() as { ok: boolean; burned?: boolean; frames?: Array<{ cipher: string }> };
+            if (d.burned) {
+              this.clearPhoneMirrorState();
+              return;
+            }
+            if (d.frames && this.mirrorAesKey) {
+              for (const f of d.frames) {
+                const cmd = await decryptJson<{ cmd: string; roomId?: string; text?: string; sealed?: boolean; stickerId?: string }>(this.mirrorAesKey, f.cipher);
+                if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
+                  await this.sendMessage(cmd.text || '', true, cmd.roomId, cmd.stickerId);
+                }
+              }
+            }
+          } else {
+            await new Promise((res) => setTimeout(res, 1500));
+          }
+        } catch (e) {
+          if (gen !== this.mirrorWaitGen) return;
+          if ((e as Error)?.name !== 'AbortError') await new Promise((res) => setTimeout(res, 1500));
+        }
+      }
+    };
+    loop();
   }
 
   private async pushSnapshotToPc() {
@@ -1248,8 +1342,9 @@ class GroundTalkStore {
   }
 
   private clearPhoneMirrorState() {
-    this.mirrorEs?.close();
-    this.mirrorEs = null;
+    this.mirrorWaitGen += 1;
+    this.mirrorWaitAbort?.abort();
+    this.mirrorWaitAbort = null;
     this.mirrorAesKey = null;
     this.mirrorSid = '';
     this.mirrorLinked = false;
@@ -1268,38 +1363,59 @@ class GroundTalkStore {
     });
     const d = await r.json();
     if (!d.ok) return;
-    this.mirrorSid = d.sid;
+    const sid = String(d.sid);
+    this.mirrorSid = sid;
     this.pcCode = d.code;
 
-    const es = new EventSource(this.apiUrl(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=pc`));
-    this.mirrorEs = es;
-    es.addEventListener('linked', async (ev: MessageEvent) => {
-      if (!this.pcKeyPair) return;
-      try {
-        const data = JSON.parse(ev.data) as { phonePub: string };
-        this.mirrorAesKey = await deriveMirrorAesKey(this.pcKeyPair.privKey, data.phonePub);
-        this.pcLinked = true;
-        this.pcCode = '';
-        this.touchPcActivity();
-      } catch {}
-    });
-    es.addEventListener('frame', async (ev: MessageEvent) => {
-      if (!this.mirrorAesKey) return;
-      try {
-        const f = JSON.parse(ev.data) as { cipher: string };
-        const msg = await decryptJson<{ kind: string; snap?: MirrorSnapshot }>(this.mirrorAesKey, f.cipher);
-        if (msg?.kind === 'snapshot' && msg.snap) {
-          this.pcRooms = msg.snap.rooms;
-          if (!this.pcRooms.some((x) => x.id === this.pcActiveRoomId)) {
-            this.pcActiveRoomId = msg.snap.activeRoomId || this.pcRooms[0]?.id || 'vault_me';
+    const gen = ++this.mirrorWaitGen;
+    const loop = async () => {
+      while (gen === this.mirrorWaitGen && this.mirrorSid === sid) {
+        const ac = new AbortController();
+        this.mirrorWaitAbort = ac;
+        try {
+          const res = await fetch(
+            this.apiUrl(`/api/mirror/wait?sid=${encodeURIComponent(sid)}&role=pc&linked=${this.pcLinked ? '1' : '0'}`),
+            { cache: 'no-store', signal: ac.signal }
+          );
+          if (gen !== this.mirrorWaitGen) return;
+          if (res.status === 404) {
+            this.wipePcRam(true, '스마트폰에서 PC 연결을 종료했습니다. PC 메모리가 즉시 소거되었습니다.');
+            return;
           }
-          this.touchPcActivity();
+          if (res.ok) {
+            const data = await res.json() as { ok: boolean; burned?: boolean; linked?: boolean; phonePub?: string; frames?: Array<{ cipher: string }> };
+            if (data.burned) {
+              this.wipePcRam(true, '스마트폰에서 PC 연결을 종료했습니다. PC 메모리가 즉시 소거되었습니다.');
+              return;
+            }
+            if (!this.pcLinked && data.linked && data.phonePub && this.pcKeyPair) {
+              this.mirrorAesKey = await deriveMirrorAesKey(this.pcKeyPair.privKey, data.phonePub);
+              this.pcLinked = true;
+              this.pcCode = '';
+              this.touchPcActivity();
+            }
+            if (data.frames && this.mirrorAesKey) {
+              for (const f of data.frames) {
+                const msg = await decryptJson<{ kind: string; snap?: MirrorSnapshot }>(this.mirrorAesKey, f.cipher);
+                if (msg?.kind === 'snapshot' && msg.snap) {
+                  this.pcRooms = msg.snap.rooms;
+                  if (!this.pcRooms.some((x) => x.id === this.pcActiveRoomId)) {
+                    this.pcActiveRoomId = msg.snap.activeRoomId || this.pcRooms[0]?.id || 'vault_me';
+                  }
+                  this.touchPcActivity();
+                }
+              }
+            }
+          } else {
+            await new Promise((res2) => setTimeout(res2, 1500));
+          }
+        } catch (e) {
+          if (gen !== this.mirrorWaitGen) return;
+          if ((e as Error)?.name !== 'AbortError') await new Promise((res2) => setTimeout(res2, 1500));
         }
-      } catch {}
-    });
-    es.addEventListener('burned', () => {
-      this.wipePcRam(true, '스마트폰에서 PC 연결을 종료했습니다. PC 메모리가 즉시 소거되었습니다.');
-    });
+      }
+    };
+    loop();
 
     window.addEventListener('beforeunload', () => {
       if (this.mirrorSid) {
@@ -1331,8 +1447,9 @@ class GroundTalkStore {
 
   private wipePcRam(showNotice: boolean, notice = '') {
     if (this.pcIdleTimer) { clearTimeout(this.pcIdleTimer); this.pcIdleTimer = null; }
-    this.mirrorEs?.close();
-    this.mirrorEs = null;
+    this.mirrorWaitGen += 1;
+    this.mirrorWaitAbort?.abort();
+    this.mirrorWaitAbort = null;
     this.mirrorAesKey = null;
     this.pcKeyPair = null;
     this.mirrorSid = '';

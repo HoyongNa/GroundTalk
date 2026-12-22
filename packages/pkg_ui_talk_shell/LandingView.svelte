@@ -93,6 +93,6 @@
   </main>
 
   <footer class="border-t border-zinc-200/80 py-8 text-center text-[13px] text-zinc-400">
-    GroundTalk v1.3.0 · Zero-Server Ambient NFC E2E Protocol · Ground Studio
+    GroundTalk v1.4.0 · Zero-Server Ambient NFC E2E Protocol · Ground Studio
   </footer>
 </div>

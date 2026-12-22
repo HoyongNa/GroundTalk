@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: Ultra-Clean Chat Pane (Inline Rename · Family Emoticons · Quiet Invite)
+  // 1. IN: Ultra-Clean Chat Pane (Inline Rename · Smart Emoticon/Send Single Button)
   import { tick } from 'svelte';
   import { TALK_EMOTICONS, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
 
@@ -7,15 +7,14 @@
   let { onBack }: Props = $props();
 
   let draft = $state('');
-  let sealNext = $state(false);
   let showEmoticons = $state(false);
   let confirmBurn = $state(false);
   let editingName = $state(false);
   let nameDraft = $state('');
-  let inspectedHashId = $state<string | null>(null);
   let scrollEl = $state<HTMLDivElement | null>(null);
 
   let room = $derived(talk.activeRoom);
+  let hasText = $derived(draft.trim().length > 0);
 
   $effect(() => {
     void room?.id;
@@ -47,18 +46,15 @@
   async function submit() {
     const txt = draft.trim();
     if (!txt || !room || room.burned) return;
-    const s = sealNext;
     draft = '';
-    sealNext = false;
     showEmoticons = false;
-    await talk.sendMessage(txt, s, room.id);
+    await talk.sendMessage(txt, true, room.id);
   }
 
   async function sendSticker(em: TalkEmoticon) {
     if (!room || room.burned) return;
     showEmoticons = false;
-    await talk.sendMessage(`${em.glyph} ${em.caption}`, sealNext, room.id, em.id);
-    sealNext = false;
+    await talk.sendMessage(`${em.glyph} ${em.caption}`, true, room.id, em.id);
   }
 
   function findEmoticon(id?: string): TalkEmoticon | null {
@@ -193,15 +189,6 @@
             {:else}
               <div class={`gt-msg-text max-w-[86%] rounded-2xl px-4 py-3 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'border border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
                 {m.text}
-                {#if m.sealed}
-                  <button
-                    type="button"
-                    onclick={() => { inspectedHashId = inspectedHashId === m.id ? null : m.id; }}
-                    class={`mt-2 block w-full cursor-pointer border-t pt-1.5 text-left text-[12.5px] font-semibold ${m.sender === 'me' ? 'border-white/20 text-emerald-300' : 'border-zinc-300 text-emerald-800'}`}
-                  >
-                    약속 봉인됨 · 위변조 불가 {inspectedHashId === m.id ? `(#${m.seq} ${m.msgHash.slice(0, 14)}...)` : ''}
-                  </button>
-                {/if}
               </div>
             {/if}
             <span class="mt-1 px-1.5 text-[12px] font-medium text-zinc-400">{fmtTime(m.ts)}</span>
@@ -228,32 +215,31 @@
         </div>
       {/if}
 
+      <!-- Ultra-Clean 2-Element Composer: [Input] + [😊 Emoticon / 전송 Send] -->
       <div class="gt-safe-bottom shrink-0 border-t border-zinc-200 bg-white px-3 py-3 sm:px-5">
-        <div class="flex items-end gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onclick={() => { showEmoticons = !showEmoticons; }}
-            class={`flex min-h-[46px] min-w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-xl border text-[22px] transition ${showEmoticons ? 'border-zinc-950 bg-zinc-100' : 'border-zinc-300 bg-white hover:bg-zinc-50'}`}
-            title="이모티콘"
-          >😊</button>
-          <button
-            type="button"
-            onclick={() => { sealNext = !sealNext; }}
-            class={`min-h-[46px] shrink-0 cursor-pointer rounded-xl border px-2.5 text-[12.5px] font-bold transition ${sealNext ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'}`}
-          >{sealNext ? '봉인 ON' : '봉인'}</button>
+        <div class="flex items-end gap-2">
           <textarea
             rows="1"
             bind:value={draft}
             onkeydown={handleKey}
             placeholder={room.kind === 'vault_me' ? '나 혼자만의 비밀 메모...' : '메시지 입력...'}
-            class="gt-msg-text max-h-32 min-h-[46px] flex-1 resize-none rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-zinc-950 outline-none focus:border-zinc-950"
+            class="gt-msg-text max-h-32 min-h-[48px] flex-1 resize-none rounded-2xl border border-zinc-300 bg-white px-4 py-2.5 text-zinc-950 outline-none focus:border-zinc-950"
           ></textarea>
-          <button
-            type="button"
-            onclick={submit}
-            disabled={!draft.trim()}
-            class="min-h-[46px] shrink-0 cursor-pointer rounded-xl bg-zinc-950 px-4 text-[15px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-35"
-          >전송</button>
+          {#if hasText}
+            <button
+              type="button"
+              onclick={submit}
+              class="min-h-[48px] min-w-[60px] shrink-0 cursor-pointer rounded-2xl bg-zinc-950 px-4 text-[15px] font-bold text-white transition active:scale-95"
+            >전송</button>
+          {:else}
+            <button
+              type="button"
+              onclick={() => { showEmoticons = !showEmoticons; }}
+              class={`flex min-h-[48px] min-w-[56px] shrink-0 cursor-pointer items-center justify-center rounded-2xl border text-[24px] transition active:scale-95 ${showEmoticons ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-300 bg-zinc-50 hover:bg-zinc-100'}`}
+              title="이모티콘"
+              aria-label="이모티콘"
+            >😊</button>
+          {/if}
         </div>
       </div>
     {/if}

@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 128 * 1024,
@@ -177,11 +177,36 @@ function getOrCreateMailbox(id) {
       const oldestKey = mailboxes.keys().next().value;
       if (oldestKey) mailboxes.delete(oldestKey);
     }
-    mb = { blobs: [], clients: new Set(), lastAccess: Date.now() };
+    mb = { blobs: [], clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
     mailboxes.set(id, mb);
   }
   mb.lastAccess = Date.now();
   return mb;
+}
+
+function wakeWaiters(set) {
+  if (!set || set.size === 0) return;
+  const copy = Array.from(set);
+  set.clear();
+  for (const fn of copy) {
+    try { fn(); } catch {}
+  }
+}
+
+const SSE_PRELUDE = Buffer.from(`:${' '.repeat(2048)}\n\n`, 'utf8');
+
+function openSseStream(req, res) {
+  try { req.socket?.setNoDelay?.(true); } catch {}
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Content-Encoding': 'identity',
+    'Cache-Control': 'no-store, no-transform',
+    'Access-Control-Allow-Origin': '*',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  try { res.flushHeaders?.(); } catch {}
+  res.write(SSE_PRELUDE);
 }
 
 function pushSseEvent(clients, eventName, dataObj) {
@@ -356,14 +381,7 @@ const server = http.createServer(async (req, res) => {
       const code = String(url.searchParams.get('code') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
       const ps = pairSessions.get(code);
       if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Content-Encoding': 'identity',
-        'Cache-Control': 'no-store, no-transform',
-        'Access-Control-Allow-Origin': '*',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
+      openSseStream(req, res);
       ps.clients.add(res);
       if (ps.roomCipher) {
         res.write(`event: room_key\ndata: ${JSON.stringify({ code, cipher: ps.roomCipher })}\n\n`);
@@ -393,28 +411,82 @@ const server = http.createServer(async (req, res) => {
       mb.blobs.push(item);
       if (mb.blobs.length > LIMITS.MAX_BLOBS_PER_MAILBOX) mb.blobs.shift();
       pushSseEvent(mb.clients, 'blob', item);
+      wakeWaiters(mb.waiters);
       return sendJson(res, 200, { ok: true, id: item.id, queued: mb.blobs.length, livePushed: mb.clients.size }, req);
+    }
+
+    // Event-Driven Multiplexed Long-Poll Push (0ms wake on message, 0 proxy buffering on Cloudflare/5G!)
+    if (req.method === 'GET' && p === '/api/mailbox/wait') {
+      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
+      const seenSet = new Set(String(url.searchParams.get('seen') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 128));
+      const collect = () => {
+        const items = {};
+        let total = 0;
+        for (const id of rawIds) {
+          const mb = mailboxes.get(id);
+          if (!mb) continue;
+          mb.lastAccess = Date.now();
+          const fresh = mb.blobs.filter((b) => !seenSet.has(b.id));
+          if (fresh.length > 0) {
+            items[id] = fresh;
+            total += fresh.length;
+          }
+        }
+        return { items, total };
+      };
+      const immediate = collect();
+      if (immediate.total > 0 || rawIds.length === 0) {
+        return sendJson(res, 200, { ok: true, items: immediate.items }, req);
+      }
+      let finished = false;
+      const mbs = rawIds.map((id) => getOrCreateMailbox(id));
+      let timer = null;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        for (const mb of mbs) mb.waiters.delete(finish);
+        const snap = collect();
+        sendJson(res, 200, { ok: true, items: snap.items }, req);
+      };
+      for (const mb of mbs) mb.waiters.add(finish);
+      timer = setTimeout(finish, 20000);
+      timer.unref?.();
+      req.on('close', () => {
+        if (finished) return;
+        finished = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        for (const mb of mbs) mb.waiters.delete(finish);
+      });
+      return;
     }
 
     if (req.method === 'GET' && p === '/api/mailbox/stream') {
       const mailboxId = String(url.searchParams.get('id') || '');
       if (!validId(mailboxId)) return sendJson(res, 400, { ok: false, error: 'invalid_mailbox_id' }, req);
       const mb = getOrCreateMailbox(mailboxId);
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': '*',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
+      openSseStream(req, res);
       mb.clients.add(res);
-      // Deliver any offline-queued opaque blobs immediately
       for (const item of mb.blobs) {
         res.write(`event: blob\ndata: ${JSON.stringify(item)}\n\n`);
       }
       res.write(HB_FRAME);
       req.on('close', () => mb.clients.delete(res));
       return;
+    }
+
+    // Batch pull endpoint (resume catch-up + SSE disconnect fallback only — 0 req/s when SSE is healthy!)
+    if (req.method === 'GET' && p === '/api/mailbox/pull') {
+      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
+      const items = {};
+      for (const id of rawIds) {
+        const mb = mailboxes.get(id);
+        if (mb && mb.blobs.length > 0) {
+          mb.lastAccess = Date.now();
+          items[id] = mb.blobs;
+        }
+      }
+      return sendJson(res, 200, { ok: true, items }, req);
     }
 
     if (req.method === 'POST' && p === '/api/mailbox/ack') {
@@ -458,6 +530,8 @@ const server = http.createServer(async (req, res) => {
         burned: false,
         pcClients: new Set(),
         phoneClients: new Set(),
+        pcWaiters: new Set(),
+        phoneWaiters: new Set(),
         pcQueue: [],
         phoneQueue: [],
       };
@@ -477,6 +551,7 @@ const server = http.createServer(async (req, res) => {
       ms.lastSeen = Date.now();
       mirrorByCode.delete(code); // Single-use code immediately invalidated!
       pushSseEvent(ms.pcClients, 'linked', { sid: ms.sid, phonePub: ms.phonePub });
+      wakeWaiters(ms.pcWaiters);
       return sendJson(res, 200, { ok: true, sid: ms.sid, pcPub: ms.pcPub, pcLabel: ms.pcLabel }, req);
     }
 
@@ -486,13 +561,7 @@ const server = http.createServer(async (req, res) => {
       const ms = mirrorSessions.get(sid);
       if (!ms || ms.burned) return sendJson(res, 404, { ok: false, error: 'mirror_session_closed' }, req);
       ms.lastSeen = Date.now();
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': '*',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
+      openSseStream(req, res);
       const set = role === 'pc' ? ms.pcClients : ms.phoneClients;
       const q = role === 'pc' ? ms.pcQueue : ms.phoneQueue;
       set.add(res);
@@ -508,6 +577,66 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && p === '/api/mirror/pull') {
+      const sid = String(url.searchParams.get('sid') || '');
+      const role = url.searchParams.get('role') === 'phone' ? 'phone' : 'pc';
+      const ms = mirrorSessions.get(sid);
+      if (!ms || ms.burned) return sendJson(res, 404, { ok: false, burned: true }, req);
+      ms.lastSeen = Date.now();
+      const q = role === 'pc' ? ms.pcQueue : ms.phoneQueue;
+      const frames = q.splice(0, q.length);
+      return sendJson(res, 200, {
+        ok: true,
+        linked: Boolean(ms.phonePub),
+        phonePub: role === 'pc' ? ms.phonePub : '',
+        frames,
+      }, req);
+    }
+
+    // Event-Driven Long-Poll Push for PC Mirror (0 proxy buffering on Cloudflare!)
+    if (req.method === 'GET' && p === '/api/mirror/wait') {
+      const sid = String(url.searchParams.get('sid') || '');
+      const role = url.searchParams.get('role') === 'phone' ? 'phone' : 'pc';
+      const wantLink = url.searchParams.get('linked') !== '1';
+      const ms = mirrorSessions.get(sid);
+      if (!ms || ms.burned) return sendJson(res, 404, { ok: false, burned: true }, req);
+      ms.lastSeen = Date.now();
+      const q = role === 'pc' ? ms.pcQueue : ms.phoneQueue;
+      const waiters = role === 'pc' ? ms.pcWaiters : ms.phoneWaiters;
+      const hasUpdate = () => ms.burned || q.length > 0 || (role === 'pc' && wantLink && Boolean(ms.phonePub));
+      const replyNow = () => {
+        if (ms.burned) return sendJson(res, 200, { ok: true, burned: true, frames: [] }, req);
+        const frames = q.splice(0, q.length);
+        return sendJson(res, 200, {
+          ok: true,
+          burned: false,
+          linked: Boolean(ms.phonePub),
+          phonePub: role === 'pc' ? ms.phonePub : '',
+          frames,
+        }, req);
+      };
+      if (hasUpdate()) return replyNow();
+      let finished = false;
+      let timer = null;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        waiters.delete(finish);
+        replyNow();
+      };
+      waiters.add(finish);
+      timer = setTimeout(finish, 20000);
+      timer.unref?.();
+      req.on('close', () => {
+        if (finished) return;
+        finished = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        waiters.delete(finish);
+      });
+      return;
+    }
+
     if (req.method === 'POST' && p === '/api/mirror/send') {
       const b = await readJsonBody(req);
       const sid = String(b.sid || '');
@@ -519,14 +648,13 @@ const server = http.createServer(async (req, res) => {
       ms.lastSeen = Date.now();
       const frame = { id: crypto.randomBytes(6).toString('hex'), ts: Date.now(), cipher };
       const clients = to === 'pc' ? ms.pcClients : ms.phoneClients;
+      const waiters = to === 'pc' ? ms.pcWaiters : ms.phoneWaiters;
       const queue = to === 'pc' ? ms.pcQueue : ms.phoneQueue;
-      if (clients.size > 0) {
-        pushSseEvent(clients, 'frame', frame);
-      } else {
-        queue.push(frame);
-        if (queue.length > 32) queue.shift();
-      }
-      return sendJson(res, 200, { ok: true, delivered: clients.size > 0 }, req);
+      queue.push(frame);
+      if (queue.length > 32) queue.shift();
+      if (clients.size > 0) pushSseEvent(clients, 'frame', frame);
+      wakeWaiters(waiters);
+      return sendJson(res, 200, { ok: true, delivered: clients.size > 0 || waiters.size > 0 }, req);
     }
 
     if (req.method === 'POST' && p === '/api/mirror/burn') {
@@ -537,6 +665,8 @@ const server = http.createServer(async (req, res) => {
         ms.burned = true;
         pushSseEvent(ms.pcClients, 'burned', { sid, reason: 'phone_revoked' });
         pushSseEvent(ms.phoneClients, 'burned', { sid, reason: 'closed' });
+        wakeWaiters(ms.pcWaiters);
+        wakeWaiters(ms.phoneWaiters);
         for (const c of ms.pcClients) { try { c.end(); } catch {} }
         for (const c of ms.phoneClients) { try { c.end(); } catch {} }
         ms.pcQueue.length = 0;

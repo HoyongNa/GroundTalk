@@ -10,6 +10,7 @@
   let mobileShowChat = $state(false);
   let showFontMenu = $state(false);
   let newGroupName = $state('');
+  let firstNameDraft = $state(talk.myAlias === '나' ? '' : talk.myAlias);
   let myNameInput = $state(talk.myAlias || '나');
   let lastSeenOpenSeq = 0;
 
@@ -39,7 +40,14 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 232) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v1.3.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v1.4.0-android.apk';
+
+  function submitFirstName() {
+    const n = firstNameDraft.trim();
+    if (!n) return;
+    myNameInput = n;
+    talk.completeNameSetup(n);
+  }
 
   function openRoom(id: string) {
     talk.selectRoom(id);
@@ -70,6 +78,36 @@
     onStartApp={() => { talk.showLanding = false; }}
     onOpenPcMirror={() => { window.location.href = '/?mode=pc'; }}
   />
+{:else if !talk.isPcMirrorMode && talk.needsNameSetup}
+  <!-- Ultra-Clean Front Name Setup (Asked Once on First Launch) -->
+  <div class="flex min-h-dvh flex-col items-center justify-center bg-white px-6">
+    <div class="w-full max-w-[360px] text-center">
+      <div class="mb-6 flex items-center justify-center gap-2">
+        <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+        <span class="text-[20px] font-extrabold tracking-tight text-zinc-950">GroundTalk</span>
+      </div>
+      <h1 class="text-[22px] font-extrabold tracking-tight text-zinc-950">
+        내 이름을 알려주세요
+      </h1>
+      <p class="mt-2 text-[14.5px] leading-relaxed text-zinc-500">
+        폰을 맞대면 상대방 대화방에 이 이름으로 표시됩니다.
+      </p>
+      <input
+        type="text"
+        bind:value={firstNameDraft}
+        maxlength="20"
+        placeholder="예: 호용, 엄마, 아빠"
+        onkeydown={(e) => e.key === 'Enter' && submitFirstName()}
+        class="mt-6 w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3.5 text-center text-[18px] font-bold text-zinc-950 outline-none focus:border-zinc-950"
+      />
+      <button
+        type="button"
+        disabled={!firstNameDraft.trim()}
+        onclick={submitFirstName}
+        class="mt-3 min-h-[52px] w-full cursor-pointer rounded-2xl bg-zinc-950 text-[16px] font-bold text-white transition hover:bg-zinc-800 disabled:opacity-30"
+      >시작하기</button>
+    </div>
+  </div>
 {:else if talk.isPcMirrorMode && !talk.pcLinked}
   <!-- Ultra-Clean Single-QR PC Entry Screen (0B Disk, RAM-Only) -->
   <div class="flex min-h-dvh flex-col items-center justify-center bg-white px-5">
