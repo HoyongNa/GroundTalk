@@ -315,6 +315,7 @@ class GroundTalkStore {
   lightboxPhoto = $state<{ file: TalkFilePayload; dataUrl: string } | null>(null);
   otaReadyVersion = $state<string>('');
   apkUpdateVersion = $state<string>('');
+  chatBackHandler: (() => boolean) | null = null;
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');

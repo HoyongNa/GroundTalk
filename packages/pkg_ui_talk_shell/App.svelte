@@ -16,23 +16,85 @@
   let firstNameDraft = $state(talk.myAlias === '나' ? '' : talk.myAlias);
   let myNameInput = $state(talk.myAlias || '');
   let lastSeenOpenSeq = 0;
+  let lastRootBackAt = 0;
+
+  function handleHierarchicalBack(): 'handled' | 'exit' {
+    // 1. Photo Lightbox -> close photo viewer first
+    if (talk.lightboxPhoto) {
+      talk.closePhotoLightbox();
+      return 'handled';
+    }
+    // 2. PC QR Camera Modal -> close scanner
+    if (talk.modal !== 'none') {
+      talk.closeModals();
+      return 'handled';
+    }
+    // 3. Settings ··· sheet -> close sheet
+    if (showMenu) {
+      showMenu = false;
+      return 'handled';
+    }
+    // 4. Chat sub-overlays (room menu, inline rename, emoticon tray, NFC invite banner)
+    if (mobileShowChat && talk.chatBackHandler && talk.chatBackHandler()) {
+      return 'handled';
+    }
+    // 5. Home delete confirmation pill -> cancel
+    if (confirmDeleteRoomId) {
+      confirmDeleteRoomId = null;
+      return 'handled';
+    }
+    // 6. Inside a chat room on mobile -> return smoothly to room list
+    if (mobileShowChat) {
+      talk.cancelRoomInvite();
+      mobileShowChat = false;
+      return 'handled';
+    }
+    // 7. Landing page -> enter app
+    if (talk.showLanding) {
+      talk.showLanding = false;
+      return 'handled';
+    }
+    // 8. At Home Root -> 2-second double-back exit guard (never accidental exit!)
+    const now = Date.now();
+    if (now - lastRootBackAt < 2000) {
+      lastRootBackAt = 0;
+      return 'exit';
+    }
+    lastRootBackAt = now;
+    talk.showToast('한 번 더 누르면 종료됩니다', 2000);
+    return 'handled';
+  }
 
   onMount(() => {
     talk.boot();
-    if (talk.isNativeApk) {
+    (window as unknown as { __gtHandleBack?: () => 'handled' | 'exit' }).__gtHandleBack = handleHierarchicalBack;
+
+    // Web/PWA browser Back button guard (keeps SPA inside app smoothly!)
+    if (!talk.isNativeApk) {
+      try { window.history.pushState({ gtRoot: 1 }, ''); } catch {}
+      const onPop = () => {
+        const res = handleHierarchicalBack();
+        if (res === 'handled') {
+          try { window.history.pushState({ gtRoot: 1 }, ''); } catch {}
+        }
+      };
+      window.addEventListener('popstate', onPop);
+      const vv = window.visualViewport;
+      const syncVh = () => {
+        if (!vv) return;
+        const h = Math.round(vv.height);
+        if (h >= 240) document.documentElement.style.setProperty('--gt-vh', `${h}px`);
+      };
+      if (vv) {
+        syncVh();
+        vv.addEventListener('resize', syncVh);
+      }
+      return () => {
+        window.removeEventListener('popstate', onPop);
+        vv?.removeEventListener('resize', syncVh);
+      };
+    } else {
       document.documentElement.style.setProperty('--gt-vh', '100%');
-      return;
-    }
-    const vv = window.visualViewport;
-    const syncVh = () => {
-      if (!vv) return;
-      const h = Math.round(vv.height);
-      if (h >= 240) document.documentElement.style.setProperty('--gt-vh', `${h}px`);
-    };
-    if (vv) {
-      syncVh();
-      vv.addEventListener('resize', syncVh);
-      return () => vv.removeEventListener('resize', syncVh);
     }
   });
 
@@ -52,7 +114,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.0.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.1.0-android.apk';
 
   function openRoom(id: string) {
     if (confirmDeleteRoomId === id) return;

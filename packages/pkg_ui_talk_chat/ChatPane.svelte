@@ -34,6 +34,13 @@
   });
 
   onMount(() => {
+    talk.chatBackHandler = () => {
+      if (showRoomMenu) { showRoomMenu = false; return true; }
+      if (editingName) { editingName = false; return true; }
+      if (showEmoticons) { showEmoticons = false; return true; }
+      if (talk.inviteTargetRoomId) { talk.cancelRoomInvite(); return true; }
+      return false;
+    };
     const syncH = () => {
       if (splitContainerEl && splitContainerEl.clientHeight > 120) {
         containerHeight = splitContainerEl.clientHeight;
@@ -44,6 +51,7 @@
     if (ro && splitContainerEl) ro.observe(splitContainerEl);
     window.addEventListener('resize', syncH);
     return () => {
+      talk.chatBackHandler = null;
       ro?.disconnect();
       window.removeEventListener('resize', syncH);
     };

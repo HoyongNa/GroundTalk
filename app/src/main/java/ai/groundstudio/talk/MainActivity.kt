@@ -28,6 +28,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -97,7 +99,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 300
+        private const val CURRENT_APK_VERSION_CODE = 310
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
     }
@@ -237,6 +239,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         setContentView(rootBox)
         webView.loadUrl("https://$ASSET_HOST/")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    OnBackInvokedCallback { handleBackPress() }
+                )
+            } catch (_: Throwable) {}
+        }
         checkAutoUpdateAsync()
     }
 
@@ -562,12 +572,22 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         stopAllNfcModes()
     }
 
-    override fun onBackPressed() {
-        if (this::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
+    private fun handleBackPress() {
+        if (!this::webView.isInitialized) {
+            moveTaskToBack(true)
+            return
         }
+        webView.evaluateJavascript("(window.__gtHandleBack ? window.__gtHandleBack() : 'exit')") { raw ->
+            val result = raw?.trim()?.trim('"') ?: "exit"
+            if (result == "exit") {
+                moveTaskToBack(true)
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        handleBackPress()
     }
 
     inner class GroundTalkBridge {
