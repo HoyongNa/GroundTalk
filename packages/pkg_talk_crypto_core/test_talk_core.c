@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /*
  * GroundTalk v1.0.0 — C11 ARM64 Self-Test & Latency Benchmark
  * Verifies: NFC Proximity Bound, Forward-Secrecy Ratchet, Tamper Reject, Hash-Chain, Silent Burn.
