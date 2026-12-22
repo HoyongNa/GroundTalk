@@ -310,7 +310,7 @@
 
           <button
             type="button"
-            onclick={() => bgPhotoInputEl?.click()}
+            onclick={() => { talk.markExternalPicker(); bgPhotoInputEl?.click(); }}
             class="mt-2 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
             style="border: var(--gt-px) solid var(--gt-line-strong);"
           >
@@ -366,7 +366,7 @@
         heightPx={mediaHeightPx}
         {mediaItems}
         topBg={room.topBg || null}
-        onPickFile={() => fileInputEl?.click()}
+        onPickFile={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
       />
       <TalkSplitterBar
         bind:this={splitterRef}
@@ -433,7 +433,7 @@
           <button
             type="button"
             disabled={talk.fileSending}
-            onclick={() => fileInputEl?.click()}
+            onclick={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
             aria-label="사진·파일 보내기"
             class="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-[#111113] transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
             style="border: var(--gt-px) solid var(--gt-line-strong);"

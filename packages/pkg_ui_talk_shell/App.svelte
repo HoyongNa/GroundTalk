@@ -109,6 +109,7 @@
   });
 
   $effect(() => {
+    talk.isChatViewOpen = mobileShowChat;
     const allow = !mobileShowChat && !talk.needsNameSetup && !talk.showLanding && talk.modal === 'none' && !showMenu;
     talk.setAmbientNfcAllowed(allow);
   });
@@ -122,8 +123,9 @@
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
     if (confirmDeleteRoomId) { confirmDeleteRoomId = null; return; }
-    talk.selectRoom(id);
-    mobileShowChat = true;
+    talk.requestEnterRoom(id, () => {
+      mobileShowChat = true;
+    });
   }
 
   function startRowPress(id: string, e: PointerEvent) {
@@ -368,7 +370,7 @@
                 >
                   <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
                     <TalkIcons name="lock" size={15} />
-                    <span>앱 잠금 (지문 · 얼굴)</span>
+                    <span>대화방 지문 잠금</span>
                   </span>
                   <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.biometricLockEnabled ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
                     <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
@@ -458,7 +460,7 @@
                     </div>
                     <div class="mt-0.5 flex items-center justify-between gap-2">
                       <span class="truncate text-[13.5px] text-zinc-500">
-                        {last?.text || '새 대화방'}
+                        {!talk.isPcMirrorMode && talk.biometricLockEnabled ? '지문 인증으로 열람' : (last?.text || '새 대화방')}
                       </span>
                       {#if room.unread > 0 && !isConfirming}
                         <span class="shrink-0 rounded-full bg-[#111113] px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>

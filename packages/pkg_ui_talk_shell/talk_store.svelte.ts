@@ -407,7 +407,11 @@ class GroundTalkStore {
   private pcAwayTimer: ReturnType<typeof setTimeout> | null = null;
   private ttlSweepTimer: ReturnType<typeof setInterval> | null = null;
   private lastBackgroundAt = 0;
-  private pendingBioEnable = false;
+  private pendingBioAction: 'none' | 'enable' | 'disable' | 'enter_room' = 'none';
+  private pendingEnterRoomId: string | null = null;
+  private pendingEnterCallback: (() => void) | null = null;
+  private suppressNextResumeLock = false;
+  isChatViewOpen = $state<boolean>(false);
 
   activeRoom = $derived(
     this.isPcMirrorMode
@@ -595,9 +599,12 @@ class GroundTalkStore {
       try { this.canUseBiometric = Boolean(native.canUseBiometric?.()); } catch {}
     }
     if (!this.isPcMirrorMode) {
-      try { this.biometricLockEnabled = this.canUseBiometric && localStorage.getItem(BIO_LOCK_STORAGE) === '1'; } catch {}
-      if (this.biometricLockEnabled) {
-        this.appLocked = true;
+      try {
+        const stored = localStorage.getItem(BIO_LOCK_STORAGE);
+        // Default ON whenever Android device has fingerprint/screen lock configured!
+        this.biometricLockEnabled = this.canUseBiometric && stored !== '0';
+      } catch {
+        this.biometricLockEnabled = this.canUseBiometric;
       }
     }
 
@@ -641,14 +648,37 @@ class GroundTalkStore {
         this.lastBackgroundAt = Date.now();
       };
       w.__gtOnBiometricResult = (ok: boolean) => {
-        if (this.pendingBioEnable) {
-          this.pendingBioEnable = false;
+        const action = this.pendingBioAction;
+        this.pendingBioAction = 'none';
+        if (action === 'enable') {
           if (ok) {
             this.biometricLockEnabled = true;
             try { localStorage.setItem(BIO_LOCK_STORAGE, '1'); } catch {}
-            this.showToast('앱 잠금이 켜졌습니다 (3분 유예)');
+            this.showToast('대화방 지문 잠금이 켜졌습니다');
           } else {
             this.showToast('본인 인증이 취소되었습니다');
+          }
+          return;
+        }
+        if (action === 'disable') {
+          if (ok) {
+            this.biometricLockEnabled = false;
+            this.appLocked = false;
+            try { localStorage.setItem(BIO_LOCK_STORAGE, '0'); } catch {}
+            this.showToast('대화방 지문 잠금이 꺼졌습니다');
+          } else {
+            this.showToast('본인 인증 후 해제할 수 있습니다');
+          }
+          return;
+        }
+        if (action === 'enter_room') {
+          const rid = this.pendingEnterRoomId;
+          const cb = this.pendingEnterCallback;
+          this.pendingEnterRoomId = null;
+          this.pendingEnterCallback = null;
+          if (ok && rid) {
+            this.selectRoom(rid);
+            cb?.();
           }
           return;
         }
@@ -660,7 +690,9 @@ class GroundTalkStore {
       w.__gtOnAppResume = () => {
         this.privacyVeil = false;
         if (!this.isPcMirrorMode) {
-          if (this.biometricLockEnabled && this.lastBackgroundAt > 0 && Date.now() - this.lastBackgroundAt > BIO_GRACE_MS) {
+          const skipLock = this.suppressNextResumeLock;
+          this.suppressNextResumeLock = false;
+          if (!skipLock && this.biometricLockEnabled && this.isChatViewOpen && this.lastBackgroundAt > 0) {
             this.appLocked = true;
             this.requestBiometricUnlock();
           } else if (this.appLocked) {
@@ -843,19 +875,28 @@ class GroundTalkStore {
     this.showToast(enabled ? '화면 캡처·미리보기 차단 켜짐' : '화면 보호 꺼짐');
   }
 
+  markExternalPicker() {
+    this.suppressNextResumeLock = true;
+  }
+
+  requestEnterRoom(roomId: string, onGranted: () => void) {
+    if (this.isPcMirrorMode || !this.canUseBiometric || !this.biometricLockEnabled) {
+      this.selectRoom(roomId);
+      onGranted();
+      return;
+    }
+    this.pendingBioAction = 'enter_room';
+    this.pendingEnterRoomId = roomId;
+    this.pendingEnterCallback = onGranted;
+    this.getNative()?.requestBiometricUnlock?.();
+  }
+
   setBiometricLock(enabled: boolean) {
     if (!this.canUseBiometric) {
       this.showToast('기기 잠금(지문·PIN)이 설정되어 있지 않습니다');
       return;
     }
-    if (!enabled) {
-      this.biometricLockEnabled = false;
-      this.appLocked = false;
-      try { localStorage.removeItem(BIO_LOCK_STORAGE); } catch {}
-      this.showToast('앱 잠금이 꺼졌습니다');
-      return;
-    }
-    this.pendingBioEnable = true;
+    this.pendingBioAction = enabled ? 'enable' : 'disable';
     this.getNative()?.requestBiometricUnlock?.();
   }
 
@@ -864,6 +905,7 @@ class GroundTalkStore {
       this.appLocked = false;
       return;
     }
+    this.pendingBioAction = 'none';
     this.getNative()?.requestBiometricUnlock?.();
   }
 
@@ -1409,6 +1451,7 @@ class GroundTalkStore {
   async exportFile(file: TalkFilePayload) {
     const native = this.getNative();
     if (native?.shareFileBase64) {
+      this.markExternalPicker();
       const ok = native.shareFileBase64(file.name, file.mime, file.dataB64);
       if (!ok) this.showToast('내보내기 실패');
       return;
