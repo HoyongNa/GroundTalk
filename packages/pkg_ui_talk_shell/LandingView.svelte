@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: Official GroundTalk v1.2.0 Business Launch Page
+  // 1. IN: Official GroundTalk v1.3.0 Business Launch Page
   interface Props {
     onStartApp: () => void;
     onOpenPcMirror: () => void;
@@ -62,10 +62,10 @@
 
     <section class="mt-16 grid gap-4 sm:grid-cols-2">
       <div class="rounded-2xl border border-zinc-200 p-6">
-        <div class="text-[12px] font-bold tracking-wide text-emerald-700">01 · AUTO-FLIP NFC TOUCH</div>
-        <h2 class="mt-2 text-[19px] font-bold">비밀번호 없이, 맞대면 자동 개통</h2>
+        <div class="text-[12px] font-bold tracking-wide text-emerald-700">01 · AMBIENT NFC TOUCH</div>
+        <h2 class="mt-2 text-[19px] font-bold">버튼 없이, 맞대면 바로 대화방 생성</h2>
         <p class="mt-2 text-[15px] leading-[1.68] text-zinc-600">
-          보내기/받기를 고를 필요 없이 두 폰 모두 [+ NFC 터치]를 열고 뒷면을 맞대면 1초 안에 1:1 또는 가족 모임방이 열립니다.
+          앱을 켜둔 상태로 두 폰의 뒷면만 가볍게 맞대세요. 보내기·받기 선택도, 비밀번호도 없이 양쪽 폰 모두에 1초 만에 암호화 대화방이 열립니다.
         </p>
       </div>
       <div class="rounded-2xl border border-zinc-200 p-6">
@@ -84,15 +84,15 @@
       </div>
       <div class="rounded-2xl border border-zinc-200 p-6">
         <div class="text-[12px] font-bold tracking-wide text-emerald-700">04 · ZERO-TRACE PC MIRROR</div>
-        <h2 class="mt-2 text-[19px] font-bold">흔적 없는 RAM 전용 PC 미러</h2>
+        <h2 class="mt-2 text-[19px] font-bold">QR 카메라 1스캔 · 흔적 없는 PC 미러</h2>
         <p class="mt-2 text-[15px] leading-[1.68] text-zinc-600">
-          PC 디스크 저장 0바이트. 폰에서 끊는 순간 PC 메모리가 백지로 소거되어 어느 PC에서도 안심하고 대화할 수 있습니다.
+          PC 화면을 열면 QR 코드 하나가 뜹니다. 폰 카메라로 찍으면 바로 연결되고, PC 디스크 저장은 0바이트입니다.
         </p>
       </div>
     </section>
   </main>
 
   <footer class="border-t border-zinc-200/80 py-8 text-center text-[13px] text-zinc-400">
-    GroundTalk v1.2.0 · Zero-Server NFC E2E Privacy Protocol · Ground Studio
+    GroundTalk v1.3.0 · Zero-Server Ambient NFC E2E Protocol · Ground Studio
   </footer>
 </div>

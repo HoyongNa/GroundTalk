@@ -8,6 +8,7 @@
     "build": "vite build && node ../packages/pkg_release_gate/verify_requirements.mjs"
   },
   "dependencies": {
+    "jsqr": "^1.4.0",
     "svelte": "^5.25.0"
   },
   "devDependencies": {

@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 128 * 1024,
@@ -32,7 +32,7 @@ const LIMITS = Object.freeze({
   MAX_BLOB_BYTES: 48 * 1024,
   MAILBOX_TTL_MS: 24 * 60 * 60 * 1000,
   MAX_PAIR_SESSIONS: 256,
-  PAIR_TTL_MS: 90 * 1000,
+  PAIR_TTL_MS: 180 * 1000,
   MAX_MIRROR_SESSIONS: 128,
   MIRROR_TTL_MS: 30 * 60 * 1000,
   SSE_HB_MS: 8000,
@@ -317,9 +317,27 @@ const server = http.createServer(async (req, res) => {
         nfcVerified: Boolean(b.nfcVerified || ps.nfcMode),
       };
       if (ps.inviteKind !== 'room') {
-        setTimeout(() => pairSessions.delete(code), 4000).unref();
+        setTimeout(() => pairSessions.delete(code), 30000).unref();
       }
       return sendJson(res, 200, reply, req);
+    }
+
+    // Dual-path instant status check for guaranteed 2-way NFC room creation even if SSE buffers/drops
+    if (req.method === 'GET' && p === '/api/pair/status') {
+      const code = String(url.searchParams.get('code') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+      const ps = pairSessions.get(code);
+      if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
+      return sendJson(res, 200, {
+        ok: true,
+        code,
+        paired: Boolean(ps.responderPub),
+        peerPub: ps.responderPub || '',
+        peerLabel: ps.responderLabel || '',
+        inviteKind: ps.inviteKind,
+        roomName: ps.roomName,
+        roomCipher: ps.roomCipher || '',
+        nfcVerified: ps.nfcMode,
+      }, req);
     }
 
     // Encrypted room-key handoff for Multi-Person NFC Invite (server sees ONLY opaque E2E ciphertext!)
@@ -330,7 +348,7 @@ const server = http.createServer(async (req, res) => {
       if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
       ps.roomCipher = String(b.cipher || '');
       pushSseEvent(ps.clients, 'room_key', { code, cipher: ps.roomCipher });
-      setTimeout(() => pairSessions.delete(code), 8000).unref();
+      setTimeout(() => pairSessions.delete(code), 30000).unref();
       return sendJson(res, 200, { ok: true }, req);
     }
 
@@ -340,7 +358,8 @@ const server = http.createServer(async (req, res) => {
       if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-store',
+        'Content-Encoding': 'identity',
+        'Cache-Control': 'no-store, no-transform',
         'Access-Control-Allow-Origin': '*',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',

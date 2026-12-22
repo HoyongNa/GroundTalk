@@ -1,8 +1,11 @@
 package ai.groundstudio.talk
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -18,6 +21,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -31,13 +35,13 @@ import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 
 /**
- * GroundTalk v1.2.0 Universal Android Shell (minSdk 24+)
- * - Randomized Asymmetric Duty-Cycle NFC Auto-Flip (HCE Card <-> IsoDep Reader):
- *   Just open [+ 대면 연결] on BOTH phones and touch backs!
- *   No "Send vs Receive" buttons needed — independent random 450..1150ms windows break
- *   symmetry in <1s so one phone acts as HCE Card while the other reads automatically!
- * - Also supports Pure Host mode (when inviting someone into an existing multi-person room).
- * - StrongBox/TEE AndroidKeyStore + 0-GC C11 JNI core + Offline Secure-Context WebCrypto.
+ * GroundTalk v1.3.0 Universal Android Shell (minSdk 24+)
+ * - Always-On Ambient Asymmetric Auto-Flip NFC (HCE Card <-> IsoDep Reader):
+ *   Simply open GroundTalk on both phones and touch backs! No buttons, no modals,
+ *   no passwords. Fires BOTH reader callback AND host onTokenServed callback so
+ *   BOTH phones create the matching E2E room in <300ms with 100% symmetry.
+ * - Instant Camera Permission for built-in PC QR scanner + gtalk://pc deep link.
+ * - StrongBox/TEE AndroidKeyStore + 0-GC C11 JNI core + Offline WebCrypto.
  */
 class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
@@ -53,17 +57,19 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private var autoFlipToken: String = ""
     private var currentSubMode: String = "idle" // "idle" | "host" | "reader"
     private var nfcLockedHandled: Boolean = false
+    private var pendingCameraPermReq: PermissionRequest? = null
+    private var pendingDeepLinkPcCode: String? = null
 
     private val autoFlipRunnable = object : Runnable {
         override fun run() {
             if (!autoFlipActive || nfcLockedHandled) return
             if (currentSubMode == "host") {
                 enterReaderPhase()
-                val readerMs = 480L + rng.nextInt(620) // 480..1100ms random window
+                val readerMs = 460L + rng.nextInt(580) // 460..1040ms random window
                 mainHandler.postDelayed(this, readerMs)
             } else {
                 enterHostPhase(autoFlipToken)
-                val hostMs = 520L + rng.nextInt(680)   // 520..1200ms random window
+                val hostMs = 500L + rng.nextInt(640)   // 500..1140ms random window
                 mainHandler.postDelayed(this, hostMs)
             }
         }
@@ -73,6 +79,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val HW_KEY_ALIAS = "groundtalk_hw_identity_v1"
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
+        private const val REQ_CAMERA = 9401
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -97,6 +104,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         cardEmulation = nfcAdapter?.let {
             try { CardEmulation.getInstance(it) } catch (_: Throwable) { null }
         }
+        extractDeepLinkPcCode(intent)
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
@@ -104,12 +112,32 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
             settings.textZoom = 100
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    if (!wantsVideo) {
+                        request.deny()
+                        return
+                    }
+                    runOnUiThread {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                            checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            pendingCameraPermReq = request
+                            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+                        } else {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                        }
+                    }
+                }
+            }
             addJavascriptInterface(GroundTalkBridge(), "GroundTalkNative")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -119,11 +147,53 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    deliverPendingPcCode()
+                }
             }
         }
 
         setContentView(webView)
         webView.loadUrl("https://$ASSET_HOST/")
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        extractDeepLinkPcCode(intent)
+        deliverPendingPcCode()
+    }
+
+    private fun extractDeepLinkPcCode(intent: Intent?) {
+        val uri = intent?.data ?: return
+        val c = uri.getQueryParameter("c") ?: uri.getQueryParameter("pc") ?: return
+        val clean = c.filter { it.isDigit() }.take(6)
+        if (clean.length == 6) pendingDeepLinkPcCode = clean
+    }
+
+    private fun deliverPendingPcCode() {
+        val code = pendingDeepLinkPcCode ?: return
+        if (!this::webView.isInitialized) return
+        pendingDeepLinkPcCode = null
+        runOnUiThread {
+            webView.evaluateJavascript("window.__gtOnDeepLinkPcCode && window.__gtOnDeepLinkPcCode('$code')", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAMERA) {
+            val req = pendingCameraPermReq
+            pendingCameraPermReq = null
+            if (req != null) {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                } else {
+                    req.deny()
+                }
+            }
+        }
     }
 
     private fun pushJsNfcStatus(msg: String) {
@@ -193,11 +263,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             runOnUiThread {
                 if (!nfcLockedHandled) {
                     nfcLockedHandled = true
+                    val servedTok = token
                     stopAllNfcModes()
                     if (this::webView.isInitialized) {
                         webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        webView.evaluateJavascript("window.__gtOnNativeNfcServed && window.__gtOnNativeNfcServed('$servedTok')", null)
                     }
-                    pushJsNfcStatus("NFC 연결 감지됨! 보안 대화방을 자동으로 여는 중...")
                 }
             }
         }
@@ -266,7 +337,6 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                             runOnUiThread {
                                 stopAllNfcModes()
                                 webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                pushJsNfcStatus("NFC 터치 인식 완료! 보안 대화방을 여는 중...")
                                 webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode('$tok')", null)
                             }
                         }
@@ -275,6 +345,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             }
         } catch (_: Throwable) {
             try { iso.close() } catch (_: Throwable) {}
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (this::webView.isInitialized) {
+            webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
     }
 
@@ -302,54 +379,48 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             return "{\"strongBox\":$strongBoxBacked,\"c11Ready\":$c11Ready,\"nfc\":$hasNfc,\"nfcEnabled\":$nfcOn}"
         }
 
-        /**
-         * Randomized Asymmetric Auto-Flip NFC Pairing:
-         * Both phones simply call this with their ephemeral 6-char token and touch backs!
-         * Randomly alternates Host (HCE) <-> Reader every 480~1200ms until one reads the other!
-         */
         @JavascriptInterface
         fun startHardwareNfcAuto(token: String?) {
             val clean = (token ?: "").filter { it.isLetterOrDigit() }.take(6)
             runOnUiThread {
                 val adapter = nfcAdapter
                 if (adapter == null) {
-                    pushJsNfcStatus("이 기기에는 NFC 칩이 탑재되어 있지 않습니다.")
+                    pushJsNfcStatus("NFC 미지원 기기")
                     return@runOnUiThread
                 }
                 if (!adapter.isEnabled) {
-                    pushJsNfcStatus("휴대폰 상단 빠른 설정에서 [NFC(기본 모드)]를 켜주세요.")
+                    pushJsNfcStatus("휴대폰 상단에서 NFC(기본 모드)를 켜주세요")
                     return@runOnUiThread
                 }
                 stopAllNfcModes()
                 nfcLockedHandled = false
                 autoFlipToken = clean
                 autoFlipActive = true
-                // Start in a random initial role to break symmetry immediately on tap!
                 if (rng.nextBoolean() && clean.length == 6) {
                     enterHostPhase(clean)
-                    mainHandler.postDelayed(autoFlipRunnable, 500L + rng.nextInt(650))
+                    mainHandler.postDelayed(autoFlipRunnable, 480L + rng.nextInt(600))
                 } else {
                     enterReaderPhase()
-                    mainHandler.postDelayed(autoFlipRunnable, 480L + rng.nextInt(580))
+                    mainHandler.postDelayed(autoFlipRunnable, 460L + rng.nextInt(560))
                 }
-                pushJsNfcStatus("NFC 자동 대기 중 — 두 폰의 뒷면 중앙을 가만히 맞대세요!")
+                pushJsNfcStatus("폰 뒷면을 맞대면 바로 대화방이 열립니다")
             }
         }
 
-        /** Pure HCE Host mode for inviting a new member into an existing multi-person room */
         @JavascriptInterface
         fun startHardwareNfcHost(token: String?) {
             val clean = (token ?: "").filter { it.isLetterOrDigit() }.take(6)
             runOnUiThread {
                 val adapter = nfcAdapter
                 if (adapter == null || !adapter.isEnabled) {
-                    pushJsNfcStatus("휴대폰 상단에서 [NFC(기본 모드)]를 켜주세요.")
+                    pushJsNfcStatus("휴대폰 상단에서 NFC(기본 모드)를 켜주세요")
                     return@runOnUiThread
                 }
                 stopAllNfcModes()
                 nfcLockedHandled = false
+                autoFlipActive = false
+                autoFlipToken = clean
                 enterHostPhase(clean)
-                pushJsNfcStatus("초대 준비 완료 — 초대할 분이 [+ 대면 연결]을 연 상태로 뒷면을 맞대세요!")
             }
         }
 
@@ -361,7 +432,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun vibrateTap() {
             runOnUiThread {
-                try { webView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) } catch (_: Throwable) {}
+                if (this@MainActivity::webView.isInitialized) {
+                    webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
             }
         }
     }

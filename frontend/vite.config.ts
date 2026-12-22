@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@pkgs': path.resolve(__dirname, '../packages'),
+      'jsqr': path.resolve(__dirname, 'node_modules/jsqr/dist/jsQR.js'),
     },
   },
   build: {

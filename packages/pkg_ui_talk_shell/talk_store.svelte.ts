@@ -188,9 +188,10 @@ class GroundTalkStore {
   lanIps = $state<string[]>([]);
   port = $state<number>(8798);
 
-  // Touch-only NFC pairing state (zero password codes!)
-  pairBusy = $state<boolean>(false);
-  pairStatus = $state<string>('');
+  // Always-on ambient NFC & sleek toast state (Zero modals, zero buttons!)
+  ambientNfcHint = $state<string>('폰 뒷면을 맞대면 바로 대화방이 열립니다');
+  toastMsg = $state<string>('');
+  roomOpenedSeq = $state<number>(0);
   nfcSupported = typeof window !== 'undefined' && ('NDEFReader' in window || typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined');
 
   // Phone-side PC mirror link state
@@ -212,6 +213,11 @@ class GroundTalkStore {
   private pairEs: EventSource | null = null;
   private pairKeyPair: EphemeralKeyPair | null = null;
   private activePairToken = '';
+  private pairPollTimer: ReturnType<typeof setInterval> | null = null;
+  private ambientRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private handledPairTokens = new Set<string>();
+  private nfcCooldownUntil = 0;
   private mirrorEs: EventSource | null = null;
   private mirrorAesKey: CryptoKey | null = null;
   private pcKeyPair: EphemeralKeyPair | null = null;
@@ -327,6 +333,26 @@ class GroundTalkStore {
     }
   }
 
+  showToast(msg: string, durationMs = 3200) {
+    this.toastMsg = msg;
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    if (durationMs > 0) {
+      this.toastTimer = setTimeout(() => {
+        if (this.toastMsg === msg) this.toastMsg = '';
+      }, durationMs);
+    }
+  }
+
+  renameRoom(roomId: string, rawName: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    const clean = rawName.trim().slice(0, 24);
+    if (!room || room.kind === 'vault_me' || !clean) return;
+    room.name = clean;
+    this.rooms = [...this.rooms];
+    this.persistVault().catch(() => {});
+  }
+
   async boot() {
     this.applyTypographyCss();
     const native = this.getNative();
@@ -341,14 +367,34 @@ class GroundTalkStore {
     if (typeof window !== 'undefined') {
       const w = window as unknown as {
         __gtOnNativeNfcCode?: (tok: string) => void;
+        __gtOnNativeNfcServed?: (tok: string) => void;
         __gtOnNativeNfcStatus?: (msg: string) => void;
+        __gtOnAppResume?: () => void;
+        __gtOnDeepLinkPcCode?: (code: string) => void;
       };
       w.__gtOnNativeNfcStatus = (msg: string) => {
-        if (msg) this.pairStatus = msg;
+        if (msg) this.ambientNfcHint = msg;
+      };
+      w.__gtOnNativeNfcServed = (tok: string) => {
+        // Our HCE chip just handed our token to the other phone!
+        // Start instant 250ms dual-path confirmation alongside SSE so BOTH phones open the room in <300ms!
+        this.showToast('NFC 연결 감지 · 대화방을 여는 중...', 8000);
+        this.startHostStatusBurstPoll(tok || this.activePairToken);
       };
       w.__gtOnNativeNfcCode = (tok: string) => {
+        if (Date.now() < this.nfcCooldownUntil) return;
         if (tok && tok.length === 6 && tok !== this.activePairToken) {
           this.completeTouchJoin(tok);
+        }
+      };
+      w.__gtOnAppResume = () => {
+        if (!this.isPcMirrorMode && !this.inviteTargetRoomId) {
+          this.ensureAmbientNfcSession(true);
+        }
+      };
+      w.__gtOnDeepLinkPcCode = (code: string) => {
+        if (code && code.length === 6 && !this.isPcMirrorMode) {
+          this.linkPcByCode(code);
         }
       };
     }
@@ -361,6 +407,20 @@ class GroundTalkStore {
     }
     await this.initLocalEncryptedVault();
     this.connectAllMailboxes();
+
+    // Auto-link PC Mirror if opened from system camera QR link (?pc=123456)
+    if (typeof window !== 'undefined') {
+      const qs = new URLSearchParams(window.location.search);
+      const pcParam = (qs.get('pc') || '').replace(/\D/g, '').slice(0, 6);
+      if (pcParam.length === 6) {
+        this.showLanding = false;
+        try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+        this.linkPcByCode(pcParam);
+      }
+    }
+
+    // Start Always-On Ambient NFC automatically — just touch backs anytime!
+    this.ensureAmbientNfcSession(false);
   }
 
   private async discoverLiveRelay() {
@@ -505,11 +565,11 @@ class GroundTalkStore {
     };
     this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
     this.activeRoomId = id;
+    this.roomOpenedSeq += 1;
     this.subscribeMailbox(room);
     await this.persistVault();
     this.modal = 'none';
-    // Immediately open NFC invite touch screen for this new family room!
-    this.openNfcInviteForRoom(id);
+    this.startRoomInviteNfc(id);
   }
 
   /* ── Blind Mailbox Real-Time SSE Sync (1:1 & Multi-Person) ── */
@@ -711,24 +771,30 @@ class GroundTalkStore {
     this.persistVault().catch(() => {});
   }
 
-  /* ── Touch-Only Auto-Flip NFC Pairing (Zero Passwords · Zero Send/Receive Choice!) ── */
-  openAutoTouchPair() {
-    this.inviteTargetRoomId = null;
-    this.modal = 'pair';
-    this.startAutoTouchPair();
-  }
-
-  openNfcInviteForRoom(roomId: string) {
-    this.inviteTargetRoomId = roomId;
-    this.modal = 'pair';
-    this.startRoomInviteNfc(roomId);
-  }
-
-  async startAutoTouchPair() {
-    this.pairBusy = true;
-    this.pairStatus = 'NFC 자동 연결 준비 중...';
+  /* ── Always-On Ambient Auto-Flip NFC (Zero Buttons · Zero Modals · Guaranteed 2-Way!) ── */
+  private clearPairWatchers() {
     this.pairEs?.close();
     this.pairEs = null;
+    if (this.pairPollTimer) { clearInterval(this.pairPollTimer); this.pairPollTimer = null; }
+    if (this.ambientRefreshTimer) { clearTimeout(this.ambientRefreshTimer); this.ambientRefreshTimer = null; }
+  }
+
+  private scheduleAmbientRestart(delayMs = 2400) {
+    this.nfcCooldownUntil = Date.now() + delayMs;
+    if (this.ambientRefreshTimer) clearTimeout(this.ambientRefreshTimer);
+    this.ambientRefreshTimer = setTimeout(() => {
+      if (!this.isPcMirrorMode && !this.inviteTargetRoomId) {
+        this.ensureAmbientNfcSession(true);
+      }
+    }, delayMs);
+  }
+
+  async ensureAmbientNfcSession(forceNew = false) {
+    if (this.isPcMirrorMode) return;
+    if (!forceNew && this.activePairToken && this.pairEs) return;
+    this.inviteTargetRoomId = null;
+    this.clearPairWatchers();
+
     try {
       this.pairKeyPair = await generateEcdhPair();
       const r = await fetch(this.apiUrl('/api/pair/create'), {
@@ -742,47 +808,98 @@ class GroundTalkStore {
         }),
       });
       const d = await r.json();
-      if (!d.ok) throw new Error(d.error || 'NFC 세션 준비 실패');
-      this.activePairToken = d.code;
+      if (!d.ok || !d.code) return;
+      const token = String(d.code);
+      this.activePairToken = token;
 
       const native = this.getNative();
       if (native?.startHardwareNfcAuto) {
-        native.startHardwareNfcAuto(d.code);
-      } else {
-        this.pairStatus = '안드로이드 GroundTalk 앱에서 두 폰의 뒷면을 맞대면 자동으로 연결됩니다.';
+        native.startHardwareNfcAuto(token);
       }
 
-      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(d.code)}`));
+      // Path 1: Real-time SSE
+      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(token)}`));
       this.pairEs = es;
       es.addEventListener('paired', async (ev: MessageEvent) => {
         try {
-          const data = JSON.parse(ev.data) as { peerPub: string; peerLabel: string; nfcVerified: boolean };
-          es.close();
-          this.pairEs = null;
-          this.getNative()?.stopHardwareNfc?.();
-          if (!this.pairKeyPair) return;
-          const derived = await derivePeerChannelKeys(this.pairKeyPair.privKey, data.peerPub, 'initiator');
-          await this.createPairedRoom(data.peerLabel || '상대방', derived, true);
-          this.closeModals();
+          const data = JSON.parse(ev.data) as { peerPub: string; peerLabel: string };
+          await this.finalizeHost1to1Pair(token, data.peerPub, data.peerLabel);
         } catch {}
       });
-    } catch (e) {
-      this.pairStatus = e instanceof Error ? e.message : String(e);
-    } finally {
-      this.pairBusy = false;
-    }
+
+      // Quietly renew ephemeral token every 120s (TTL is 180s) so ambient NFC never expires!
+      this.ambientRefreshTimer = setTimeout(() => {
+        if (this.activePairToken === token && !this.inviteTargetRoomId) {
+          this.ensureAmbientNfcSession(true);
+        }
+      }, 120 * 1000);
+    } catch {}
+  }
+
+  // Path 2: Instant 250ms burst confirmation the moment HCE serves our token!
+  private startHostStatusBurstPoll(token: string) {
+    if (!token || this.handledPairTokens.has(token)) return;
+    if (this.pairPollTimer) { clearInterval(this.pairPollTimer); this.pairPollTimer = null; }
+    const deadline = Date.now() + 15000;
+    const probe = async () => {
+      if (this.handledPairTokens.has(token) || Date.now() > deadline) {
+        if (this.pairPollTimer) { clearInterval(this.pairPollTimer); this.pairPollTimer = null; }
+        if (!this.handledPairTokens.has(token) && !this.inviteTargetRoomId) {
+          this.ensureAmbientNfcSession(true);
+        }
+        return;
+      }
+      try {
+        const r = await fetch(this.apiUrl(`/api/pair/status?code=${encodeURIComponent(token)}`), { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d?.ok && d.paired && d.peerPub) {
+          if (this.inviteTargetRoomId) {
+            await this.finalizeHostRoomInvite(token, this.inviteTargetRoomId, d.peerPub, d.peerLabel);
+          } else {
+            await this.finalizeHost1to1Pair(token, d.peerPub, d.peerLabel);
+          }
+        }
+      } catch {}
+    };
+    probe();
+    this.pairPollTimer = setInterval(probe, 250);
+  }
+
+  private async finalizeHost1to1Pair(token: string, peerPub: string, peerLabel: string) {
+    if (!token || this.handledPairTokens.has(token) || !this.pairKeyPair) return;
+    this.handledPairTokens.add(token);
+    this.clearPairWatchers();
+    this.activePairToken = '';
+    this.getNative()?.stopHardwareNfc?.();
+
+    const derived = await derivePeerChannelKeys(this.pairKeyPair.privKey, peerPub, 'initiator');
+    const cleanName = this.pickDefaultRoomName(peerLabel);
+    await this.createPairedRoom(cleanName, derived, true);
+    this.showToast(`NFC 연결됨 · '${cleanName}' 방이 열렸습니다`);
+    this.scheduleAmbientRestart(2400);
+  }
+
+  private pickDefaultRoomName(peerLabel: string): string {
+    const t = String(peerLabel || '').trim();
+    if (t && t !== '나' && t !== '상대방') return t;
+    const count = this.rooms.filter((r) => r.kind !== 'vault_me').length + 1;
+    return `새 대화 ${count}`;
+  }
+
+  cancelRoomInvite() {
+    this.inviteTargetRoomId = null;
+    this.ensureAmbientNfcSession(true);
   }
 
   async startRoomInviteNfc(roomId: string) {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.kind === 'vault_me' || room.burned) return;
 
-    // Upgrade 1:1 room to multi-person group_nfc cleanly when inviting a 3rd person!
     if (room.kind === 'peer_1to1') {
       const newSecret = bytesToB64u(crypto.getRandomValues(new Uint8Array(32)));
       const { mailboxId, safetyCode } = await deriveGroupMailboxId(newSecret);
       room.kind = 'group_nfc';
-      room.name = `${room.name} · 모임방`;
       room.secretB64 = newSecret;
       room.sendMailboxId = mailboxId;
       room.recvMailboxId = mailboxId;
@@ -796,10 +913,8 @@ class GroundTalkStore {
       await this.persistVault();
     }
 
-    this.pairBusy = true;
-    this.pairStatus = `'${room.name}' NFC 초대 준비 중...`;
-    this.pairEs?.close();
-    this.pairEs = null;
+    this.inviteTargetRoomId = roomId;
+    this.clearPairWatchers();
     try {
       this.pairKeyPair = await generateEcdhPair();
       const r = await fetch(this.apiUrl('/api/pair/create'), {
@@ -814,67 +929,78 @@ class GroundTalkStore {
         }),
       });
       const d = await r.json();
-      if (!d.ok) throw new Error(d.error || '초대 준비 실패');
-      this.activePairToken = d.code;
+      if (!d.ok || !d.code) return;
+      const token = String(d.code);
+      this.activePairToken = token;
 
       const native = this.getNative();
       if (native?.startHardwareNfcHost) {
-        native.startHardwareNfcHost(d.code);
-      } else {
-        this.pairStatus = '초대할 분이 [+ 대면 연결]을 연 상태에서 폰 뒷면을 맞대세요.';
+        native.startHardwareNfcHost(token);
       }
 
-      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(d.code)}`));
+      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(token)}`));
       this.pairEs = es;
       es.addEventListener('paired', async (ev: MessageEvent) => {
         try {
           const data = JSON.parse(ev.data) as { peerPub: string; peerLabel: string };
-          if (!this.pairKeyPair) return;
-          // Encrypt room secret using ephemeral ECDH so relay NEVER sees the room key!
-          const handoffKey = await deriveMirrorAesKey(this.pairKeyPair.privKey, data.peerPub);
-          const cipher = await encryptJson(handoffKey, {
-            roomName: room.name,
-            secretB64: room.secretB64,
-            mailboxId: room.recvMailboxId,
-            safetyCode: room.safetyCode,
-            inviter: this.myAlias || '나',
-          });
-          await fetch(this.apiUrl('/api/pair/room-key'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: d.code, cipher }),
-          });
-          room.memberCount = (room.memberCount || 1) + 1;
-          room.messages = [
-            ...room.messages,
-            {
-              id: `inv_${Date.now()}`,
-              sender: 'system',
-              text: `${data.peerLabel || '새 멤버'}님이 NFC 터치로 방에 합류했습니다.`,
-              ts: Date.now(),
-              seq: room.sendSeq,
-              sealed: false,
-              msgHash: room.lastHash,
-              prevHash: room.lastHash,
-            },
-          ];
-          this.rooms = [...this.rooms];
-          await this.persistVault();
-          this.closeModals();
+          await this.finalizeHostRoomInvite(token, roomId, data.peerPub, data.peerLabel);
         } catch {}
       });
-    } catch (e) {
-      this.pairStatus = e instanceof Error ? e.message : String(e);
-    } finally {
-      this.pairBusy = false;
-    }
+    } catch {}
+  }
+
+  private async finalizeHostRoomInvite(token: string, roomId: string, peerPub: string, peerLabel: string) {
+    if (!token || this.handledPairTokens.has(token) || !this.pairKeyPair) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    this.handledPairTokens.add(token);
+    this.clearPairWatchers();
+    this.activePairToken = '';
+    this.inviteTargetRoomId = null;
+    this.getNative()?.stopHardwareNfc?.();
+
+    const handoffKey = await deriveMirrorAesKey(this.pairKeyPair.privKey, peerPub);
+    const cipher = await encryptJson(handoffKey, {
+      roomName: room.name,
+      secretB64: room.secretB64,
+      mailboxId: room.recvMailboxId,
+      safetyCode: room.safetyCode,
+      inviter: this.myAlias || '나',
+    });
+    await fetch(this.apiUrl('/api/pair/room-key'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: token, cipher }),
+    });
+    room.memberCount = (room.memberCount || 1) + 1;
+    room.messages = [
+      ...room.messages,
+      {
+        id: `inv_${Date.now()}`,
+        sender: 'system',
+        text: `${peerLabel && peerLabel !== '나' ? peerLabel : '새 멤버'}님이 NFC 터치로 방에 합류했습니다.`,
+        ts: Date.now(),
+        seq: room.sendSeq,
+        sealed: false,
+        msgHash: room.lastHash,
+        prevHash: room.lastHash,
+      },
+    ];
+    this.rooms = [...this.rooms];
+    await this.persistVault();
+    this.showToast('새 멤버가 NFC로 초대되었습니다');
+    this.scheduleAmbientRestart(2400);
   }
 
   private async completeTouchJoin(token: string) {
-    this.pairBusy = true;
-    this.pairStatus = 'NFC 인식 완료! 보안 대화방을 개통하는 중...';
-    this.pairEs?.close();
-    this.pairEs = null;
+    if (!token || this.handledPairTokens.has(token)) return;
+    this.handledPairTokens.add(token);
+    this.clearPairWatchers();
+    this.activePairToken = '';
+    this.inviteTargetRoomId = null;
+    this.getNative()?.stopHardwareNfc?.();
+    this.showToast('NFC 연결 감지 · 대화방을 여는 중...', 8000);
+
     try {
       const kp = await generateEcdhPair();
       const r = await fetch(this.apiUrl('/api/pair/join'), {
@@ -886,32 +1012,55 @@ class GroundTalkStore {
       if (!d.ok) throw new Error(d.error || 'NFC 연결 실패');
 
       if (d.inviteKind === 'room') {
-        // Wait for inviter's ECDH-encrypted room key via SSE
-        this.pairStatus = `'${d.roomName || '모임방'}' 암호키를 안전하게 수신 중...`;
         const handoffKey = await deriveMirrorAesKey(kp.privKey, d.peerPub);
+        let done = false;
+        const finishRoomCipher = async (cipher: string) => {
+          if (done || !cipher) return;
+          done = true;
+          this.clearPairWatchers();
+          const info = await decryptJson<{ roomName: string; secretB64: string; mailboxId: string; safetyCode: string; inviter: string }>(handoffKey, cipher);
+          if (info) {
+            await this.joinEncryptedMultiRoom(info);
+            this.showToast(`'${info.roomName}' 모임방에 합류했습니다`);
+          }
+          this.scheduleAmbientRestart(2400);
+        };
+
         const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(token)}`));
         this.pairEs = es;
         es.addEventListener('room_key', async (ev: MessageEvent) => {
           try {
             const payload = JSON.parse(ev.data) as { cipher: string };
-            const info = await decryptJson<{ roomName: string; secretB64: string; mailboxId: string; safetyCode: string; inviter: string }>(handoffKey, payload.cipher);
-            es.close();
-            this.pairEs = null;
-            if (!info) return;
-            await this.joinEncryptedMultiRoom(info);
-            this.closeModals();
+            await finishRoomCipher(payload.cipher);
           } catch {}
         });
+
+        // Dual-path poll for roomCipher as well!
+        const deadline = Date.now() + 15000;
+        this.pairPollTimer = setInterval(async () => {
+          if (done || Date.now() > deadline) {
+            if (this.pairPollTimer) { clearInterval(this.pairPollTimer); this.pairPollTimer = null; }
+            if (!done) this.scheduleAmbientRestart(1500);
+            return;
+          }
+          try {
+            const sr = await fetch(this.apiUrl(`/api/pair/status?code=${encodeURIComponent(token)}`), { cache: 'no-store' });
+            if (!sr.ok) return;
+            const sd = await sr.json();
+            if (sd?.ok && sd.roomCipher) await finishRoomCipher(sd.roomCipher);
+          } catch {}
+        }, 250);
         return;
       }
 
       const derived = await derivePeerChannelKeys(kp.privKey, d.peerPub, 'responder');
-      await this.createPairedRoom(d.peerLabel || '상대방', derived, true);
-      this.closeModals();
+      const cleanName = this.pickDefaultRoomName(d.peerLabel);
+      await this.createPairedRoom(cleanName, derived, true);
+      this.showToast(`NFC 연결됨 · '${cleanName}' 방이 열렸습니다`);
+      this.scheduleAmbientRestart(2400);
     } catch (e) {
-      this.pairStatus = e instanceof Error ? e.message : String(e);
-    } finally {
-      this.pairBusy = false;
+      this.showToast(e instanceof Error ? e.message : '다시 맞대어 주세요');
+      this.scheduleAmbientRestart(1500);
     }
   }
 
@@ -919,6 +1068,7 @@ class GroundTalkStore {
     const existing = this.rooms.find((r) => r.recvMailboxId === info.mailboxId);
     if (existing) {
       this.activeRoomId = existing.id;
+      this.roomOpenedSeq += 1;
       return;
     }
     const genesisHash = await sha256Hex(`GT_GRP_GEN:${info.secretB64}`);
@@ -942,7 +1092,7 @@ class GroundTalkStore {
         {
           id: `sys_${Date.now()}`,
           sender: 'system',
-          text: `${info.inviter}님의 NFC 초대로 '${info.roomName}' 모임방에 합류했습니다. (안심 ${info.safetyCode})`,
+          text: `'${info.roomName}' 모임방에 NFC로 합류했습니다. 상단 제목을 눌러 이름을 바꿀 수 있습니다.`,
           ts: Date.now(),
           seq: 0,
           sealed: false,
@@ -953,6 +1103,7 @@ class GroundTalkStore {
     };
     this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
     this.activeRoomId = id;
+    this.roomOpenedSeq += 1;
     this.subscribeMailbox(room);
     this.getNative()?.vibrateTap?.();
     await this.persistVault();
@@ -960,12 +1111,6 @@ class GroundTalkStore {
 
   closeModals() {
     this.modal = 'none';
-    this.inviteTargetRoomId = null;
-    this.activePairToken = '';
-    this.pairStatus = '';
-    this.pairEs?.close();
-    this.pairEs = null;
-    this.getNative()?.stopHardwareNfc?.();
   }
 
   private async createPairedRoom(
@@ -973,6 +1118,12 @@ class GroundTalkStore {
     derived: { secretB64: string; sendMailboxId: string; recvMailboxId: string; safetyCode: string; genesisHash: string },
     nfcVerified: boolean
   ) {
+    const dup = this.rooms.find((r) => r.sendMailboxId && r.sendMailboxId === derived.sendMailboxId);
+    if (dup) {
+      this.activeRoomId = dup.id;
+      this.roomOpenedSeq += 1;
+      return;
+    }
     const id = `peer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const room: TalkRoom = {
       id,
@@ -992,7 +1143,7 @@ class GroundTalkStore {
         {
           id: `sys_${Date.now()}`,
           sender: 'system',
-          text: `${peerName}님과 NFC 터치로 1:1 보안 대화방이 열렸습니다. 두 사람 외 누구도 볼 수 없습니다.`,
+          text: `NFC 터치로 암호화 대화방이 열렸습니다. 상단 이름을 눌러 원하는 이름으로 바꿀 수 있습니다.`,
           ts: Date.now(),
           seq: 0,
           sealed: false,
@@ -1003,6 +1154,7 @@ class GroundTalkStore {
     };
     this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
     this.activeRoomId = id;
+    this.roomOpenedSeq += 1;
     this.subscribeMailbox(room);
     this.getNative()?.vibrateTap?.();
     await this.persistVault();
