@@ -12,11 +12,17 @@
   let { heightPx, mediaItems, onPickFile }: Props = $props();
 
   let scrollEl = $state<HTMLDivElement | null>(null);
+  let imgMaxH = $derived(Math.max(84, Math.min(250, Math.round(heightPx - 64))));
+  let compactEmpty = $derived(heightPx < 155);
 
   $effect(() => {
     void mediaItems.length;
+    void talk.imeOpen;
     tick().then(() => {
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+      requestAnimationFrame(() => {
+        if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+      });
     });
   });
 
@@ -42,11 +48,13 @@
 >
   {#if heightPx > 32}
     {#if mediaItems.length === 0}
-      <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-zinc-400 shadow-[0_1px_3px_rgba(17,17,19,0.06)]" style="border: var(--gt-px) solid var(--gt-line-strong);">
-          <TalkIcons name="photo" size={20} />
-        </div>
-        <div class="text-[13.5px] font-medium tracking-tight text-zinc-500">
+      <div class={`flex flex-1 flex-col items-center justify-center px-6 text-center ${compactEmpty ? 'gap-1.5 py-2' : 'gap-3'}`}>
+        {#if !compactEmpty}
+          <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-zinc-400 shadow-[0_1px_3px_rgba(17,17,19,0.06)]" style="border: var(--gt-px) solid var(--gt-line-strong);">
+            <TalkIcons name="photo" size={20} />
+          </div>
+        {/if}
+        <div class="text-[13px] font-medium tracking-tight text-zinc-500">
           보낸 사진과 파일이 여기에 정리됩니다
         </div>
         {#if !talk.isPcMirrorMode}
@@ -93,7 +101,8 @@
                   <img
                     src={`data:${m.file.mime};base64,${m.file.dataB64}`}
                     alt={m.file.name}
-                    class="max-h-[250px] w-full bg-zinc-950/[0.03] object-contain"
+                    style={`max-height: ${imgMaxH}px;`}
+                    class="w-full bg-zinc-950/[0.03] object-contain"
                   />
                 </button>
               {:else}

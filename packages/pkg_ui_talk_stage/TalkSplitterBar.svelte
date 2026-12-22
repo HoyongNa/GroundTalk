@@ -47,7 +47,7 @@
 
   export function glideTo(targetRatio: number, initVelPx = 0) {
     stopGlide();
-    const totalH = Math.max(240, containerHeight - 28);
+    const totalH = Math.max(100, containerHeight - 28);
     const pMin = totalH * MIN_R;
     const pMax = totalH * MAX_R;
     const targetP = Math.max(pMin, Math.min(pMax, targetRatio * totalH));
@@ -106,7 +106,7 @@
     const filtY = step_one_euro_talk(euroSlot, e.clientY, dt);
     const dy = filtY - startY;
     if (Math.abs(dy) > 4) moved = true;
-    const totalH = Math.max(240, containerHeight - 28);
+    const totalH = Math.max(100, containerHeight - 28);
     onChangeRatio(Math.max(MIN_R, Math.min(MAX_R, startRatio + dy / totalH)));
     ringHead = (ringHead + 1) & 7;
     ringY[ringHead] = filtY;
@@ -134,7 +134,7 @@
       const dt = Math.max(0.012, (ringT[ringHead] - ringT[oldestIdx]) / 1000);
       velPx = (ringY[ringHead] - ringY[oldestIdx]) / dt;
     }
-    const totalH = Math.max(240, containerHeight - 28);
+    const totalH = Math.max(100, containerHeight - 28);
     if (Math.abs(velPx) > 220) {
       // Exact Ground Studio physical stopping distance v^2 / (2 * 6400)
       const stopDist = (velPx * velPx) / (2 * 6400);

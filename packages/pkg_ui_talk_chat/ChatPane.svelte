@@ -25,7 +25,10 @@
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
-  let mediaHeightPx = $derived(talk.imeOpen ? 0 : Math.max(0, (containerHeight - 28) * splitRatio));
+  let usableHeight = $derived(Math.max(0, containerHeight - 28));
+  let mediaHeightPx = $derived(
+    splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 64), usableHeight * splitRatio))
+  );
 
   let multiPeer = $derived(() => {
     if (!room) return false;
@@ -42,7 +45,7 @@
       return false;
     };
     const syncH = () => {
-      if (splitContainerEl && splitContainerEl.clientHeight > 120) {
+      if (splitContainerEl && splitContainerEl.clientHeight > 60) {
         containerHeight = splitContainerEl.clientHeight;
       }
     };
@@ -58,7 +61,7 @@
   });
 
   $effect(() => {
-    if (splitContainerEl && splitContainerEl.clientHeight > 120) {
+    if (splitContainerEl && splitContainerEl.clientHeight > 60) {
       containerHeight = splitContainerEl.clientHeight;
     }
   });
@@ -73,7 +76,7 @@
   let lastMediaCount = 0;
   $effect(() => {
     const c = mediaItems.length;
-    if (c > lastMediaCount && splitRatio < 0.16 && !talk.imeOpen) {
+    if (c > lastMediaCount && splitRatio < 0.16) {
       splitterRef?.glideTo(0.5, 0);
     }
     lastMediaCount = c;
@@ -81,8 +84,12 @@
 
   $effect(() => {
     void textItems.length;
+    void talk.imeOpen;
     tick().then(() => {
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+      requestAnimationFrame(() => {
+        if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+      });
     });
   });
 
@@ -240,20 +247,19 @@
     {/if}
 
     <!-- 50:50 Precision Split Canvas (Media Top │ Genuine Ruckig+acados Center Rail │ Text Bottom) -->
+    <!-- Always stays visible even while typing so users can view photos & chat simultaneously -->
     <div bind:this={splitContainerEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {#if !talk.imeOpen}
-        <PhotoBgStage
-          heightPx={mediaHeightPx}
-          {mediaItems}
-          onPickFile={() => fileInputEl?.click()}
-        />
-        <TalkSplitterBar
-          bind:this={splitterRef}
-          ratio={splitRatio}
-          {containerHeight}
-          onChangeRatio={(r) => { splitRatio = r; }}
-        />
-      {/if}
+      <PhotoBgStage
+        heightPx={mediaHeightPx}
+        {mediaItems}
+        onPickFile={() => fileInputEl?.click()}
+      />
+      <TalkSplitterBar
+        bind:this={splitterRef}
+        ratio={splitRatio}
+        {containerHeight}
+        onChangeRatio={(r) => { splitRatio = r; }}
+      />
 
       <!-- Bottom 50%: Pure Text & Emoticons Stream -->
       <div bind:this={scrollEl} class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
