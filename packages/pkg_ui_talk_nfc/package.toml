@@ -1,0 +1,9 @@
+name = "pkg_ui_talk_nfc"
+title = "NFC 대면 연결 & 90초 근접 코드 모달"
+layer = "ui"
+package_kind = "ui_modal"
+language = "svelte"
+
+[[functions]]
+name = "render_touch_pair"
+file = "TouchPairModal.svelte"

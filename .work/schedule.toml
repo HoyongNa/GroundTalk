@@ -1,0 +1,43 @@
+[scheduler]
+major_cycle_us = 10000
+minor_cycle_us = 2500
+clock_policy = "CLOCK_MONOTONIC_RAW"
+disable_cstates = false
+wait_strategy = "hybrid_spin"
+
+[[task]]
+name = "pkg_talk_crypto_core"
+period_us = 2500
+priority = 90
+
+[[function_slot]]
+package = "pkg_talk_crypto_core"
+function = "seal_talk_message"
+core = 4
+offset_us = 0
+budget_us = 120
+max_iterations = 64
+compute_target = "simd_c11"
+
+[[function_slot]]
+package = "pkg_talk_crypto_core"
+function = "open_talk_message"
+core = 5
+offset_us = 150
+budget_us = 120
+max_iterations = 64
+compute_target = "simd_c11"
+
+[[task]]
+name = "pkg_talk_blind_relay"
+period_us = 10000
+priority = 50
+
+[[function_slot]]
+package = "pkg_talk_blind_relay"
+function = "serve_talk_hub"
+core = 0
+offset_us = 500
+budget_us = 1500
+max_iterations = 64
+compute_target = "cpu"

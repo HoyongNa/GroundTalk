@@ -1,0 +1,9 @@
+name = "pkg_release_gate"
+title = "GroundTalk 자동 회귀 차단 게이트"
+layer = "gate"
+package_kind = "validator"
+language = "javascript"
+
+[[functions]]
+name = "verify_talk_requirements"
+file = "verify_requirements.mjs"

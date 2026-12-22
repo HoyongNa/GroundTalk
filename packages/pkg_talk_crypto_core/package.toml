@@ -1,0 +1,22 @@
+name = "pkg_talk_crypto_core"
+title = "GroundTalk 0-GC C11 E2E 래칫 · 해시체인 · NFC 거리바운딩"
+layer = "cpu"
+package_kind = "periodic"
+frequency_hz = 400
+language = "c11"
+
+[[functions]]
+name = "verify_nfc_presence"
+file = "step_talk_ratchet.jl"
+
+[[functions]]
+name = "seal_talk_message"
+file = "gs_talk_core.c"
+
+[[functions]]
+name = "open_talk_message"
+file = "gs_talk_core.h"
+
+[[functions]]
+name = "verify_talk_core"
+file = "test_talk_core.c"

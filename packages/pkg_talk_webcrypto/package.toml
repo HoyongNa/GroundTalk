@@ -1,0 +1,9 @@
+name = "pkg_talk_webcrypto"
+title = "WebCrypto ECDH P-256 + AES-256-GCM + SHA-256 해시체인"
+layer = "ui_core"
+package_kind = "library"
+language = "typescript"
+
+[[functions]]
+name = "derive_peer_keys"
+file = "talk_crypto.ts"

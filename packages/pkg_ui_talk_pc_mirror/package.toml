@@ -1,0 +1,9 @@
+name = "pkg_ui_talk_pc_mirror"
+title = "무흔적 RAM PC 미러 연결 & 즉시 소거 제어 모달"
+layer = "ui"
+package_kind = "ui_modal"
+language = "svelte"
+
+[[functions]]
+name = "render_pc_mirror"
+file = "PcMirrorModal.svelte"

@@ -1,0 +1,12 @@
+{
+  "name": "GroundTalk",
+  "short_name": "GroundTalk",
+  "description": "1:1 NFC 대면 개통 · 중앙 저장 0B · 무흔적 PC 미러 보안 톡",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,17 @@
+name = "pkg_ui_talk_shell"
+title = "GroundTalk 스위스-화이트 통합 쉘 & PC 미러 잠금화면"
+layer = "ui"
+package_kind = "ui_root"
+language = "svelte"
+
+[[functions]]
+name = "mount_talk_app"
+file = "main.ts"
+
+[[functions]]
+name = "manage_talk_store"
+file = "talk_store.svelte.ts"
+
+[[functions]]
+name = "render_talk_shell"
+file = "App.svelte"

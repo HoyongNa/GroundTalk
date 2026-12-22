@@ -1,0 +1,9 @@
+name = "pkg_ui_talk_chat"
+title = "1:1 암호화 대화창 · 합의 봉인 · 조용히 종료(Burn)"
+layer = "ui"
+package_kind = "ui_pane"
+language = "svelte"
+
+[[functions]]
+name = "render_chat_pane"
+file = "ChatPane.svelte"

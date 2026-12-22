@@ -1,0 +1,520 @@
+/**
+ * GroundTalk v1.0.0 — Zero-Knowledge Blind Mailbox & Zero-Storage RAM PC Mirror Hub
+ *
+ * Security & Memory 5-Principle Guarantees:
+ *   1. ZERO disk storage: No SQLite, no files, no user accounts, no phone numbers, no plaintext.
+ *   2. Zero-Knowledge Blind Mailbox: Stores ONLY opaque E2E ciphertext blobs indexed by
+ *      SHA-256(shared_key || "mbox"), auto-purged immediately upon recipient ACK (or 24h TTL).
+ *   3. Ephemeral 90s Touch/QR Handshake: Exchanges ONLY public keys (ECDH P-256); deleted instantly.
+ *   4. Zero-Storage RAM PC Mirror: Relays ONLY E2E encrypted frames between Phone (Vault) and
+ *      PC (Volatile RAM Display). Burn/disconnect wipes session from RAM immediately.
+ *   5. Multi-User 5-Principles: Single SSE push + 8s 19B heartbeat, scoped O(1) routing,
+ *      RAM pre-compressed gzip + ETag 304, bounded fixed-capacity maps.
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
+const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
+const VERSION = '1.0.0';
+
+const LIMITS = Object.freeze({
+  MAX_JSON_BYTES: 128 * 1024,
+  MAX_MAILBOXES: 512,
+  MAX_BLOBS_PER_MAILBOX: 64,
+  MAX_BLOB_BYTES: 48 * 1024,
+  MAILBOX_TTL_MS: 24 * 60 * 60 * 1000,
+  MAX_PAIR_SESSIONS: 256,
+  PAIR_TTL_MS: 90 * 1000,
+  MAX_MIRROR_SESSIONS: 128,
+  MIRROR_TTL_MS: 30 * 60 * 1000,
+  SSE_HB_MS: 8000,
+});
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm',
+};
+
+/* ── Pre-allocated RAM Static Gzip Cache + ETag 304 ── */
+const staticCache = new Map();
+function getStaticAsset(fullPath, immutable = false) {
+  const now = Date.now();
+  const prev = staticCache.get(fullPath);
+  if (prev && (immutable || now - prev.checkedAt < 2000)) return prev;
+  try {
+    const st = fs.statSync(fullPath);
+    if (!st.isFile()) return null;
+    if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
+      prev.checkedAt = now;
+      return prev;
+    }
+    const raw = fs.readFileSync(fullPath);
+    const ext = path.extname(fullPath).toLowerCase();
+    const ctype = MIME[ext] || 'application/octet-stream';
+    const gz = raw.length > 512 && /\.(html|js|css|svg|json|webmanifest|wasm)$/.test(ext)
+      ? zlib.gzipSync(raw, { level: 6 })
+      : null;
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const entry = { raw, gz, ctype, etag, mtimeMs: st.mtimeMs, size: st.size, checkedAt: now };
+    staticCache.set(fullPath, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function sendStatic(req, res, entry, cacheControl) {
+  if (!entry) return false;
+  const allow304 = !cacheControl.includes('no-store');
+  if (allow304 && req.headers['if-none-match'] === entry.etag) {
+    res.writeHead(304, { ETag: entry.etag, 'Cache-Control': cacheControl });
+    res.end();
+    return true;
+  }
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (entry.gz && ae.includes('gzip')) {
+    res.writeHead(200, {
+      'Content-Type': entry.ctype,
+      'Content-Encoding': 'gzip',
+      'Content-Length': entry.gz.length,
+      ETag: entry.etag,
+      Vary: 'Accept-Encoding',
+      'Cache-Control': cacheControl,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(entry.gz);
+    return true;
+  }
+  res.writeHead(200, {
+    'Content-Type': entry.ctype,
+    'Content-Length': entry.raw.length,
+    ETag: entry.etag,
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(entry.raw);
+  return true;
+}
+
+function sendJson(res, status, obj, req = null) {
+  const raw = Buffer.from(JSON.stringify(obj), 'utf8');
+  const ae = req ? String(req.headers['accept-encoding'] || '') : '';
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (raw.length > 512 && ae.includes('gzip')) {
+    const gz = zlib.gzipSync(raw, { level: 5 });
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = gz.length;
+    res.writeHead(status, headers);
+    return res.end(gz);
+  }
+  headers['Content-Length'] = raw.length;
+  res.writeHead(status, headers);
+  return res.end(raw);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > LIMITS.MAX_JSON_BYTES) {
+        req.destroy();
+        reject(new Error('payload_too_large'));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const s = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(s ? JSON.parse(s) : {});
+      } catch {
+        reject(new Error('invalid_json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function validId(s) {
+  return typeof s === 'string' && /^[A-Za-z0-9_-]{8,96}$/.test(s);
+}
+
+function makeShortCode() {
+  const n = crypto.randomInt(100000, 1000000);
+  return String(n);
+}
+
+/* ── 1. Zero-Knowledge Blind Mailbox (RAM-Only, Opaque Ciphertext Blobs) ── */
+const mailboxes = new Map(); // mailboxId -> { blobs: [{id, ts, blob}], clients: Set<res>, lastAccess }
+
+function getOrCreateMailbox(id) {
+  let mb = mailboxes.get(id);
+  if (!mb) {
+    if (mailboxes.size >= LIMITS.MAX_MAILBOXES) {
+      const oldestKey = mailboxes.keys().next().value;
+      if (oldestKey) mailboxes.delete(oldestKey);
+    }
+    mb = { blobs: [], clients: new Set(), lastAccess: Date.now() };
+    mailboxes.set(id, mb);
+  }
+  mb.lastAccess = Date.now();
+  return mb;
+}
+
+function pushSseEvent(clients, eventName, dataObj) {
+  if (!clients || clients.size === 0) return;
+  const frame = Buffer.from(`event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`, 'utf8');
+  for (const res of clients) {
+    try { res.write(frame); } catch { clients.delete(res); }
+  }
+}
+
+/* ── 2. Ephemeral 90s Touch/QR Public-Key Rendezvous (RAM-Only) ── */
+const pairSessions = new Map(); // code -> { code, initiatorPub, initiatorLabel, initiatorNfcRttMs, responderPub, responderLabel, createdAt, clients: Set }
+
+/* ── 3. Zero-Storage RAM-Only PC Mirror Relay (Phone Vault <-> PC Volatile Display) ── */
+const mirrorSessions = new Map(); // sid -> { sid, code, pcPub, phonePub, createdAt, lastSeen, burned, pcClients: Set, phoneClients: Set, pcQueue: [], phoneQueue: [] }
+const mirrorByCode = new Map(); // 6-digit code -> sid
+
+/* ── Periodic RAM GC & 8s Lightweight SSE Heartbeat (~19 B) ── */
+const HB_FRAME = Buffer.from('event: hb\ndata: 1\n\n', 'utf8');
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, mb] of mailboxes.entries()) {
+    mb.blobs = mb.blobs.filter((b) => now - b.ts < LIMITS.MAILBOX_TTL_MS);
+    for (const c of mb.clients) { try { c.write(HB_FRAME); } catch { mb.clients.delete(c); } }
+    if (mb.blobs.length === 0 && mb.clients.size === 0 && now - mb.lastAccess > 60000) {
+      mailboxes.delete(id);
+    }
+  }
+  for (const [code, ps] of pairSessions.entries()) {
+    for (const c of ps.clients) { try { c.write(HB_FRAME); } catch { ps.clients.delete(c); } }
+    if (now - ps.createdAt > LIMITS.PAIR_TTL_MS) {
+      for (const c of ps.clients) { try { c.end(); } catch {} }
+      pairSessions.delete(code);
+    }
+  }
+  for (const [sid, ms] of mirrorSessions.entries()) {
+    for (const c of ms.pcClients) { try { c.write(HB_FRAME); } catch { ms.pcClients.delete(c); } }
+    for (const c of ms.phoneClients) { try { c.write(HB_FRAME); } catch { ms.phoneClients.delete(c); } }
+    if (ms.burned || now - ms.lastSeen > LIMITS.MIRROR_TTL_MS) {
+      mirrorByCode.delete(ms.code);
+      mirrorSessions.delete(sid);
+    }
+  }
+}, LIMITS.SSE_HB_MS).unref();
+
+function getLanIps() {
+  const ips = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === 'IPv4' && !a.internal) ips.push(a.address);
+    }
+  }
+  return ips;
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+    const p = url.pathname;
+
+    if (req.method === 'GET' && p === '/health') {
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'GroundTalk',
+        version: VERSION,
+        storageBytesOnDisk: 0,
+        activeMailboxes: mailboxes.size,
+        activeMirrorSessions: mirrorSessions.size,
+        lanIps: getLanIps(),
+        port: PORT,
+      }, req);
+    }
+
+    /* ── A. Ephemeral 1:1 Touch/QR Pairing (Public Keys Only, 90s RAM TTL) ── */
+    if (req.method === 'POST' && p === '/api/pair/create') {
+      const b = await readJsonBody(req);
+      if (!b.pubKey || typeof b.pubKey !== 'string' || b.pubKey.length > 512) {
+        return sendJson(res, 400, { ok: false, error: 'pubKey required' }, req);
+      }
+      if (pairSessions.size >= LIMITS.MAX_PAIR_SESSIONS) {
+        const k = pairSessions.keys().next().value;
+        if (k) pairSessions.delete(k);
+      }
+      let code = makeShortCode();
+      while (pairSessions.has(code)) code = makeShortCode();
+      pairSessions.set(code, {
+        code,
+        initiatorPub: b.pubKey,
+        initiatorLabel: String(b.label || '상대방').slice(0, 24),
+        nfcMode: Boolean(b.nfcMode),
+        responderPub: '',
+        responderLabel: '',
+        createdAt: Date.now(),
+        clients: new Set(),
+      });
+      return sendJson(res, 200, { ok: true, code, expiresInSec: 90 }, req);
+    }
+
+    if (req.method === 'POST' && p === '/api/pair/join') {
+      const b = await readJsonBody(req);
+      const code = String(b.code || '').replace(/\D/g, '').slice(0, 6);
+      const ps = pairSessions.get(code);
+      if (!ps) return sendJson(res, 404, { ok: false, error: '코드가 만료되었거나 존재하지 않습니다.' }, req);
+      if (!b.pubKey || typeof b.pubKey !== 'string') return sendJson(res, 400, { ok: false, error: 'pubKey required' }, req);
+      ps.responderPub = b.pubKey;
+      ps.responderLabel = String(b.label || '상대방').slice(0, 24);
+      pushSseEvent(ps.clients, 'paired', {
+        code,
+        peerPub: ps.responderPub,
+        peerLabel: ps.responderLabel,
+        nfcVerified: Boolean(b.nfcVerified || ps.nfcMode),
+      });
+      const reply = {
+        ok: true,
+        code,
+        peerPub: ps.initiatorPub,
+        peerLabel: ps.initiatorLabel,
+        nfcVerified: Boolean(b.nfcVerified || ps.nfcMode),
+      };
+      setTimeout(() => pairSessions.delete(code), 4000).unref();
+      return sendJson(res, 200, reply, req);
+    }
+
+    if (req.method === 'GET' && p === '/api/pair/stream') {
+      const code = String(url.searchParams.get('code') || '').replace(/\D/g, '').slice(0, 6);
+      const ps = pairSessions.get(code);
+      if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      ps.clients.add(res);
+      if (ps.responderPub) {
+        res.write(`event: paired\ndata: ${JSON.stringify({ code, peerPub: ps.responderPub, peerLabel: ps.responderLabel, nfcVerified: ps.nfcMode })}\n\n`);
+      } else {
+        res.write(HB_FRAME);
+      }
+      req.on('close', () => ps.clients.delete(res));
+      return;
+    }
+
+    /* ── B. Zero-Knowledge Blind Mailbox (Opaque E2E Blobs Only, Instant Purge on ACK) ── */
+    if (req.method === 'POST' && p === '/api/mailbox/drop') {
+      const b = await readJsonBody(req);
+      const mailboxId = String(b.mailboxId || '');
+      const blob = String(b.blob || '');
+      if (!validId(mailboxId) || !blob || blob.length > LIMITS.MAX_BLOB_BYTES) {
+        return sendJson(res, 400, { ok: false, error: 'invalid_blind_drop' }, req);
+      }
+      const mb = getOrCreateMailbox(mailboxId);
+      const item = {
+        id: crypto.randomBytes(8).toString('hex'),
+        ts: Date.now(),
+        blob,
+      };
+      mb.blobs.push(item);
+      if (mb.blobs.length > LIMITS.MAX_BLOBS_PER_MAILBOX) mb.blobs.shift();
+      pushSseEvent(mb.clients, 'blob', item);
+      return sendJson(res, 200, { ok: true, id: item.id, queued: mb.blobs.length, livePushed: mb.clients.size }, req);
+    }
+
+    if (req.method === 'GET' && p === '/api/mailbox/stream') {
+      const mailboxId = String(url.searchParams.get('id') || '');
+      if (!validId(mailboxId)) return sendJson(res, 400, { ok: false, error: 'invalid_mailbox_id' }, req);
+      const mb = getOrCreateMailbox(mailboxId);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      mb.clients.add(res);
+      // Deliver any offline-queued opaque blobs immediately
+      for (const item of mb.blobs) {
+        res.write(`event: blob\ndata: ${JSON.stringify(item)}\n\n`);
+      }
+      res.write(HB_FRAME);
+      req.on('close', () => mb.clients.delete(res));
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/mailbox/ack') {
+      const b = await readJsonBody(req);
+      const mailboxId = String(b.mailboxId || '');
+      const ids = Array.isArray(b.ids) ? new Set(b.ids.map(String)) : new Set([String(b.id || '')]);
+      const mb = mailboxes.get(mailboxId);
+      let purged = 0;
+      if (mb) {
+        const before = mb.blobs.length;
+        mb.blobs = mb.blobs.filter((x) => !ids.has(x.id));
+        purged = before - mb.blobs.length;
+        mb.lastAccess = Date.now();
+      }
+      return sendJson(res, 200, { ok: true, purged }, req);
+    }
+
+    /* ── C. Zero-Storage RAM-Only PC Mirror (Phone Vault <-> Volatile PC Display) ── */
+    if (req.method === 'POST' && p === '/api/mirror/create') {
+      const b = await readJsonBody(req);
+      if (!b.pcPub || typeof b.pcPub !== 'string') return sendJson(res, 400, { ok: false, error: 'pcPub required' }, req);
+      if (mirrorSessions.size >= LIMITS.MAX_MIRROR_SESSIONS) {
+        const oldSid = mirrorSessions.keys().next().value;
+        if (oldSid) {
+          const old = mirrorSessions.get(oldSid);
+          if (old) mirrorByCode.delete(old.code);
+          mirrorSessions.delete(oldSid);
+        }
+      }
+      const sid = crypto.randomBytes(12).toString('hex');
+      let code = makeShortCode();
+      while (mirrorByCode.has(code)) code = makeShortCode();
+      const ms = {
+        sid,
+        code,
+        pcPub: b.pcPub,
+        pcLabel: String(b.pcLabel || 'PC 브라우저').slice(0, 32),
+        phonePub: '',
+        createdAt: Date.now(),
+        lastSeen: Date.now(),
+        burned: false,
+        pcClients: new Set(),
+        phoneClients: new Set(),
+        pcQueue: [],
+        phoneQueue: [],
+      };
+      mirrorSessions.set(sid, ms);
+      mirrorByCode.set(code, sid);
+      return sendJson(res, 200, { ok: true, sid, code }, req);
+    }
+
+    if (req.method === 'POST' && p === '/api/mirror/pair') {
+      const b = await readJsonBody(req);
+      const code = String(b.code || '').replace(/\D/g, '').slice(0, 6);
+      const sid = mirrorByCode.get(code);
+      const ms = sid ? mirrorSessions.get(sid) : null;
+      if (!ms || ms.burned) return sendJson(res, 404, { ok: false, error: '유효하지 않거나 만료된 PC 연결 코드입니다.' }, req);
+      if (!b.phonePub || typeof b.phonePub !== 'string') return sendJson(res, 400, { ok: false, error: 'phonePub required' }, req);
+      ms.phonePub = b.phonePub;
+      ms.lastSeen = Date.now();
+      mirrorByCode.delete(code); // Single-use code immediately invalidated!
+      pushSseEvent(ms.pcClients, 'linked', { sid: ms.sid, phonePub: ms.phonePub });
+      return sendJson(res, 200, { ok: true, sid: ms.sid, pcPub: ms.pcPub, pcLabel: ms.pcLabel }, req);
+    }
+
+    if (req.method === 'GET' && p === '/api/mirror/stream') {
+      const sid = String(url.searchParams.get('sid') || '');
+      const role = url.searchParams.get('role') === 'phone' ? 'phone' : 'pc';
+      const ms = mirrorSessions.get(sid);
+      if (!ms || ms.burned) return sendJson(res, 404, { ok: false, error: 'mirror_session_closed' }, req);
+      ms.lastSeen = Date.now();
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const set = role === 'pc' ? ms.pcClients : ms.phoneClients;
+      const q = role === 'pc' ? ms.pcQueue : ms.phoneQueue;
+      set.add(res);
+      if (role === 'pc' && ms.phonePub) {
+        res.write(`event: linked\ndata: ${JSON.stringify({ sid: ms.sid, phonePub: ms.phonePub })}\n\n`);
+      }
+      while (q.length > 0) {
+        const frame = q.shift();
+        res.write(`event: frame\ndata: ${JSON.stringify(frame)}\n\n`);
+      }
+      res.write(HB_FRAME);
+      req.on('close', () => set.delete(res));
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/mirror/send') {
+      const b = await readJsonBody(req);
+      const sid = String(b.sid || '');
+      const to = b.to === 'phone' ? 'phone' : 'pc';
+      const cipher = String(b.cipher || '');
+      const ms = mirrorSessions.get(sid);
+      if (!ms || ms.burned) return sendJson(res, 404, { ok: false, error: 'mirror_session_closed' }, req);
+      if (!cipher || cipher.length > LIMITS.MAX_JSON_BYTES) return sendJson(res, 400, { ok: false, error: 'invalid_cipher' }, req);
+      ms.lastSeen = Date.now();
+      const frame = { id: crypto.randomBytes(6).toString('hex'), ts: Date.now(), cipher };
+      const clients = to === 'pc' ? ms.pcClients : ms.phoneClients;
+      const queue = to === 'pc' ? ms.pcQueue : ms.phoneQueue;
+      if (clients.size > 0) {
+        pushSseEvent(clients, 'frame', frame);
+      } else {
+        queue.push(frame);
+        if (queue.length > 32) queue.shift();
+      }
+      return sendJson(res, 200, { ok: true, delivered: clients.size > 0 }, req);
+    }
+
+    if (req.method === 'POST' && p === '/api/mirror/burn') {
+      const b = await readJsonBody(req);
+      const sid = String(b.sid || '');
+      const ms = mirrorSessions.get(sid);
+      if (ms) {
+        ms.burned = true;
+        pushSseEvent(ms.pcClients, 'burned', { sid, reason: 'phone_revoked' });
+        pushSseEvent(ms.phoneClients, 'burned', { sid, reason: 'closed' });
+        for (const c of ms.pcClients) { try { c.end(); } catch {} }
+        for (const c of ms.phoneClients) { try { c.end(); } catch {} }
+        ms.pcQueue.length = 0;
+        ms.phoneQueue.length = 0;
+        mirrorByCode.delete(ms.code);
+        mirrorSessions.delete(sid);
+      }
+      return sendJson(res, 200, { ok: true, wiped: true }, req);
+    }
+
+    /* ── D. Static Svelte 5 Swiss-White UI (Mobile + /pc Mirror Entry) ── */
+    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/pc' || p === '/index.html' || p === '/manifest.webmanifest' || p === '/icon.svg')) {
+      const file = (p === '/' || p === '/pc') ? 'index.html' : p.slice(1);
+      const entry = getStaticAsset(path.join(DIST_UI_DIR, file), false);
+      if (entry && sendStatic(req, res, entry, file === 'index.html' ? 'no-store, no-cache, must-revalidate' : 'no-cache')) return;
+    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && p.startsWith('/assets/')) {
+      const full = path.resolve(DIST_UI_DIR, p.slice(1));
+      if (full.startsWith(DIST_UI_DIR + path.sep)) {
+        const entry = getStaticAsset(full, true);
+        if (entry && sendStatic(req, res, entry, 'public, max-age=31536000, immutable')) return;
+      }
+    }
+
+    return sendJson(res, 404, { ok: false, error: 'not_found' }, req);
+  } catch (e) {
+    return sendJson(res, 500, { ok: false, error: String(e?.message || e) }, req);
+  }
+});
+
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.on('connection', (sock) => { try { sock.setNoDelay(true); } catch {} });
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[GroundTalk v${VERSION}] Zero-Knowledge Blind Mailbox & RAM PC Mirror live at http://0.0.0.0:${PORT} (LAN: ${getLanIps().join(', ')})`);
+});

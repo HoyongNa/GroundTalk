@@ -1,0 +1,9 @@
+name = "pkg_talk_blind_relay"
+title = "무지식 블라인드 사서함 & 무흔적 PC RAM 미러 허브 (:8798)"
+layer = "network"
+package_kind = "service"
+language = "javascript"
+
+[[functions]]
+name = "serve_talk_hub"
+file = "serve_talk_hub.mjs"
