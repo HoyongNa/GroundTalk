@@ -1256,43 +1256,53 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === (targetRoomId || this.activeRoomId));
     if (!room) return;
 
+    // 0-ms Optimistic Frame-0 Render: show bubble immediately BEFORE async crypto & IndexedDB!
     const nextSeq = room.sendSeq + 1;
+    const prevHash = room.lastHash;
     const kind = stickerId ? 'sticker' : 'msg';
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, text, kind, {
+    const nowTs = Date.now();
+    const tempId = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
+    const expiresAt = room.ttlMs && room.ttlMs > 0 ? nowTs + room.ttlMs : undefined;
+    room.sendSeq = nextSeq;
+    room.updatedAt = nowTs;
+    const optimisticMsg: TalkMessage = {
+      id: tempId,
+      sender: 'me',
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      text,
+      stickerId,
+      ts: nowTs,
+      seq: nextSeq,
+      msgHash: '',
+      prevHash,
+      expiresAt,
+    };
+    room.messages = [...room.messages, optimisticMsg];
+    this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+
+    const payload = await buildHashChainedPayload(nextSeq, prevHash, text, kind, {
       senderId: this.myDeviceId,
       senderName: this.myAlias || '나',
       stickerId,
     });
-    const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
-    room.sendSeq = nextSeq;
+    optimisticMsg.id = payload.id;
+    optimisticMsg.ts = payload.ts;
+    optimisticMsg.msgHash = payload.msgHash;
     room.lastHash = payload.msgHash;
-    room.updatedAt = payload.ts;
-    room.messages = [
-      ...room.messages,
-      {
-        id: payload.id,
-        sender: 'me',
-        senderId: this.myDeviceId,
-        senderName: this.myAlias || '나',
-        text: payload.text,
-        stickerId: payload.stickerId,
-        ts: payload.ts,
-        seq: payload.seq,
-        msgHash: payload.msgHash,
-        prevHash: payload.prevHash,
-        expiresAt,
-      },
-    ];
+
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
-    this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
-    await this.persistVault();
 
-    await fetch(this.apiUrl('/api/mailbox/drop'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-    });
+    // Fire network drop & encrypted vault persist in PARALLEL (zero disk wait before send!)
+    await Promise.all([
+      fetch(this.apiUrl('/api/mailbox/drop'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
+      }),
+      this.persistVault().catch(() => {}),
+    ]);
   }
 
   async sendFile(rawFile: File, targetRoomId?: string) {

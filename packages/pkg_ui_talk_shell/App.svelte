@@ -117,7 +117,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.2.1-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.2.3-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }

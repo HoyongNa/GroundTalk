@@ -407,19 +407,19 @@
       </div>
     {/if}
 
-    <!-- Commercial One-Hand Composer: [+] Attach · [Message] · [Smile / ArrowUp Send] -->
-    <div class="gt-safe-bottom gt-hairline-t shrink-0 bg-white px-3 py-2.5 sm:px-5">
-      <div class="flex items-end gap-2">
+    <!-- Commercial One-Hand Composer: Zero Bottom Gap + 0ms Isolated Input -->
+    <div class={`${talk.isNativeApk ? '' : 'gt-safe-bottom'} gt-composer-bar gt-hairline-t shrink-0 bg-white px-2.5 py-1.5 sm:px-5`}>
+      <div class="flex items-end gap-1.5">
         {#if !talk.isPcMirrorMode}
           <button
             type="button"
             disabled={talk.fileSending}
             onclick={() => fileInputEl?.click()}
             aria-label="사진·파일 보내기"
-            class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-[#111113] transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
+            class="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-[#111113] transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
             style="border: var(--gt-px) solid var(--gt-line-strong);"
           >
-            <TalkIcons name="attach" size={19} />
+            <TalkIcons name="attach" size={18} />
           </button>
         {/if}
 
@@ -427,8 +427,12 @@
           rows="1"
           bind:value={draft}
           onkeydown={handleKey}
+          spellcheck={false}
+          autocomplete="off"
+          autocapitalize="off"
+          enterkeyhint="send"
           placeholder="메시지"
-          class="gt-composer-field gt-msg-text max-h-32 min-h-[44px] flex-1 resize-none px-4 py-2 text-[#111113] outline-none"
+          class="gt-composer-field gt-msg-text max-h-28 min-h-[40px] flex-1 resize-none px-3.5 py-1.5 !leading-[1.42] text-[#111113] outline-none"
         ></textarea>
 
         {#if hasText}
@@ -436,19 +440,19 @@
             type="button"
             onclick={submit}
             aria-label="전송"
-            class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] transition hover:bg-zinc-800 active:scale-95"
+            class="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] transition hover:bg-zinc-800 active:scale-95"
           >
-            <TalkIcons name="send" size={18} />
+            <TalkIcons name="send" size={17} />
           </button>
         {:else}
           <button
             type="button"
             onclick={() => { showEmoticons = !showEmoticons; }}
             aria-label="이모티콘"
-            class={`flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${showEmoticons ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'}`}
+            class={`flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${showEmoticons ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'}`}
             style={showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
           >
-            <TalkIcons name="smile" size={20} />
+            <TalkIcons name="smile" size={19} />
           </button>
         {/if}
       </div>

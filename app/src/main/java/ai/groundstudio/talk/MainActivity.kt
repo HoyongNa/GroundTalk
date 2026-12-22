@@ -108,7 +108,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 321
+        private const val CURRENT_APK_VERSION_CODE = 323
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
         private const val REQ_KEYGUARD_UNLOCK = 9403
@@ -151,6 +151,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -251,7 +252,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 if (this@MainActivity::webView.isInitialized) {
                     webView.evaluateJavascript("window.__gtOnImeState && window.__gtOnImeState($imeVisible)", null)
                 }
-                insets
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsets.CONSUMED
+                } else {
+                    @Suppress("DEPRECATION")
+                    insets.consumeSystemWindowInsets()
+                }
             }
         }
 
