@@ -3,9 +3,13 @@
 
 :root {
   color-scheme: light;
-  --gt-msg-size: 18.5px;
+  --gt-msg-size: 19px;
   --gt-ui-size: 16px;
   --gt-vh: 100dvh;
+  --gt-font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+  --gt-letter-spacing: -0.012em;
+  --gt-word-spacing: 0em;
+  --gt-line-height: 1.68;
 }
 
 html, body, #root {
@@ -14,7 +18,7 @@ html, body, #root {
   height: var(--gt-vh);
   background: #ffffff;
   color: #09090b;
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+  font-family: var(--gt-font-family);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
@@ -30,11 +34,12 @@ html, body, #root {
 
 .gt-msg-text {
   font-size: var(--gt-msg-size);
-  line-height: 1.66;
-  letter-spacing: -0.015em;
+  line-height: var(--gt-line-height);
+  letter-spacing: var(--gt-letter-spacing);
+  word-spacing: var(--gt-word-spacing);
 }
 
 .gt-ui-text {
   font-size: var(--gt-ui-size);
-  line-height: 1.45;
+  line-height: 1.48;
 }

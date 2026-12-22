@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 128 * 1024,
@@ -264,7 +264,7 @@ const server = http.createServer(async (req, res) => {
       }, req);
     }
 
-    /* ── A. Ephemeral 1:1 Touch/QR Pairing (Public Keys Only, 90s RAM TTL) ── */
+    /* ── A. Ephemeral 90s Touch Rendezvous (1:1 Auto-Flip & Multi-Person NFC Room Invite) ── */
     if (req.method === 'POST' && p === '/api/pair/create') {
       const b = await readJsonBody(req);
       if (!b.pubKey || typeof b.pubKey !== 'string' || b.pubKey.length > 512) {
@@ -281,6 +281,9 @@ const server = http.createServer(async (req, res) => {
         initiatorPub: b.pubKey,
         initiatorLabel: String(b.label || '상대방').slice(0, 24),
         nfcMode: Boolean(b.nfcMode),
+        inviteKind: b.inviteKind === 'room' ? 'room' : '1to1',
+        roomName: String(b.roomName || '').slice(0, 28),
+        roomCipher: '',
         responderPub: '',
         responderLabel: '',
         createdAt: Date.now(),
@@ -291,9 +294,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/pair/join') {
       const b = await readJsonBody(req);
-      const code = String(b.code || '').replace(/\D/g, '').slice(0, 6);
+      const code = String(b.code || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
       const ps = pairSessions.get(code);
-      if (!ps) return sendJson(res, 404, { ok: false, error: '코드가 만료되었거나 존재하지 않습니다.' }, req);
+      if (!ps) return sendJson(res, 404, { ok: false, error: '터치 세션이 만료되었습니다. 다시 맞대 주세요.' }, req);
       if (!b.pubKey || typeof b.pubKey !== 'string') return sendJson(res, 400, { ok: false, error: 'pubKey required' }, req);
       ps.responderPub = b.pubKey;
       ps.responderLabel = String(b.label || '상대방').slice(0, 24);
@@ -301,6 +304,7 @@ const server = http.createServer(async (req, res) => {
         code,
         peerPub: ps.responderPub,
         peerLabel: ps.responderLabel,
+        inviteKind: ps.inviteKind,
         nfcVerified: Boolean(b.nfcVerified || ps.nfcMode),
       });
       const reply = {
@@ -308,14 +312,30 @@ const server = http.createServer(async (req, res) => {
         code,
         peerPub: ps.initiatorPub,
         peerLabel: ps.initiatorLabel,
+        inviteKind: ps.inviteKind,
+        roomName: ps.roomName,
         nfcVerified: Boolean(b.nfcVerified || ps.nfcMode),
       };
-      setTimeout(() => pairSessions.delete(code), 4000).unref();
+      if (ps.inviteKind !== 'room') {
+        setTimeout(() => pairSessions.delete(code), 4000).unref();
+      }
       return sendJson(res, 200, reply, req);
     }
 
+    // Encrypted room-key handoff for Multi-Person NFC Invite (server sees ONLY opaque E2E ciphertext!)
+    if (req.method === 'POST' && p === '/api/pair/room-key') {
+      const b = await readJsonBody(req);
+      const code = String(b.code || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+      const ps = pairSessions.get(code);
+      if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
+      ps.roomCipher = String(b.cipher || '');
+      pushSseEvent(ps.clients, 'room_key', { code, cipher: ps.roomCipher });
+      setTimeout(() => pairSessions.delete(code), 8000).unref();
+      return sendJson(res, 200, { ok: true }, req);
+    }
+
     if (req.method === 'GET' && p === '/api/pair/stream') {
-      const code = String(url.searchParams.get('code') || '').replace(/\D/g, '').slice(0, 6);
+      const code = String(url.searchParams.get('code') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
       const ps = pairSessions.get(code);
       if (!ps) return sendJson(res, 404, { ok: false, error: 'pair_not_found' }, req);
       res.writeHead(200, {
@@ -326,8 +346,10 @@ const server = http.createServer(async (req, res) => {
         'X-Accel-Buffering': 'no',
       });
       ps.clients.add(res);
-      if (ps.responderPub) {
-        res.write(`event: paired\ndata: ${JSON.stringify({ code, peerPub: ps.responderPub, peerLabel: ps.responderLabel, nfcVerified: ps.nfcMode })}\n\n`);
+      if (ps.roomCipher) {
+        res.write(`event: room_key\ndata: ${JSON.stringify({ code, cipher: ps.roomCipher })}\n\n`);
+      } else if (ps.responderPub) {
+        res.write(`event: paired\ndata: ${JSON.stringify({ code, peerPub: ps.responderPub, peerLabel: ps.responderLabel, inviteKind: ps.inviteKind, nfcVerified: ps.nfcMode })}\n\n`);
       } else {
         res.write(HB_FRAME);
       }

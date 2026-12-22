@@ -116,10 +116,13 @@ export async function decryptJson<T>(aesKey: CryptoKey, blobB64: string): Promis
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'burn';
+  kind: 'msg' | 'burn' | 'sticker';
   id: string;
   seq: number;
   text: string;
+  stickerId?: string;
+  senderId?: string;
+  senderName?: string;
   sealed: boolean;
   prevHash: string;
   msgHash: string;
@@ -131,12 +134,37 @@ export async function buildHashChainedPayload(
   prevHash: string,
   text: string,
   sealed: boolean,
-  kind: 'msg' | 'burn' = 'msg'
+  kind: 'msg' | 'burn' | 'sticker' = 'msg',
+  extra?: { senderId?: string; senderName?: string; stickerId?: string }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
   const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${sealed ? 1 : 0}|${ts}|${text}`);
-  return { kind, id, seq, text, sealed, prevHash, msgHash, ts };
+  return {
+    kind,
+    id,
+    seq,
+    text,
+    stickerId: extra?.stickerId,
+    senderId: extra?.senderId,
+    senderName: extra?.senderName,
+    sealed,
+    prevHash,
+    msgHash,
+    ts,
+  };
+}
+
+export async function deriveGroupMailboxId(secretB64: string): Promise<{ mailboxId: string; safetyCode: string; genesisHash: string }> {
+  const mb = bytesToB64u((await sha256Bytes(enc.encode(`GT_GRP_MB:${secretB64}`))).slice(0, 20));
+  const fpBytes = await sha256Bytes(enc.encode(`GT_GRP_FP:${secretB64}`));
+  const fpNum = (((fpBytes[0] << 16) | (fpBytes[1] << 8) | fpBytes[2]) % 900000) + 100000;
+  const genesisHash = await sha256Hex(`GT_GRP_GEN:${secretB64}`);
+  return {
+    mailboxId: mb,
+    safetyCode: `${String(fpNum).slice(0, 3)} ${String(fpNum).slice(3)}`,
+    genesisHash,
+  };
 }
 
 export async function verifyHashChainedPayload(p: TalkWirePayload): Promise<boolean> {

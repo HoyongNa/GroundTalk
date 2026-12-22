@@ -44,19 +44,26 @@ jobs:
           yes | "$SDKMGR" --licenses > /dev/null || true
           "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
 
-      - name: Generate Release Signing Keystore
+      - name: Restore Persistent Release Signing Keystore
+        env:
+          GTALK_KEYSTORE_B64: ${{ secrets.GTALK_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v -keystore app/groundtalk.p12 -storetype PKCS12 \
-            -storepass groundtalk2026 -keypass groundtalk2026 -alias groundtalk \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=GroundTalk, OU=ZeroServerE2E, O=GroundStudio, L=Seoul, C=KR"
+          if [ -n "$GTALK_KEYSTORE_B64" ]; then
+            printf '%s' "$GTALK_KEYSTORE_B64" | base64 -d > app/groundtalk.p12
+            ls -lh app/groundtalk.p12
+          else
+            keytool -genkeypair -v -keystore app/groundtalk.p12 -storetype PKCS12 \
+              -storepass groundtalk2026 -keypass groundtalk2026 -alias groundtalk \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=GroundTalk, OU=ZeroServerE2E, O=GroundStudio, L=Seoul, C=KR"
+          fi
 
       - name: Build Signed R8 Universal Release APK (minSdk 24 · ARM64+ARMv7)
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_NAME="GroundTalk-v1.1.1-android.apk"
+          APK_NAME="GroundTalk-v1.2.0-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
@@ -66,11 +73,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_NAME="GroundTalk-v1.1.1-android.apk"
+          APK_NAME="GroundTalk-v1.2.0-android.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "$APK_NAME" --clobber
           else
             gh release create latest "$APK_NAME" \
-              --title "GroundTalk v1.1.0 — Universal 1:1 NFC Zero-Server E2E Messenger" \
-              --notes "Extreme-readability 1:1 privacy messenger (Android 7.0+ minSdk 24, Hardware NFC HCE + StrongBox + C11 0-GC JNI, Me-Only Vault, Silent Burn, Zero-Storage RAM PC Mirror)."
+              --title "GroundTalk v1.2.0 — Auto-Flip NFC Touch · Multi-Person NFC Rooms · Emoticons · 5 Cognitive Fonts" \
+              --notes "Touch-only NFC auto-flip pairing (no passwords, no send/receive choice), multi-person NFC-invited rooms, family emoticons, 5 cognitive readability fonts, Me-Only Vault, and Zero-Storage RAM PC Mirror."
           fi

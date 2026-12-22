@@ -2,6 +2,7 @@ import {
   buildHashChainedPayload,
   bytesToB64u,
   decryptJson,
+  deriveGroupMailboxId,
   deriveMirrorAesKey,
   derivePeerChannelKeys,
   encryptJson,
@@ -16,7 +17,9 @@ import {
 export interface TalkMessage {
   id: string;
   sender: 'me' | 'peer' | 'system';
+  senderName?: string;
   text: string;
+  stickerId?: string;
   ts: number;
   seq: number;
   sealed: boolean;
@@ -26,7 +29,7 @@ export interface TalkMessage {
 
 export interface TalkRoom {
   id: string;
-  kind: 'vault_me' | 'peer_1to1';
+  kind: 'vault_me' | 'peer_1to1' | 'group_nfc';
   name: string;
   secretB64: string;
   sendMailboxId: string;
@@ -34,6 +37,7 @@ export interface TalkRoom {
   safetyCode: string;
   nfcVerified: boolean;
   burned: boolean;
+  memberCount?: number;
   sendSeq: number;
   lastHash: string;
   updatedAt: number;
@@ -44,11 +48,12 @@ export interface TalkRoom {
 interface MirrorSnapshot {
   rooms: Array<{
     id: string;
-    kind: 'vault_me' | 'peer_1to1';
+    kind: 'vault_me' | 'peer_1to1' | 'group_nfc';
     name: string;
     safetyCode: string;
     nfcVerified: boolean;
     burned: boolean;
+    memberCount?: number;
     updatedAt: number;
     unread: number;
     messages: TalkMessage[];
@@ -57,13 +62,98 @@ interface MirrorSnapshot {
 }
 
 export type FontScaleLevel = 'normal' | 'large' | 'xlarge';
+export type CognitiveFontId = 'gothic' | 'ibm' | 'gowun' | 'serif' | 'wide';
+
+export const COGNITIVE_FONTS: Array<{
+  id: CognitiveFontId;
+  label: string;
+  desc: string;
+  family: string;
+  letterSpacing: string;
+  wordSpacing: string;
+  lineHeight: string;
+}> = [
+  {
+    id: 'gothic',
+    label: '고딕 기본',
+    desc: '가장 깔끔하고 빠른 표준 가독성',
+    family: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif',
+    letterSpacing: '-0.012em',
+    wordSpacing: '0em',
+    lineHeight: '1.68',
+  },
+  {
+    id: 'ibm',
+    label: 'IBM 명료체',
+    desc: '자음·모음 구분이 또렷해 오독 최소화',
+    family: '"IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, sans-serif',
+    letterSpacing: '0em',
+    wordSpacing: '0.02em',
+    lineHeight: '1.72',
+  },
+  {
+    id: 'gowun',
+    label: '고운 돋움 (편안체)',
+    desc: '부드러운 곡선으로 장시간 눈 피로 감소',
+    family: '"Gowun Dodum", "Apple SD Gothic Neo", sans-serif',
+    letterSpacing: '0.005em',
+    wordSpacing: '0.03em',
+    lineHeight: '1.76',
+  },
+  {
+    id: 'serif',
+    label: '명조 독서체',
+    desc: '책처럼 긴 문장 맥락 파악에 최적화',
+    family: '"Noto Serif KR", "AppleMyungjo", Batang, serif',
+    letterSpacing: '0em',
+    wordSpacing: '0.02em',
+    lineHeight: '1.78',
+  },
+  {
+    id: 'wide',
+    label: '넓은 자간 (난독방지)',
+    desc: '글자·단어 간격을 넓혀 겹침 원천 차단',
+    family: '"IBM Plex Sans KR", -apple-system, sans-serif',
+    letterSpacing: '0.048em',
+    wordSpacing: '0.16em',
+    lineHeight: '1.88',
+  },
+];
+
+export interface TalkEmoticon {
+  id: string;
+  glyph: string;
+  caption: string;
+}
+
+export const TALK_EMOTICONS: TalkEmoticon[] = [
+  { id: 'love', glyph: '❤️', caption: '사랑해요' },
+  { id: 'thanks', glyph: '🙏', caption: '고마워요' },
+  { id: 'best', glyph: '👍', caption: '최고예요' },
+  { id: 'smile', glyph: '😄', caption: '하하하' },
+  { id: 'cheer', glyph: '💪', caption: '화이팅!' },
+  { id: 'meal', glyph: '🍚', caption: '식사하셨어요?' },
+  { id: 'home', glyph: '🏠', caption: '집 도착했어요' },
+  { id: 'morning', glyph: '☀️', caption: '좋은 아침!' },
+  { id: 'night', glyph: '🌙', caption: '잘 자요' },
+  { id: 'congrats', glyph: '🎉', caption: '축하해요' },
+  { id: 'umbrella', glyph: '☂️', caption: '조심해서 가요' },
+  { id: 'sorry', glyph: '😅', caption: '미안해요' },
+  { id: 'ok', glyph: '👌', caption: '알겠어요' },
+  { id: 'coffee', glyph: '☕', caption: '차 한잔해요' },
+  { id: 'miss', glyph: '💛', caption: '보고 싶어요' },
+  { id: 'health', glyph: '🌿', caption: '건강하세요' },
+  { id: 'clap', glyph: '👏', caption: '잘했어요!' },
+  { id: 'sparkle', glyph: '✨', caption: '힘내세요' },
+  { id: 'wave', glyph: '👋', caption: '반가워요' },
+  { id: 'hug', glyph: '🤗', caption: '안아드려요' },
+];
 
 interface NativeBridge {
   getRelayUrl?: () => string;
   getHardwareStatus?: () => string;
-  startHardwareNfcHost?: (code: string) => void;
-  startHardwareNfcReader?: () => void;
-  startHardwareNfcPair?: (code: string) => void;
+  startHardwareNfcAuto?: (token: string) => void;
+  startHardwareNfcHost?: (token: string) => void;
   stopHardwareNfc?: () => void;
   vibrateTap?: () => void;
 }
@@ -71,7 +161,9 @@ interface NativeBridge {
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
 const VAULT_BLOB_STORAGE = 'gt_device_vault_blob_v1';
 const MY_ALIAS_STORAGE = 'gt_my_alias_v1';
+const MY_DEVICE_ID_STORAGE = 'gt_my_device_id_v1';
 const FONT_SCALE_STORAGE = 'gt_font_scale_v1';
+const FONT_FAMILY_STORAGE = 'gt_font_family_v1';
 const DEFAULT_PUBLIC_RELAY = 'https://profits-edition-granted-patches.trycloudflare.com';
 const RELAY_DISCOVERY_URL = 'https://hoyongna.github.io/talk/relay.json';
 
@@ -83,18 +175,20 @@ class GroundTalkStore {
   );
 
   fontScale = $state<FontScaleLevel>(this.loadFontScale());
+  fontFamily = $state<CognitiveFontId>(this.loadFontFamily());
   myAlias = $state<string>(this.loadMyAlias());
+  myDeviceId = this.loadMyDeviceId();
   rooms = $state<TalkRoom[]>([]);
   activeRoomId = $state<string>('vault_me');
-  modal = $state<'none' | 'pair' | 'pc_mirror'>('none');
+  modal = $state<'none' | 'pair' | 'pc_mirror' | 'new_group'>('none');
+  inviteTargetRoomId = $state<string | null>(null);
   relayBase = $state<string>(this.detectInitialRelayBase());
   relayOnline = $state<boolean>(false);
   hwSecurityLabel = $state<string>('종단간 암호화');
   lanIps = $state<string[]>([]);
   port = $state<number>(8798);
 
-  // Touch / NFC pairing state
-  pairCode = $state<string>('');
+  // Touch-only NFC pairing state (zero password codes!)
   pairBusy = $state<boolean>(false);
   pairStatus = $state<string>('');
   nfcSupported = typeof window !== 'undefined' && ('NDEFReader' in window || typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined');
@@ -117,6 +211,7 @@ class GroundTalkStore {
   private mailboxSources = new Map<string, EventSource>();
   private pairEs: EventSource | null = null;
   private pairKeyPair: EphemeralKeyPair | null = null;
+  private activePairToken = '';
   private mirrorEs: EventSource | null = null;
   private mirrorAesKey: CryptoKey | null = null;
   private pcKeyPair: EphemeralKeyPair | null = null;
@@ -138,7 +233,6 @@ class GroundTalkStore {
     const nativeUrl = this.getNative()?.getRelayUrl?.();
     if (nativeUrl) return nativeUrl.replace(/\/+$/, '');
     const host = window.location.hostname;
-    // When served from GitHub Pages or Android WebViewAssetLoader, use the live Blind Relay origin!
     if (host === 'appassets.androidplatform.net' || host.endsWith('github.io') || window.location.protocol === 'file:') {
       return DEFAULT_PUBLIC_RELAY;
     }
@@ -155,29 +249,51 @@ class GroundTalkStore {
       const v = localStorage.getItem(FONT_SCALE_STORAGE);
       if (v === 'normal' || v === 'large' || v === 'xlarge') return v;
     } catch {}
-    return 'large'; // Default to crisp, comfortable large readability for family!
+    return 'large';
   }
 
-  cycleFontScale() {
-    const order: FontScaleLevel[] = ['normal', 'large', 'xlarge'];
-    const next = order[(order.indexOf(this.fontScale) + 1) % order.length];
+  private loadFontFamily(): CognitiveFontId {
+    if (this.isPcMirrorMode) return 'gothic';
+    try {
+      const v = localStorage.getItem(FONT_FAMILY_STORAGE) as CognitiveFontId | null;
+      if (v && COGNITIVE_FONTS.some((f) => f.id === v)) return v;
+    } catch {}
+    return 'ibm';
+  }
+
+  setFontScale(next: FontScaleLevel) {
     this.fontScale = next;
-    this.applyFontScaleCss();
+    this.applyTypographyCss();
     if (!this.isPcMirrorMode) {
       try { localStorage.setItem(FONT_SCALE_STORAGE, next); } catch {}
     }
     this.getNative()?.vibrateTap?.();
   }
 
-  applyFontScaleCss() {
+  setFontFamily(next: CognitiveFontId) {
+    this.fontFamily = next;
+    this.applyTypographyCss();
+    if (!this.isPcMirrorMode) {
+      try { localStorage.setItem(FONT_FAMILY_STORAGE, next); } catch {}
+    }
+    this.getNative()?.vibrateTap?.();
+  }
+
+  applyTypographyCss() {
     if (typeof document === 'undefined') return;
-    const map: Record<FontScaleLevel, { msg: string; ui: string }> = {
+    const sizeMap: Record<FontScaleLevel, { msg: string; ui: string }> = {
       normal: { msg: '16px', ui: '14.5px' },
-      large: { msg: '18.5px', ui: '16px' },
-      xlarge: { msg: '21.5px', ui: '18px' },
+      large: { msg: '19px', ui: '16px' },
+      xlarge: { msg: '22.5px', ui: '18px' },
     };
-    document.documentElement.style.setProperty('--gt-msg-size', map[this.fontScale].msg);
-    document.documentElement.style.setProperty('--gt-ui-size', map[this.fontScale].ui);
+    const font = COGNITIVE_FONTS.find((f) => f.id === this.fontFamily) || COGNITIVE_FONTS[0];
+    const root = document.documentElement.style;
+    root.setProperty('--gt-msg-size', sizeMap[this.fontScale].msg);
+    root.setProperty('--gt-ui-size', sizeMap[this.fontScale].ui);
+    root.setProperty('--gt-font-family', font.family);
+    root.setProperty('--gt-letter-spacing', font.letterSpacing);
+    root.setProperty('--gt-word-spacing', font.wordSpacing);
+    root.setProperty('--gt-line-height', font.lineHeight);
   }
 
   private loadMyAlias(): string {
@@ -186,6 +302,20 @@ class GroundTalkStore {
       return localStorage.getItem(MY_ALIAS_STORAGE) || '나';
     } catch {
       return '나';
+    }
+  }
+
+  private loadMyDeviceId(): string {
+    if (this.isPcMirrorMode) return 'pc_mirror';
+    try {
+      let id = localStorage.getItem(MY_DEVICE_ID_STORAGE);
+      if (!id) {
+        id = bytesToB64u(crypto.getRandomValues(new Uint8Array(6)));
+        localStorage.setItem(MY_DEVICE_ID_STORAGE, id);
+      }
+      return id;
+    } catch {
+      return 'dev_local';
     }
   }
 
@@ -198,29 +328,27 @@ class GroundTalkStore {
   }
 
   async boot() {
-    this.applyFontScaleCss();
+    this.applyTypographyCss();
     const native = this.getNative();
     if (native?.getHardwareStatus) {
       try {
         const st = JSON.parse(native.getHardwareStatus());
-        if (st?.strongBox) this.hwSecurityLabel = 'StrongBox 하드웨어 보안칩';
-        else if (st?.c11Ready) this.hwSecurityLabel = 'C11 0-GC 보안 코어';
+        if (st?.strongBox) this.hwSecurityLabel = 'StrongBox 보안칩';
+        else if (st?.c11Ready) this.hwSecurityLabel = 'C11 보안 코어';
       } catch {}
     }
 
-    // Hooks for Android Native Hardware NFC tap & live status feedback
     if (typeof window !== 'undefined') {
       const w = window as unknown as {
-        __gtOnNativeNfcCode?: (code: string) => void;
+        __gtOnNativeNfcCode?: (tok: string) => void;
         __gtOnNativeNfcStatus?: (msg: string) => void;
       };
       w.__gtOnNativeNfcStatus = (msg: string) => {
         if (msg) this.pairStatus = msg;
       };
-      w.__gtOnNativeNfcCode = (code: string) => {
-        if (code && code.length === 6) {
-          this.modal = 'pair';
-          this.joinPairByCode(code, this.myAlias || '나', true);
+      w.__gtOnNativeNfcCode = (tok: string) => {
+        if (tok && tok.length === 6 && tok !== this.activePairToken) {
+          this.completeTouchJoin(tok);
         }
       };
     }
@@ -253,7 +381,6 @@ class GroundTalkStore {
     };
 
     if (await tryHealth(this.relayBase)) return;
-    // Fallback: fetch latest live relay URL from static GitHub Pages registry (zero APK reinstall!)
     try {
       const r = await fetch(`${RELAY_DISCOVERY_URL}?_t=${Date.now()}`, { cache: 'no-store' });
       if (r.ok) {
@@ -305,7 +432,7 @@ class GroundTalkStore {
           {
             id: 'welcome_me',
             sender: 'system',
-            text: '여기에 적는 모든 기록은 내 휴대폰 안에서만 암호화되어 보관됩니다. 외부 서버에는 한 글자도 저장되지 않습니다.',
+            text: '여기에 적는 모든 기록은 내 휴대폰 안에서만 암호화되어 보관됩니다. 외부 서버 저장은 0바이트입니다.',
             ts: Date.now(),
             seq: 0,
             sealed: false,
@@ -342,10 +469,53 @@ class GroundTalkStore {
     }
   }
 
-  /* ── 1:1 Blind Mailbox Real-Time SSE Sync ── */
+  /* ── Create New Multi-Person NFC Trusted Room (Family / Close Friends) ── */
+  async createMultiPersonRoom(rawName: string) {
+    const name = rawName.trim().slice(0, 24) || '우리 가족방';
+    const secretB64 = bytesToB64u(crypto.getRandomValues(new Uint8Array(32)));
+    const { mailboxId, safetyCode, genesisHash } = await deriveGroupMailboxId(secretB64);
+    const id = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const room: TalkRoom = {
+      id,
+      kind: 'group_nfc',
+      name,
+      secretB64,
+      sendMailboxId: mailboxId,
+      recvMailboxId: mailboxId,
+      safetyCode,
+      nfcVerified: true,
+      burned: false,
+      memberCount: 1,
+      sendSeq: 0,
+      lastHash: genesisHash,
+      updatedAt: Date.now(),
+      unread: 0,
+      messages: [
+        {
+          id: `sys_${Date.now()}`,
+          sender: 'system',
+          text: `'${name}' 모임방이 열렸습니다. 상단 [+ NFC 초대]를 눌러 가족 폰을 맞대면 바로 초대됩니다.`,
+          ts: Date.now(),
+          seq: 0,
+          sealed: false,
+          msgHash: genesisHash,
+          prevHash: genesisHash,
+        },
+      ],
+    };
+    this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
+    this.activeRoomId = id;
+    this.subscribeMailbox(room);
+    await this.persistVault();
+    this.modal = 'none';
+    // Immediately open NFC invite touch screen for this new family room!
+    this.openNfcInviteForRoom(id);
+  }
+
+  /* ── Blind Mailbox Real-Time SSE Sync (1:1 & Multi-Person) ── */
   private connectAllMailboxes() {
     for (const r of this.rooms) {
-      if (r.kind === 'peer_1to1' && !r.burned && r.recvMailboxId) {
+      if ((r.kind === 'peer_1to1' || r.kind === 'group_nfc') && !r.burned && r.recvMailboxId) {
         this.subscribeMailbox(r);
       }
     }
@@ -372,15 +542,19 @@ class GroundTalkStore {
     const okHash = await verifyHashChainedPayload(payload);
     if (!okHash) return;
 
-    fetch(this.apiUrl('/api/mailbox/ack'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mailboxId: room.recvMailboxId, ids: [blobId] }),
-    }).catch(() => {});
+    // 1:1 rooms purge from blind relay RAM immediately; multi-person rooms keep opaque TTL for other members
+    if (room.kind === 'peer_1to1') {
+      fetch(this.apiUrl('/api/mailbox/ack'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: room.recvMailboxId, ids: [blobId] }),
+      }).catch(() => {});
+    }
 
+    if (payload.senderId && payload.senderId === this.myDeviceId) return;
     if (room.messages.some((m) => m.id === payload.id)) return;
 
-    if (payload.kind === 'burn') {
+    if (payload.kind === 'burn' && room.kind === 'peer_1to1') {
       room.burned = true;
       room.secretB64 = '';
       room.messages = [
@@ -408,7 +582,9 @@ class GroundTalkStore {
         {
           id: payload.id,
           sender: 'peer',
+          senderName: payload.senderName || (room.kind === 'peer_1to1' ? room.name : '멤버'),
           text: payload.text,
+          stickerId: payload.stickerId,
           ts: payload.ts,
           seq: payload.seq,
           sealed: payload.sealed,
@@ -422,15 +598,15 @@ class GroundTalkStore {
     await this.persistVault();
   }
 
-  async sendMessage(rawText: string, sealed = false, targetRoomId?: string) {
+  async sendMessage(rawText: string, sealed = false, targetRoomId?: string, stickerId?: string) {
     const text = rawText.trim();
-    if (!text) return;
+    if (!text && !stickerId) return;
 
     if (this.isPcMirrorMode) {
       if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
       this.touchPcActivity();
       const rid = targetRoomId || this.pcActiveRoomId;
-      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'send', roomId: rid, text, sealed });
+      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'send', roomId: rid, text, sealed, stickerId });
       await fetch(this.apiUrl('/api/mirror/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -443,7 +619,12 @@ class GroundTalkStore {
     if (!room || room.burned) return;
 
     const nextSeq = room.sendSeq + 1;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, text, sealed, 'msg');
+    const kind = stickerId ? 'sticker' : 'msg';
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, text, sealed, kind, {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      stickerId,
+    });
     room.sendSeq = nextSeq;
     room.lastHash = payload.msgHash;
     room.updatedAt = payload.ts;
@@ -452,7 +633,9 @@ class GroundTalkStore {
       {
         id: payload.id,
         sender: 'me',
+        senderName: this.myAlias || '나',
         text: payload.text,
+        stickerId: payload.stickerId,
         ts: payload.ts,
         seq: payload.seq,
         sealed: payload.sealed,
@@ -479,17 +662,22 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.kind === 'vault_me' || room.burned) return;
 
-    try {
-      const nextSeq = room.sendSeq + 1;
-      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, 'BURN', false, 'burn');
-      const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
-      const blob = await encryptJson(aes, payload);
-      await fetch(this.apiUrl('/api/mailbox/drop'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailboxId: room.sendMailboxId, blob }),
-      });
-    } catch {}
+    if (room.kind === 'peer_1to1') {
+      try {
+        const nextSeq = room.sendSeq + 1;
+        const payload = await buildHashChainedPayload(nextSeq, room.lastHash, 'BURN', false, 'burn', {
+          senderId: this.myDeviceId,
+          senderName: this.myAlias,
+        });
+        const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
+        const blob = await encryptJson(aes, payload);
+        await fetch(this.apiUrl('/api/mailbox/drop'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mailboxId: room.sendMailboxId, blob }),
+        });
+      } catch {}
+    }
 
     const es = this.mailboxSources.get(room.id);
     es?.close();
@@ -504,7 +692,7 @@ class GroundTalkStore {
       {
         id: `burn_${Date.now()}`,
         sender: 'system',
-        text: '연결을 조용히 종료했습니다. 이 대화방의 암호화 키가 영구 파기되어 더 이상 연락이 오가지 않습니다.',
+        text: '대화방에서 나갔으며 암호화 키를 영구 파기했습니다.',
         ts: Date.now(),
         seq: room.sendSeq + 1,
         sealed: false,
@@ -523,35 +711,45 @@ class GroundTalkStore {
     this.persistVault().catch(() => {});
   }
 
-  /* ── NFC / Face-to-Face 1:1 Pairing ── */
-  async startPairHost(myName: string, nfcMode = false) {
+  /* ── Touch-Only Auto-Flip NFC Pairing (Zero Passwords · Zero Send/Receive Choice!) ── */
+  openAutoTouchPair() {
+    this.inviteTargetRoomId = null;
+    this.modal = 'pair';
+    this.startAutoTouchPair();
+  }
+
+  openNfcInviteForRoom(roomId: string) {
+    this.inviteTargetRoomId = roomId;
+    this.modal = 'pair';
+    this.startRoomInviteNfc(roomId);
+  }
+
+  async startAutoTouchPair() {
     this.pairBusy = true;
-    this.pairStatus = '';
+    this.pairStatus = 'NFC 자동 연결 준비 중...';
     this.pairEs?.close();
+    this.pairEs = null;
     try {
-      this.setMyAlias(myName);
       this.pairKeyPair = await generateEcdhPair();
       const r = await fetch(this.apiUrl('/api/pair/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pubKey: this.pairKeyPair.pubB64, label: this.myAlias, nfcMode }),
+        body: JSON.stringify({
+          pubKey: this.pairKeyPair.pubB64,
+          label: this.myAlias || '나',
+          nfcMode: true,
+          inviteKind: '1to1',
+        }),
       });
       const d = await r.json();
-      if (!d.ok) throw new Error(d.error || '코드 생성 실패');
-      this.pairCode = d.code;
-      this.pairStatus = '상대방 폰 뒷면과 맞대거나, 아래 큰 6자리 숫자를 상대 폰에 입력해 주세요.';
+      if (!d.ok) throw new Error(d.error || 'NFC 세션 준비 실패');
+      this.activePairToken = d.code;
 
-      // Native Android Hardware NFC HCE Card Mode (ReaderMode OFF, PreferredService ON!)
       const native = this.getNative();
-      if (native?.startHardwareNfcHost) native.startHardwareNfcHost(d.code);
-      else native?.startHardwareNfcPair?.(d.code);
-
-      if (nfcMode && 'NDEFReader' in window) {
-        try {
-          const NdefCtor = (window as unknown as { NDEFReader: new () => { write: (m: unknown) => Promise<void> } }).NDEFReader;
-          const ndef = new NdefCtor();
-          ndef.write({ records: [{ recordType: 'text', data: `GROUNDTALK:${d.code}` }] }).catch(() => {});
-        } catch {}
+      if (native?.startHardwareNfcAuto) {
+        native.startHardwareNfcAuto(d.code);
+      } else {
+        this.pairStatus = '안드로이드 GroundTalk 앱에서 두 폰의 뒷면을 맞대면 자동으로 연결됩니다.';
       }
 
       const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(d.code)}`));
@@ -564,10 +762,8 @@ class GroundTalkStore {
           this.getNative()?.stopHardwareNfc?.();
           if (!this.pairKeyPair) return;
           const derived = await derivePeerChannelKeys(this.pairKeyPair.privKey, data.peerPub, 'initiator');
-          await this.createPairedRoom(data.peerLabel || '상대방', derived, data.nfcVerified);
-          this.pairCode = '';
-          this.pairStatus = '';
-          this.modal = 'none';
+          await this.createPairedRoom(data.peerLabel || '상대방', derived, true);
+          this.closeModals();
         } catch {}
       });
     } catch (e) {
@@ -577,29 +773,96 @@ class GroundTalkStore {
     }
   }
 
-  async joinPairByCode(rawCode: string, myName: string, nfcVerified = false) {
-    const code = rawCode.replace(/\D/g, '').slice(0, 6);
-    if (code.length !== 6) {
-      this.pairStatus = '6자리 숫자를 모두 입력해 주세요.';
-      return;
+  async startRoomInviteNfc(roomId: string) {
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.kind === 'vault_me' || room.burned) return;
+
+    // Upgrade 1:1 room to multi-person group_nfc cleanly when inviting a 3rd person!
+    if (room.kind === 'peer_1to1') {
+      const newSecret = bytesToB64u(crypto.getRandomValues(new Uint8Array(32)));
+      const { mailboxId, safetyCode } = await deriveGroupMailboxId(newSecret);
+      room.kind = 'group_nfc';
+      room.name = `${room.name} · 모임방`;
+      room.secretB64 = newSecret;
+      room.sendMailboxId = mailboxId;
+      room.recvMailboxId = mailboxId;
+      room.safetyCode = safetyCode;
+      room.memberCount = 2;
+      const oldEs = this.mailboxSources.get(room.id);
+      oldEs?.close();
+      this.mailboxSources.delete(room.id);
+      this.subscribeMailbox(room);
+      this.rooms = [...this.rooms];
+      await this.persistVault();
     }
+
     this.pairBusy = true;
-    this.pairStatus = '';
+    this.pairStatus = `'${room.name}' NFC 초대 준비 중...`;
+    this.pairEs?.close();
+    this.pairEs = null;
     try {
-      this.setMyAlias(myName);
-      const kp = await generateEcdhPair();
-      const r = await fetch(this.apiUrl('/api/pair/join'), {
+      this.pairKeyPair = await generateEcdhPair();
+      const r = await fetch(this.apiUrl('/api/pair/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, pubKey: kp.pubB64, label: this.myAlias, nfcVerified }),
+        body: JSON.stringify({
+          pubKey: this.pairKeyPair.pubB64,
+          label: this.myAlias || '나',
+          nfcMode: true,
+          inviteKind: 'room',
+          roomName: room.name,
+        }),
       });
       const d = await r.json();
-      if (!d.ok) throw new Error(d.error || '연결 실패');
-      const derived = await derivePeerChannelKeys(kp.privKey, d.peerPub, 'responder');
-      await this.createPairedRoom(d.peerLabel || '상대방', derived, Boolean(d.nfcVerified || nfcVerified));
-      this.pairCode = '';
-      this.pairStatus = '';
-      this.modal = 'none';
+      if (!d.ok) throw new Error(d.error || '초대 준비 실패');
+      this.activePairToken = d.code;
+
+      const native = this.getNative();
+      if (native?.startHardwareNfcHost) {
+        native.startHardwareNfcHost(d.code);
+      } else {
+        this.pairStatus = '초대할 분이 [+ 대면 연결]을 연 상태에서 폰 뒷면을 맞대세요.';
+      }
+
+      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(d.code)}`));
+      this.pairEs = es;
+      es.addEventListener('paired', async (ev: MessageEvent) => {
+        try {
+          const data = JSON.parse(ev.data) as { peerPub: string; peerLabel: string };
+          if (!this.pairKeyPair) return;
+          // Encrypt room secret using ephemeral ECDH so relay NEVER sees the room key!
+          const handoffKey = await deriveMirrorAesKey(this.pairKeyPair.privKey, data.peerPub);
+          const cipher = await encryptJson(handoffKey, {
+            roomName: room.name,
+            secretB64: room.secretB64,
+            mailboxId: room.recvMailboxId,
+            safetyCode: room.safetyCode,
+            inviter: this.myAlias || '나',
+          });
+          await fetch(this.apiUrl('/api/pair/room-key'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: d.code, cipher }),
+          });
+          room.memberCount = (room.memberCount || 1) + 1;
+          room.messages = [
+            ...room.messages,
+            {
+              id: `inv_${Date.now()}`,
+              sender: 'system',
+              text: `${data.peerLabel || '새 멤버'}님이 NFC 터치로 방에 합류했습니다.`,
+              ts: Date.now(),
+              seq: room.sendSeq,
+              sealed: false,
+              msgHash: room.lastHash,
+              prevHash: room.lastHash,
+            },
+          ];
+          this.rooms = [...this.rooms];
+          await this.persistVault();
+          this.closeModals();
+        } catch {}
+      });
     } catch (e) {
       this.pairStatus = e instanceof Error ? e.message : String(e);
     } finally {
@@ -607,54 +870,98 @@ class GroundTalkStore {
     }
   }
 
-  async scanNfcPair(myName: string) {
-    this.setMyAlias(myName);
-    const native = this.getNative();
-    if (native?.startHardwareNfcReader) {
-      this.pairCode = '';
-      this.pairEs?.close();
-      this.pairEs = null;
-      this.pairStatus = 'NFC 읽기 대기 중 — 상대 폰([① NFC 열기] 화면) 뒷면 중앙에 1~2초 맞대세요.';
-      native.startHardwareNfcReader();
-      return;
-    }
-    if (native?.startHardwareNfcPair) {
-      this.pairStatus = '상대방 폰 뒷면에 가까이 대어 주세요 (하드웨어 NFC 수신 대기 중)...';
-      native.startHardwareNfcPair('');
-      return;
-    }
-    if (!('NDEFReader' in window)) {
-      this.pairStatus = '이 기기에서는 아래 6자리 대면 숫자로 바로 연결해 주세요.';
-      return;
-    }
+  private async completeTouchJoin(token: string) {
+    this.pairBusy = true;
+    this.pairStatus = 'NFC 인식 완료! 보안 대화방을 개통하는 중...';
+    this.pairEs?.close();
+    this.pairEs = null;
     try {
-      this.pairStatus = '상대방 폰 뒷면에 가까이 대어 주세요...';
-      const NdefCtor = (window as unknown as {
-        NDEFReader: new () => {
-          scan: () => Promise<void>;
-          onreading: ((ev: { message: { records: Array<{ data: DataView }> } }) => void) | null;
-        };
-      }).NDEFReader;
-      const ndef = new NdefCtor();
-      await ndef.scan();
-      ndef.onreading = (ev) => {
-        for (const rec of ev.message.records) {
-          const txt = new TextDecoder().decode(rec.data);
-          const m = txt.match(/GROUNDTALK:(\d{6})/);
-          if (m) {
-            this.joinPairByCode(m[1], myName, true);
-            break;
-          }
-        }
-      };
-    } catch {
-      this.pairStatus = 'NFC를 켜거나 아래 6자리 숫자로 바로 연결해 주세요.';
+      const kp = await generateEcdhPair();
+      const r = await fetch(this.apiUrl('/api/pair/join'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: token, pubKey: kp.pubB64, label: this.myAlias || '나', nfcVerified: true }),
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'NFC 연결 실패');
+
+      if (d.inviteKind === 'room') {
+        // Wait for inviter's ECDH-encrypted room key via SSE
+        this.pairStatus = `'${d.roomName || '모임방'}' 암호키를 안전하게 수신 중...`;
+        const handoffKey = await deriveMirrorAesKey(kp.privKey, d.peerPub);
+        const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(token)}`));
+        this.pairEs = es;
+        es.addEventListener('room_key', async (ev: MessageEvent) => {
+          try {
+            const payload = JSON.parse(ev.data) as { cipher: string };
+            const info = await decryptJson<{ roomName: string; secretB64: string; mailboxId: string; safetyCode: string; inviter: string }>(handoffKey, payload.cipher);
+            es.close();
+            this.pairEs = null;
+            if (!info) return;
+            await this.joinEncryptedMultiRoom(info);
+            this.closeModals();
+          } catch {}
+        });
+        return;
+      }
+
+      const derived = await derivePeerChannelKeys(kp.privKey, d.peerPub, 'responder');
+      await this.createPairedRoom(d.peerLabel || '상대방', derived, true);
+      this.closeModals();
+    } catch (e) {
+      this.pairStatus = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.pairBusy = false;
     }
+  }
+
+  private async joinEncryptedMultiRoom(info: { roomName: string; secretB64: string; mailboxId: string; safetyCode: string; inviter: string }) {
+    const existing = this.rooms.find((r) => r.recvMailboxId === info.mailboxId);
+    if (existing) {
+      this.activeRoomId = existing.id;
+      return;
+    }
+    const genesisHash = await sha256Hex(`GT_GRP_GEN:${info.secretB64}`);
+    const id = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const room: TalkRoom = {
+      id,
+      kind: 'group_nfc',
+      name: info.roomName || '모임방',
+      secretB64: info.secretB64,
+      sendMailboxId: info.mailboxId,
+      recvMailboxId: info.mailboxId,
+      safetyCode: info.safetyCode,
+      nfcVerified: true,
+      burned: false,
+      memberCount: 2,
+      sendSeq: 0,
+      lastHash: genesisHash,
+      updatedAt: Date.now(),
+      unread: 0,
+      messages: [
+        {
+          id: `sys_${Date.now()}`,
+          sender: 'system',
+          text: `${info.inviter}님의 NFC 초대로 '${info.roomName}' 모임방에 합류했습니다. (안심 ${info.safetyCode})`,
+          ts: Date.now(),
+          seq: 0,
+          sealed: false,
+          msgHash: genesisHash,
+          prevHash: genesisHash,
+        },
+      ],
+    };
+    this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
+    this.activeRoomId = id;
+    this.subscribeMailbox(room);
+    this.getNative()?.vibrateTap?.();
+    await this.persistVault();
   }
 
   closeModals() {
     this.modal = 'none';
-    this.pairCode = '';
+    this.inviteTargetRoomId = null;
+    this.activePairToken = '';
     this.pairStatus = '';
     this.pairEs?.close();
     this.pairEs = null;
@@ -685,7 +992,7 @@ class GroundTalkStore {
         {
           id: `sys_${Date.now()}`,
           sender: 'system',
-          text: `${peerName}님과 1:1 보안 대화방이 열렸습니다. 두 사람 외 누구도 볼 수 없습니다. (안심번호 ${derived.safetyCode})`,
+          text: `${peerName}님과 NFC 터치로 1:1 보안 대화방이 열렸습니다. 두 사람 외 누구도 볼 수 없습니다.`,
           ts: Date.now(),
           seq: 0,
           sealed: false,
@@ -705,7 +1012,7 @@ class GroundTalkStore {
   async linkPcByCode(rawCode: string) {
     const code = rawCode.replace(/\D/g, '').slice(0, 6);
     if (code.length !== 6) {
-      this.mirrorError = 'PC 화면의 6자리 숫자를 모두 입력해 주세요.';
+      this.mirrorError = 'PC 화면의 6자리 숫자를 입력해 주세요.';
       return;
     }
     this.mirrorBusy = true;
@@ -732,9 +1039,9 @@ class GroundTalkStore {
         if (!this.mirrorAesKey) return;
         try {
           const f = JSON.parse(ev.data) as { cipher: string };
-          const cmd = await decryptJson<{ cmd: string; roomId?: string; text?: string; sealed?: boolean }>(this.mirrorAesKey, f.cipher);
-          if (cmd?.cmd === 'send' && cmd.text) {
-            await this.sendMessage(cmd.text, Boolean(cmd.sealed), cmd.roomId);
+          const cmd = await decryptJson<{ cmd: string; roomId?: string; text?: string; sealed?: boolean; stickerId?: string }>(this.mirrorAesKey, f.cipher);
+          if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
+            await this.sendMessage(cmd.text || '', Boolean(cmd.sealed), cmd.roomId, cmd.stickerId);
           }
         } catch {}
       });
@@ -762,6 +1069,7 @@ class GroundTalkStore {
         safetyCode: r.safetyCode,
         nfcVerified: r.nfcVerified,
         burned: r.burned,
+        memberCount: r.memberCount,
         updatedAt: r.updatedAt,
         unread: r.unread,
         messages: r.messages.slice(-80),

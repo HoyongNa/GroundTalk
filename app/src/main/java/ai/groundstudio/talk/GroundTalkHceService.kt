@@ -4,17 +4,17 @@ import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
 
 /**
- * GroundTalk Hardware NFC HCE Card Emulator (AID: F04754414C4B01)
- * Active ONLY on Phone A ("NFC 열기") while pairing dialog is open.
- * Accepts both 12-byte (no Le) and 13-byte (with Le=0x00) ISO 7816-4 SELECT AID APDUs.
+ * GroundTalk v1.2.0 Hardware NFC HCE Card Emulator (AID: F04754414C4B01)
+ * Emits ONLY an ephemeral 90s pairing token ("GT:<6-char-token>") during active
+ * randomized HCE <-> Reader auto-flip touch pairing.
  */
 class GroundTalkHceService : HostApduService() {
     companion object {
         @Volatile
-        var activePairCode: String = ""
+        var activeToken: String = ""
 
         @Volatile
-        var onCodeServed: (() -> Unit)? = null
+        var onTokenServed: (() -> Unit)? = null
 
         val SELECT_APDU_PREFIX = byteArrayOf(
             0x00, 0xA4.toByte(), 0x04, 0x00, 0x07,
@@ -29,16 +29,16 @@ class GroundTalkHceService : HostApduService() {
     }
 
     override fun processCommandApdu(commandApdu: ByteArray?, extras: Bundle?): ByteArray {
-        val code = activePairCode
-        if (commandApdu == null || code.length != 6) return SW_NOT_READY
+        val tok = activeToken
+        if (commandApdu == null || tok.length != 6) return SW_NOT_READY
         if (commandApdu.size >= SELECT_APDU_PREFIX.size) {
             var match = true
             for (i in SELECT_APDU_PREFIX.indices) {
                 if (commandApdu[i] != SELECT_APDU_PREFIX[i]) { match = false; break }
             }
             if (match) {
-                val payload = "GT:$code".toByteArray(Charsets.UTF_8)
-                try { onCodeServed?.invoke() } catch (_: Throwable) {}
+                val payload = "GT:$tok".toByteArray(Charsets.UTF_8)
+                try { onTokenServed?.invoke() } catch (_: Throwable) {}
                 return payload + SW_OK
             }
         }

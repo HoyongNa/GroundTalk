@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GroundTalk v1.0.0 — Automated Requirements Regression Gate
+ * GroundTalk v1.2.0 — Automated Requirements Regression Gate
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,9 +28,10 @@ const htmlTxt = fs.existsSync(path.join(DIST, 'index.html')) ? fs.readFileSync(p
 
 check('GT-01', 'dist_ui JS & CSS built & referenced in index.html', Boolean(jsFile && cssFile && htmlTxt.includes(jsFile) && htmlTxt.includes(cssFile)), `${jsFile} / ${cssFile}`);
 check('GT-02', 'Tailwind v4 CSS compiled cleanly (>8KB)', cssTxt.length > 8000, `${cssTxt.length}B`);
-check('GT-03', 'Zero group-chat creation features (strictly 1:1)', !jsTxt.includes('그룹 만들기') && !jsTxt.includes('단체방 만들기'));
-check('GT-04', 'Mandatory core features present (Me-Only Vault, NFC Pair, Seal, Burn, PC RAM Mirror)',
-  ['나 혼자만의 금고', '합의 봉인', '조용히 종료', 'PC 미러', 'RAM 소거'].every((s) => jsTxt.includes(s)));
+check('GT-03', 'Touch-only NFC pairing (no 6-digit password input in pair dialog)',
+  !jsTxt.includes('상대방 6자리 숫자 입력') && !jsTxt.includes('내 90초 1회용 대면 숫자'));
+check('GT-04', 'Mandatory v1.2.0 features present (Vault, Auto-Flip NFC, Multi-Person NFC Invite, Emoticons, 5 Cognitive Fonts, PC RAM Mirror)',
+  ['나 혼자만의 금고', '+ NFC 터치', '+ NFC 초대', '사랑해요', 'IBM 명료체', '넓은 자간', '조용히 종료', 'RAM 소거'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',
