@@ -161,10 +161,5 @@
 >
   <div class="gt-cnc-grip">
     <span class="gt-cnc-bar"></span>
-    {#if dragging}
-      <span class="font-mono text-[10.5px] font-bold tabular-nums text-white/90">
-        {Math.round(ratio * 100)}%
-      </span>
-    {/if}
   </div>
 </div>

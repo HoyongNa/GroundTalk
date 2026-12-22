@@ -473,12 +473,19 @@ export interface TalkFilePayload {
   dataB64: string;
 }
 
+export interface RoomBgConfig {
+  kind: 'color' | 'photo';
+  value: string;
+}
+
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file' | 'ttl';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme';
   id: string;
   seq: number;
   text: string;
   ttlMs?: number;
+  bgSlot?: 'top' | 'bottom';
+  bg?: RoomBgConfig | null;
   stickerId?: string;
   file?: TalkFilePayload;
   senderId?: string;
@@ -492,20 +499,31 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' = 'msg',
-  extra?: { senderId?: string; senderName?: string; stickerId?: string; file?: TalkFilePayload; ttlMs?: number }
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' = 'msg',
+  extra?: {
+    senderId?: string;
+    senderName?: string;
+    stickerId?: string;
+    file?: TalkFilePayload;
+    ttlMs?: number;
+    bgSlot?: 'top' | 'bottom';
+    bg?: RoomBgConfig | null;
+  }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
   const fileTag = extra?.file ? `|${extra.file.name}|${extra.file.size}` : '';
   const ttlTag = typeof extra?.ttlMs === 'number' ? `|ttl:${extra.ttlMs}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}`);
+  const bgTag = extra?.bgSlot ? `|bg:${extra.bgSlot}:${extra.bg ? `${extra.bg.kind}:${extra.bg.value.length}` : 'none'}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}`);
   return {
     kind,
     id,
     seq,
     text,
     ttlMs: extra?.ttlMs,
+    bgSlot: extra?.bgSlot,
+    bg: extra?.bg,
     stickerId: extra?.stickerId,
     file: extra?.file,
     senderId: extra?.senderId,
@@ -520,8 +538,9 @@ export async function verifyHashChainedPayload(payload: TalkWirePayload): Promis
   if (!payload || !payload.id || !payload.msgHash || !payload.prevHash) return false;
   const fileTag = payload.file ? `|${payload.file.name}|${payload.file.size}` : '';
   const ttlTag = typeof payload.ttlMs === 'number' ? `|ttl:${payload.ttlMs}` : '';
+  const bgTag = payload.bgSlot ? `|bg:${payload.bgSlot}:${payload.bg ? `${payload.bg.kind}:${payload.bg.value.length}` : 'none'}` : '';
   const expected = await sha256Hex(
-    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}`
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}`
   );
   return expected === payload.msgHash;
 }

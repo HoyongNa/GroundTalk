@@ -1,19 +1,30 @@
 <script lang="ts">
   // 1. IN: Commercial-Grade Top Media & File Stream (Pixel-Accurate Height, Zero Reflow Jitter)
   import { tick } from 'svelte';
-  import { talk, type TalkMessage } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { talk, type RoomBgConfig, type TalkMessage } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
 
   interface Props {
     heightPx: number;
     mediaItems: TalkMessage[];
+    topBg?: RoomBgConfig | null;
     onPickFile: () => void;
   }
-  let { heightPx, mediaItems, onPickFile }: Props = $props();
+  let { heightPx, mediaItems, topBg = null, onPickFile }: Props = $props();
 
   let scrollEl = $state<HTMLDivElement | null>(null);
   let imgMaxH = $derived(Math.max(84, Math.min(250, Math.round(heightPx - 64))));
   let compactEmpty = $derived(heightPx < 155);
+  let isDarkBg = $derived(topBg?.kind === 'color' && topBg.value.toLowerCase() === '#18181b');
+  let isPhotoBg = $derived(topBg?.kind === 'photo' && Boolean(topBg.value));
+  let sectionStyle = $derived(() => {
+    const h = `height: ${Math.max(0, Math.round(heightPx))}px;`;
+    if (topBg?.kind === 'color' && topBg.value) return `${h} background-color: ${topBg.value};`;
+    if (topBg?.kind === 'photo' && topBg.value) {
+      return `${h} background-image: url(${topBg.value}); background-size: cover; background-position: center;`;
+    }
+    return h;
+  });
 
   $effect(() => {
     void mediaItems.length;
@@ -43,18 +54,21 @@
 
 <!-- 3. OUT: Precision Swiss-White Top Media & Files Canvas -->
 <section
-  style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
+  style={sectionStyle()}
   class="relative flex w-full shrink-0 flex-col overflow-hidden bg-[var(--gt-surface)]"
 >
+  {#if isPhotoBg}
+    <div class="pointer-events-none absolute inset-0 bg-white/38 backdrop-blur-[1px]"></div>
+  {/if}
   {#if heightPx > 32}
     {#if mediaItems.length === 0}
-      <div class={`flex flex-1 flex-col items-center justify-center px-6 text-center ${compactEmpty ? 'gap-1.5 py-2' : 'gap-3'}`}>
+      <div class={`relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center ${compactEmpty ? 'gap-1.5 py-2' : 'gap-3'}`}>
         {#if !compactEmpty}
-          <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-zinc-400 shadow-[0_1px_3px_rgba(17,17,19,0.06)]" style="border: var(--gt-px) solid var(--gt-line-strong);">
+          <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/95 text-zinc-400 shadow-[0_1px_3px_rgba(17,17,19,0.06)]" style="border: var(--gt-px) solid var(--gt-line-strong);">
             <TalkIcons name="photo" size={20} />
           </div>
         {/if}
-        <div class="text-[13px] font-medium tracking-tight text-zinc-500">
+        <div class={`text-[13px] font-medium tracking-tight ${isDarkBg ? 'text-zinc-300' : isPhotoBg ? 'rounded-full bg-white/80 px-3 py-1 text-zinc-700' : 'text-zinc-500'}`}>
           보낸 사진과 파일이 여기에 정리됩니다
         </div>
         {#if !talk.isPcMirrorMode}
@@ -70,15 +84,15 @@
       </div>
     {:else}
       <!-- Subtle Floating Count & Quick Upload Header -->
-      <div class="flex h-9 shrink-0 items-center justify-between px-4" style="border-bottom: var(--gt-px) solid var(--gt-line);">
-        <span class="text-[11.5px] font-semibold tracking-tight text-zinc-500">
-          사진 · 파일 <span class="font-mono text-zinc-800">{mediaItems.length}</span>
+      <div class={`relative z-10 flex h-9 shrink-0 items-center justify-between px-4 ${isPhotoBg ? 'bg-white/75 backdrop-blur-sm' : ''}`} style="border-bottom: var(--gt-px) solid var(--gt-line);">
+        <span class={`text-[11.5px] font-semibold tracking-tight ${isDarkBg ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          사진 · 파일 <span class={`font-mono ${isDarkBg ? 'text-white' : 'text-zinc-800'}`}>{mediaItems.length}</span>
         </span>
         {#if !talk.isPcMirrorMode}
           <button
             type="button"
             onclick={onPickFile}
-            class="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-semibold text-zinc-600 transition hover:bg-white hover:text-zinc-950"
+            class={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-semibold transition ${isDarkBg ? 'text-zinc-200 hover:bg-white/10' : 'text-zinc-600 hover:bg-white hover:text-zinc-950'}`}
           >
             <TalkIcons name="attach" size={13} />
             <span>추가</span>
@@ -86,7 +100,7 @@
         {/if}
       </div>
 
-      <div bind:this={scrollEl} class="flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-6">
+      <div bind:this={scrollEl} class="relative z-10 flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-6">
         {#each mediaItems as m (m.id)}
           {#if m.file}
             <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>

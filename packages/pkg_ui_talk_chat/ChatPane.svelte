@@ -1,7 +1,7 @@
 <script lang="ts">
   // 1. IN: GroundTalk v3.0.0 — Flagship Split Chat (Top 50% Media │ Genuine 120Hz Ruckig+acados 0.35kg Bar │ Bottom 50% Text)
   import { onMount, tick } from 'svelte';
-  import { TALK_EMOTICONS, formatTtlLabel, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { ROOM_BG_PRESETS, TALK_EMOTICONS, formatTtlLabel, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
@@ -20,6 +20,8 @@
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
+  let bgPhotoInputEl = $state<HTMLInputElement | null>(null);
+  let bgEditSlot = $state<'top' | 'bottom'>('top');
 
   let room = $derived(talk.activeRoom);
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
@@ -29,6 +31,17 @@
   let mediaHeightPx = $derived(
     splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 64), usableHeight * splitRatio))
   );
+  let bottomBg = $derived(room?.bottomBg || null);
+  let isDarkBottom = $derived(bottomBg?.kind === 'color' && bottomBg.value.toLowerCase() === '#18181b');
+  let isPhotoBottom = $derived(bottomBg?.kind === 'photo' && Boolean(bottomBg.value));
+  let bottomBgStyle = $derived(() => {
+    if (bottomBg?.kind === 'color' && bottomBg.value) return `background-color: ${bottomBg.value};`;
+    if (bottomBg?.kind === 'photo' && bottomBg.value) {
+      return `background-image: url(${bottomBg.value}); background-size: cover; background-position: center;`;
+    }
+    return '';
+  });
+  let currentSlotBg = $derived(bgEditSlot === 'top' ? (room?.topBg || null) : (room?.bottomBg || null));
 
   let multiPeer = $derived(() => {
     if (!room) return false;
@@ -131,6 +144,15 @@
     talk.sendFile(f, room.id);
   }
 
+  function onBgPhotoPick(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f || !room) return;
+    showRoomMenu = false;
+    talk.setRoomBackgroundPhoto(room.id, bgEditSlot, f);
+  }
+
   function findEmoticon(id?: string): TalkEmoticon | null {
     if (!id) return null;
     return TALK_EMOTICONS.find((e) => e.id === id) || null;
@@ -153,6 +175,7 @@
 </script>
 
 <input bind:this={fileInputEl} type="file" class="hidden" onchange={onFilePick} />
+<input bind:this={bgPhotoInputEl} type="file" accept="image/*" class="hidden" onchange={onBgPhotoPick} />
 
 <!-- 3. OUT: Flagship Commercial Split Conversation Interface -->
 {#if room}
@@ -201,16 +224,18 @@
         {/if}
       </div>
 
-      {#if !talk.isPcMirrorMode && !editingName}
+      {#if !editingName}
         <div class="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onclick={() => talk.startRoomInviteNfc(room.id)}
-            class={`gt-pill-btn ${talk.inviteTargetRoomId === room.id ? 'active' : ''}`}
-          >
-            <TalkIcons name="invite" size={14} />
-            <span>{talk.inviteTargetRoomId === room.id ? '초대 대기중' : '초대하기'}</span>
-          </button>
+          {#if !talk.isPcMirrorMode}
+            <button
+              type="button"
+              onclick={() => talk.startRoomInviteNfc(room.id)}
+              class={`gt-pill-btn ${talk.inviteTargetRoomId === room.id ? 'active' : ''}`}
+            >
+              <TalkIcons name="invite" size={14} />
+              <span>{talk.inviteTargetRoomId === room.id ? '초대 대기중' : '초대하기'}</span>
+            </button>
+          {/if}
           <button
             type="button"
             onclick={() => { showRoomMenu = !showRoomMenu; }}
@@ -226,34 +251,78 @@
     {#if showRoomMenu}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
       <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
-      <div class="gt-sheet fixed right-3 top-14 z-50 w-[236px] p-2">
-        <button
-          type="button"
-          onclick={beginRename}
-          class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface)]"
-        >방 이름 변경</button>
+      <div class="gt-sheet fixed right-3 top-14 z-50 w-[252px] p-2.5">
+        {#if !talk.isPcMirrorMode}
+          <button
+            type="button"
+            onclick={beginRename}
+            class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface)]"
+          >방 이름 변경</button>
+        {/if}
 
-        <div class="gt-hairline-t my-1.5 px-3 pt-2 pb-1">
-          <div class="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-zinc-400">
-            <TalkIcons name="timer" size={12} />
-            <span>자동 소거</span>
+        <!-- Per-Room Shared Top & Bottom Background Picker (Anyone in Room Can Change!) -->
+        <div class={`${!talk.isPcMirrorMode ? 'gt-hairline-t mt-1.5 pt-2.5' : ''} px-2.5 pb-1`}>
+          <div class="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+            <button
+              type="button"
+              onclick={() => { bgEditSlot = 'top'; }}
+              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'top' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+            >상단 배경</button>
+            <button
+              type="button"
+              onclick={() => { bgEditSlot = 'bottom'; }}
+              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'bottom' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+            >하단 배경</button>
           </div>
-          <div class="grid grid-cols-4 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
-            {#each [{ ms: 0, lbl: '끄기' }, { ms: 60000, lbl: '1분' }, { ms: 3600000, lbl: '1시간' }, { ms: 86400000, lbl: '24시간' }] as opt}
+
+          <div class="flex items-center justify-between gap-1.5 py-1">
+            {#each ROOM_BG_PRESETS as p}
+              {@const selected = (!p.color && !currentSlotBg) || (currentSlotBg?.kind === 'color' && currentSlotBg.value === p.color)}
               <button
                 type="button"
-                onclick={() => { showRoomMenu = false; talk.setRoomTtl(room.id, opt.ms); }}
-                class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${(room.ttlMs || 0) === opt.ms ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
-              >{opt.lbl}</button>
+                title={p.label}
+                aria-label={`${bgEditSlot === 'top' ? '상단' : '하단'} 배경 ${p.label}`}
+                onclick={() => { talk.setRoomBackgroundColor(room.id, bgEditSlot, p.color); }}
+                class={`h-7 w-7 cursor-pointer rounded-full transition active:scale-90 ${selected ? 'ring-2 ring-[#111113] ring-offset-2' : 'hover:scale-105'}`}
+                style={`background-color: ${p.color || (bgEditSlot === 'top' ? '#f7f7f9' : '#ffffff')}; border: var(--gt-px) solid var(--gt-line-strong);`}
+              ></button>
             {/each}
           </div>
+
+          <button
+            type="button"
+            onclick={() => bgPhotoInputEl?.click()}
+            class="mt-2 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >
+            <TalkIcons name="photo" size={13} />
+            <span>{bgEditSlot === 'top' ? '상단 사진 배경' : '하단 사진 배경'}</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); onBack(); }}
-          class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
-        >대화방 나가기</button>
+        {#if !talk.isPcMirrorMode}
+          <div class="gt-hairline-t my-1.5 px-2.5 pt-2 pb-1">
+            <div class="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-zinc-400">
+              <TalkIcons name="timer" size={12} />
+              <span>자동 소거</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+              {#each [{ ms: 0, lbl: '끄기' }, { ms: 60000, lbl: '1분' }, { ms: 3600000, lbl: '1시간' }, { ms: 86400000, lbl: '24시간' }] as opt}
+                <button
+                  type="button"
+                  onclick={() => { showRoomMenu = false; talk.setRoomTtl(room.id, opt.ms); }}
+                  class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${(room.ttlMs || 0) === opt.ms ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+                >{opt.lbl}</button>
+              {/each}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); onBack(); }}
+            class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
+          >대화방 나가기</button>
+        {/if}
       </div>
     {/if}
 
@@ -277,6 +346,7 @@
       <PhotoBgStage
         heightPx={mediaHeightPx}
         {mediaItems}
+        topBg={room.topBg || null}
         onPickFile={() => fileInputEl?.click()}
       />
       <TalkSplitterBar
@@ -286,13 +356,17 @@
         onChangeRatio={(r) => { splitRatio = r; }}
       />
 
-      <!-- Bottom 50%: Pure Text & Emoticons Stream -->
-      <div bind:this={scrollEl} class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
+      <!-- Bottom 50%: Pure Text & Emoticons Stream (Per-Room Shared Bottom Background) -->
+      <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden" style={bottomBgStyle()}>
+        {#if isPhotoBottom}
+          <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
+        {/if}
+        <div bind:this={scrollEl} class="relative z-10 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
         {#each textItems as m (m.id)}
           {@const sticker = findEmoticon(m.stickerId)}
           <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
             {#if m.sender === 'peer' && multiPeer() && m.senderName}
-              <span class="mb-1 px-1.5 text-[11.5px] font-semibold text-zinc-500">{m.senderName}</span>
+              <span class={`mb-1 px-1.5 text-[11.5px] font-semibold ${isDarkBottom ? 'text-zinc-300' : 'text-zinc-500'}`}>{m.senderName}</span>
             {/if}
 
             {#if sticker}
@@ -304,13 +378,14 @@
                 <span class="mt-2 text-[15px] font-bold tracking-tight">{sticker.caption}</span>
               </div>
             {:else}
-              <div class={`gt-msg-text max-w-[84%] px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'gt-bubble-me' : 'gt-bubble-peer'}`}>
+              <div class={`gt-msg-text max-w-[84%] px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_5px_18px] bg-white text-[#111113]' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-sm' : 'gt-bubble-peer')}`}>
                 {m.text}
               </div>
             {/if}
-            <span class="mt-1 px-1.5 text-[11px] font-medium text-zinc-400">{fmtTime(m.ts)}</span>
+            <span class={`mt-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-zinc-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-zinc-700' : 'text-zinc-400'}`}>{fmtTime(m.ts)}</span>
           </div>
         {/each}
+        </div>
       </div>
     </div>
 

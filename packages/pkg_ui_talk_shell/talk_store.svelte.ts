@@ -21,10 +21,22 @@ import {
   sha256Hex,
   verifyHashChainedPayload,
   type EphemeralKeyPair,
+  type RoomBgConfig,
   type SenderRatchetState,
   type TalkFilePayload,
   type TalkWirePayload,
 } from '../pkg_talk_webcrypto/talk_crypto';
+
+export type { RoomBgConfig };
+
+export const ROOM_BG_PRESETS = [
+  { id: 'default', label: '기본', color: '' },
+  { id: 'sand', label: '샌드', color: '#f5f0e6' },
+  { id: 'sage', label: '세이지', color: '#ebf2ec' },
+  { id: 'sky', label: '스카이', color: '#ebf2fa' },
+  { id: 'lavender', label: '라벤더', color: '#f2edf9' },
+  { id: 'dark', label: '다크', color: '#18181b' },
+] as const;
 
 export type FontScaleLevel = 'normal' | 'large' | 'xlarge';
 export type CognitiveFontId = 'gothic' | 'ibm' | 'gowun' | 'serif' | 'dyslexia';
@@ -149,6 +161,8 @@ export interface TalkRoom {
   updatedAt: number;
   unread: number;
   ttlMs?: number;
+  topBg?: RoomBgConfig | null;
+  bottomBg?: RoomBgConfig | null;
   ratchetSend?: SenderRatchetState;
   ratchetRecv?: Record<string, SenderRatchetState>;
   messages: TalkMessage[];
@@ -162,6 +176,8 @@ interface MirrorSnapshot {
     updatedAt: number;
     unread: number;
     ttlMs?: number;
+    topBg?: RoomBgConfig | null;
+    bottomBg?: RoomBgConfig | null;
     messages: TalkMessage[];
   }>;
 }
@@ -924,6 +940,68 @@ class GroundTalkStore {
     }).catch(() => {});
   }
 
+  async setRoomBackgroundColor(roomId: string, slot: 'top' | 'bottom', colorHex: string) {
+    const bg: RoomBgConfig | null = colorHex ? { kind: 'color', value: colorHex } : null;
+    await this.applyAndBroadcastRoomBg(roomId, slot, bg);
+  }
+
+  async setRoomBackgroundPhoto(roomId: string, slot: 'top' | 'bottom', file: File) {
+    if (!file) return;
+    try {
+      const comp = await compressImageToDataUrl(file, 1200, 0.78);
+      await this.applyAndBroadcastRoomBg(roomId, slot, { kind: 'photo', value: comp.dataUrl });
+    } catch {
+      this.showToast('배경 사진을 불러오지 못했습니다');
+    }
+  }
+
+  private async applyAndBroadcastRoomBg(roomId: string, slot: 'top' | 'bottom', bg: RoomBgConfig | null) {
+    if (this.isPcMirrorMode) {
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
+      this.touchPcActivity();
+      const target = this.pcRooms.find((r) => r.id === roomId);
+      if (target) {
+        if (slot === 'top') target.topBg = bg;
+        else target.bottomBg = bg;
+        this.pcRooms = [...this.pcRooms];
+      }
+      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'theme', roomId, slot, bg });
+      await fetch(this.apiUrl('/api/mirror/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+      }).catch(() => {});
+      return;
+    }
+
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    if (slot === 'top') room.topBg = bg;
+    else room.bottomBg = bg;
+    this.rooms = [...this.rooms];
+    const slotLabel = slot === 'top' ? '상단 배경' : '하단 배경';
+    this.showToast(bg ? `${slotLabel}이 적용되었습니다` : `${slotLabel}이 초기화되었습니다`);
+
+    const nextSeq = room.sendSeq + 1;
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `theme:${slot}`, 'theme', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      bgSlot: slot,
+      bg,
+    });
+    room.sendSeq = nextSeq;
+    room.lastHash = payload.msgHash;
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+    await this.persistVault();
+
+    await fetch(this.apiUrl('/api/mailbox/drop'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
+    }).catch(() => {});
+  }
+
   async setBackgroundPhoto(file: File) {
     if (this.isPcMirrorMode) return;
     try {
@@ -1111,6 +1189,18 @@ class GroundTalkStore {
       room.lastHash = payload.msgHash;
       this.rooms = [...this.rooms];
       this.showToast(nextTtl > 0 ? `${room.name}: 자동 소거 ${formatTtlLabel(nextTtl)}` : `${room.name}: 자동 소거 꺼짐`);
+      await this.persistVault();
+      return;
+    }
+
+    if (payload.kind === 'theme' && payload.bgSlot) {
+      if (payload.bgSlot === 'top') room.topBg = payload.bg || null;
+      else room.bottomBg = payload.bg || null;
+      room.lastHash = payload.msgHash;
+      this.rooms = [...this.rooms];
+      const slotLabel = payload.bgSlot === 'top' ? '상단 배경' : '하단 배경';
+      const who = payload.senderName && payload.senderName !== '나' ? `${payload.senderName}님이 ` : '';
+      this.showToast(`${who}${slotLabel}을 변경했습니다`);
       await this.persistVault();
       return;
     }
@@ -1522,6 +1612,8 @@ class GroundTalkStore {
       mailboxId: room.mailboxId,
       safetyCode: room.safetyCode,
       ttlMs: room.ttlMs || 0,
+      topBg: room.topBg || null,
+      bottomBg: room.bottomBg || null,
       ratchetRecv: ratchetSnap,
     });
     await fetch(this.apiUrl('/api/pair/room-key'), {
@@ -1566,6 +1658,8 @@ class GroundTalkStore {
             mailboxId: string;
             safetyCode: string;
             ttlMs?: number;
+            topBg?: RoomBgConfig | null;
+            bottomBg?: RoomBgConfig | null;
             ratchetRecv?: Record<string, SenderRatchetState>;
           }>(handoffKey, cipher);
           if (info) {
@@ -1578,7 +1672,7 @@ class GroundTalkStore {
                 safetyCode: info.safetyCode,
                 genesisHash,
               },
-              { ttlMs: info.ttlMs || 0, ratchetRecv: info.ratchetRecv }
+              { ttlMs: info.ttlMs || 0, topBg: info.topBg || null, bottomBg: info.bottomBg || null, ratchetRecv: info.ratchetRecv }
             );
             this.showToast(`'${info.roomName}' 대화방에 참여했습니다`);
           }
@@ -1625,7 +1719,7 @@ class GroundTalkStore {
   private async openNewRoom(
     roomName: string,
     derived: { secretB64: string; mailboxId: string; safetyCode: string; genesisHash: string },
-    extra?: { ttlMs?: number; ratchetRecv?: Record<string, SenderRatchetState> }
+    extra?: { ttlMs?: number; topBg?: RoomBgConfig | null; bottomBg?: RoomBgConfig | null; ratchetRecv?: Record<string, SenderRatchetState> }
   ) {
     // Only deduplicate identical cryptographic mailboxId (same exact touch); new touch = new room!
     const existing = this.rooms.find((r) => r.mailboxId === derived.mailboxId);
@@ -1646,6 +1740,8 @@ class GroundTalkStore {
       updatedAt: Date.now(),
       unread: 0,
       ttlMs: extra?.ttlMs || 0,
+      topBg: extra?.topBg || null,
+      bottomBg: extra?.bottomBg || null,
       ratchetRecv: extra?.ratchetRecv,
       messages: [],
     };
@@ -1714,9 +1810,18 @@ class GroundTalkStore {
             if (d.burned) { this.clearPhoneMirrorState(); return; }
             if (d.frames && this.mirrorAesKey) {
               for (const f of d.frames) {
-                const cmd = await decryptJson<{ cmd: string; roomId?: string; text?: string; stickerId?: string }>(this.mirrorAesKey, f.cipher);
+                const cmd = await decryptJson<{
+                  cmd: string;
+                  roomId?: string;
+                  text?: string;
+                  stickerId?: string;
+                  slot?: 'top' | 'bottom';
+                  bg?: RoomBgConfig | null;
+                }>(this.mirrorAesKey, f.cipher);
                 if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
                   await this.sendMessage(cmd.text || '', cmd.roomId, cmd.stickerId);
+                } else if (cmd?.cmd === 'theme' && cmd.roomId && cmd.slot) {
+                  await this.applyAndBroadcastRoomBg(cmd.roomId, cmd.slot, cmd.bg || null);
                 }
               }
             }
@@ -1742,6 +1847,8 @@ class GroundTalkStore {
         updatedAt: r.updatedAt,
         unread: r.unread,
         ttlMs: r.ttlMs,
+        topBg: r.topBg || null,
+        bottomBg: r.bottomBg || null,
         messages: r.messages.slice(-80),
       })),
     };
