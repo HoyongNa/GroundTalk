@@ -55,6 +55,8 @@ check('GT-07', '0-GC C11 crypto core self-test PASS', c11Ok, c11Detail);
 
 const pkgDirs = fs.readdirSync(path.join(ROOT, 'packages')).filter((d) => fs.existsSync(path.join(ROOT, 'packages', d, 'package.toml')));
 check('GT-08', 'Flat 1-Depth ROS2 packages declared (>=7)', pkgDirs.length >= 7, `${pkgDirs.length} packages`);
+const ktTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/MainActivity.kt'), 'utf8');
+check('GT-09', 'NFC ReaderMode silences platform buzz (FLAG_READER_NO_PLATFORM_SOUNDS)', ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -36,11 +36,17 @@
     }
   });
 
+  // Pause ambient NFC RF polling while inside a chat room or modal (zero buzz/battery drain!)
+  $effect(() => {
+    const allow = !mobileShowChat && !talk.needsNameSetup && !talk.showLanding && talk.modal === 'none';
+    talk.setAmbientNfcAllowed(allow);
+  });
+
   let roomList = $derived(talk.isPcMirrorMode ? talk.pcRooms : talk.rooms);
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 232) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v1.4.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v1.4.1-android.apk';
 
   function submitFirstName() {
     const n = firstNameDraft.trim();

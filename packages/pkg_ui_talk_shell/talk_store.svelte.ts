@@ -222,6 +222,7 @@ class GroundTalkStore {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private handledPairTokens = new Set<string>();
   private nfcCooldownUntil = 0;
+  private ambientNfcAllowed = true;
   private mirrorWaitAbort: AbortController | null = null;
   private mirrorWaitGen = 0;
   private mirrorAesKey: CryptoKey | null = null;
@@ -422,7 +423,7 @@ class GroundTalkStore {
       w.__gtOnAppResume = () => {
         if (!this.isPcMirrorMode) {
           this.connectAllMailboxes();
-          if (!this.inviteTargetRoomId && !this.needsNameSetup) {
+          if (!this.inviteTargetRoomId && !this.needsNameSetup && this.ambientNfcAllowed) {
             this.ensureAmbientNfcSession(true);
           }
         }
@@ -848,18 +849,32 @@ class GroundTalkStore {
     if (this.ambientRefreshTimer) { clearTimeout(this.ambientRefreshTimer); this.ambientRefreshTimer = null; }
   }
 
+  setAmbientNfcAllowed(allowed: boolean) {
+    if (this.isPcMirrorMode) return;
+    if (this.ambientNfcAllowed === allowed) return;
+    this.ambientNfcAllowed = allowed;
+    if (this.inviteTargetRoomId) return;
+    if (!allowed) {
+      this.clearPairWatchers();
+      this.activePairToken = '';
+      this.getNative()?.stopHardwareNfc?.();
+    } else if (!this.needsNameSetup && Date.now() >= this.nfcCooldownUntil) {
+      this.ensureAmbientNfcSession(false);
+    }
+  }
+
   private scheduleAmbientRestart(delayMs = 2400) {
     this.nfcCooldownUntil = Date.now() + delayMs;
     if (this.ambientRefreshTimer) clearTimeout(this.ambientRefreshTimer);
     this.ambientRefreshTimer = setTimeout(() => {
-      if (!this.isPcMirrorMode && !this.inviteTargetRoomId) {
+      if (!this.isPcMirrorMode && !this.inviteTargetRoomId && this.ambientNfcAllowed) {
         this.ensureAmbientNfcSession(true);
       }
     }, delayMs);
   }
 
   async ensureAmbientNfcSession(forceNew = false) {
-    if (this.isPcMirrorMode) return;
+    if (this.isPcMirrorMode || !this.ambientNfcAllowed || this.needsNameSetup) return;
     if (!forceNew && this.activePairToken && this.pairEs) return;
     this.inviteTargetRoomId = null;
     this.clearPairWatchers();

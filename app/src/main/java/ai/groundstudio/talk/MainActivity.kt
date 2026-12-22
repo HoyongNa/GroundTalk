@@ -65,11 +65,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             if (!autoFlipActive || nfcLockedHandled) return
             if (currentSubMode == "host") {
                 enterReaderPhase()
-                val readerMs = 460L + rng.nextInt(580) // 460..1040ms random window
+                val readerMs = 650L + rng.nextInt(650) // 650..1300ms quiet asymmetric window
                 mainHandler.postDelayed(this, readerMs)
             } else {
                 enterHostPhase(autoFlipToken)
-                val hostMs = 500L + rng.nextInt(640)   // 500..1140ms random window
+                val hostMs = 700L + rng.nextInt(700)   // 700..1400ms quiet asymmetric window
                 mainHandler.postDelayed(this, hostMs)
             }
         }
@@ -287,13 +287,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         try { cardEmulation?.unsetPreferredService(this) } catch (_: Throwable) {}
         currentSubMode = "reader"
         val extras = Bundle().apply {
-            putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 220)
+            putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 800)
         }
         try {
             adapter.enableReaderMode(
                 this,
                 this,
-                NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+                NfcAdapter.FLAG_READER_NFC_A or
+                    NfcAdapter.FLAG_READER_NFC_B or
+                    NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
+                    NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,
                 extras
             )
         } catch (_: Throwable) {}
