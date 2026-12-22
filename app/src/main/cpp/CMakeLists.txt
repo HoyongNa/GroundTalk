@@ -3,11 +3,11 @@ project("gs_talk_core" C)
 
 add_library(gs_talk_core SHARED
     talk_jni.c
-    ../../../../../packages/pkg_talk_crypto_core/gs_talk_core.c
+    ../../../../packages/pkg_talk_crypto_core/gs_talk_core.c
 )
 
 target_include_directories(gs_talk_core PRIVATE
-    ../../../../../packages/pkg_talk_crypto_core
+    ../../../../packages/pkg_talk_crypto_core
 )
 
 target_link_options(gs_talk_core PRIVATE "-Wl,-z,max-page-size=16384")
