@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: Active 1:1 room or Me-Only Vault
+  // 1. IN: Extreme-Readability 1:1 Chat & Me-Only Vault
   import { tick } from 'svelte';
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
 
@@ -9,6 +9,7 @@
   let draft = $state('');
   let sealNext = $state(false);
   let confirmBurn = $state(false);
+  let inspectedHashId = $state<string | null>(null);
   let scrollEl = $state<HTMLDivElement | null>(null);
 
   let room = $derived(talk.activeRoom);
@@ -30,7 +31,7 @@
   }
 
   function handleKey(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.innerWidth >= 768) {
       e.preventDefault();
       submit();
     }
@@ -38,21 +39,29 @@
 
   function fmtTime(ts: number): string {
     const d = new Date(ts);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const h = d.getHours();
+    const ampm = h < 12 ? '오전' : '오후';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${ampm} ${h12}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 </script>
 
-<!-- 3. OUT: 1:1 Encrypted Chat / Me-Only Vault -->
+<!-- 3. OUT: High-Contrast, Generous-Spacing Chat Pane -->
 {#if room}
   <div class="flex h-full flex-col">
-    <div class="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200/80 px-3 sm:px-4">
+    <div class="flex min-h-[56px] shrink-0 items-center justify-between border-b border-zinc-200 px-3 sm:px-5">
       <div class="flex min-w-0 items-center gap-2">
-        <button type="button" onclick={onBack} class="cursor-pointer rounded-md px-1.5 py-1 text-[13px] font-semibold text-zinc-600 hover:bg-zinc-100 md:hidden">←</button>
+        <button
+          type="button"
+          onclick={onBack}
+          class="flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-xl border border-zinc-200 text-[18px] font-bold text-zinc-800 hover:bg-zinc-100 md:hidden"
+          aria-label="목록으로"
+        >←</button>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="truncate text-[14px] font-bold text-zinc-950">{room.name}</span>
-            <span class="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-600">
-              {room.kind === 'vault_me' ? '로컬 전용' : (room.nfcVerified ? `NFC · ${room.safetyCode}` : `1:1 · ${room.safetyCode}`)}
+            <span class="truncate text-[17px] font-extrabold text-zinc-950">{room.name}</span>
+            <span class="shrink-0 rounded-lg bg-zinc-100 px-2 py-0.5 text-[12px] font-semibold text-zinc-700">
+              {room.kind === 'vault_me' ? '내 기기 전용' : `안심 ${room.safetyCode}`}
             </span>
           </div>
         </div>
@@ -63,74 +72,77 @@
           <button
             type="button"
             onclick={() => talk.deleteBurnedRoom(room.id)}
-            class="cursor-pointer rounded-lg border border-zinc-200 px-2.5 py-1 text-[11.5px] font-medium text-zinc-600 hover:bg-zinc-50"
-          >목록에서 삭제</button>
+            class="min-h-[38px] cursor-pointer rounded-xl border border-zinc-300 px-3 text-[13px] font-bold text-zinc-700 hover:bg-zinc-50"
+          >방 삭제</button>
         {:else if confirmBurn}
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1.5">
             <button
               type="button"
               onclick={() => { confirmBurn = false; talk.burnRoom(room.id); }}
-              class="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-rose-700"
-            >키 영구 파기 확정</button>
+              class="min-h-[38px] cursor-pointer rounded-xl bg-rose-600 px-3 text-[13px] font-bold text-white hover:bg-rose-700"
+            >종료 확정</button>
             <button
               type="button"
               onclick={() => { confirmBurn = false; }}
-              class="cursor-pointer rounded-lg border border-zinc-200 px-2 py-1 text-[11.5px] text-zinc-600"
+              class="min-h-[38px] cursor-pointer rounded-xl border border-zinc-300 px-2.5 text-[13px] font-semibold text-zinc-700"
             >취소</button>
           </div>
         {:else}
           <button
             type="button"
             onclick={() => { confirmBurn = true; }}
-            class="cursor-pointer rounded-lg border border-zinc-200 px-2.5 py-1 text-[11.5px] font-medium text-zinc-600 hover:border-rose-300 hover:text-rose-700"
+            class="min-h-[38px] cursor-pointer rounded-xl border border-zinc-300 px-3 text-[13px] font-semibold text-zinc-700 hover:border-rose-400 hover:text-rose-700"
           >조용히 종료</button>
         {/if}
       {/if}
     </div>
 
-    <div bind:this={scrollEl} class="flex-1 space-y-2.5 overflow-y-auto px-4 py-4">
+    <div bind:this={scrollEl} class="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
       {#each room.messages as m (m.id)}
         {#if m.sender === 'system'}
-          <div class="mx-auto max-w-[420px] rounded-xl bg-zinc-50 px-3.5 py-2 text-center text-[11.5px] leading-relaxed text-zinc-500">
+          <div class="mx-auto max-w-[460px] rounded-2xl border border-zinc-200/80 bg-zinc-50 px-4 py-3 text-center text-[14px] leading-relaxed font-medium text-zinc-700">
             {m.text}
           </div>
         {:else}
           <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
-            <div class={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'border border-zinc-200 bg-white text-zinc-950'}`}>
+            <div class={`gt-msg-text max-w-[86%] rounded-2xl px-4 py-3 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'border border-zinc-300 bg-zinc-50 text-zinc-950'}`}>
               {m.text}
               {#if m.sealed}
-                <div class={`mt-1.5 border-t pt-1 font-mono text-[10px] ${m.sender === 'me' ? 'border-white/15 text-emerald-300' : 'border-zinc-200 text-emerald-700'}`}>
-                  해시 봉인 #{m.seq} · {m.msgHash.slice(0, 12)}
-                </div>
+                <button
+                  type="button"
+                  onclick={() => { inspectedHashId = inspectedHashId === m.id ? null : m.id; }}
+                  class={`mt-2 block w-full cursor-pointer border-t pt-1.5 text-left text-[12.5px] font-semibold ${m.sender === 'me' ? 'border-white/20 text-emerald-300' : 'border-zinc-300 text-emerald-800'}`}
+                >
+                  약속 봉인됨 · 위변조 불가 {inspectedHashId === m.id ? `(#${m.seq} ${m.msgHash.slice(0, 14)}...)` : ''}
+                </button>
               {/if}
             </div>
-            <span class="mt-1 px-1 font-mono text-[10px] text-zinc-400">{fmtTime(m.ts)}</span>
+            <span class="mt-1 px-1.5 text-[12px] font-medium text-zinc-500">{fmtTime(m.ts)}</span>
           </div>
         {/if}
       {/each}
     </div>
 
     {#if !room.burned}
-      <div class="shrink-0 border-t border-zinc-200/80 bg-white px-3 py-2.5 sm:px-4">
+      <div class="gt-safe-bottom shrink-0 border-t border-zinc-200 bg-white px-3 py-3 sm:px-5">
         <div class="flex items-end gap-2">
           <button
             type="button"
             onclick={() => { sealNext = !sealNext; }}
-            title="SHA-256 해시체인으로 위변조 불가 봉인"
-            class={`shrink-0 cursor-pointer rounded-xl border px-2.5 py-2 text-[11.5px] font-semibold transition ${sealNext ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50'}`}
-          >{sealNext ? '봉인 ON' : '합의 봉인'}</button>
+            class={`min-h-[46px] shrink-0 cursor-pointer rounded-xl border px-3 text-[13px] font-bold transition ${sealNext ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'}`}
+          >{sealNext ? '봉인 켜짐' : '합의 봉인'}</button>
           <textarea
             rows="1"
             bind:value={draft}
             onkeydown={handleKey}
-            placeholder={room.kind === 'vault_me' ? '나 혼자만의 비밀 기록 (로컬 암호화)...' : '암호화 메시지 입력...'}
-            class="max-h-28 min-h-[38px] flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-[14px] text-zinc-950 outline-none focus:border-zinc-900 focus:bg-white"
+            placeholder={room.kind === 'vault_me' ? '나 혼자만의 비밀 메모...' : '메시지 입력...'}
+            class="gt-msg-text max-h-32 min-h-[46px] flex-1 resize-none rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-zinc-950 outline-none focus:border-zinc-950"
           ></textarea>
           <button
             type="button"
             onclick={submit}
             disabled={!draft.trim()}
-            class="shrink-0 cursor-pointer rounded-xl bg-zinc-950 px-3.5 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-35"
+            class="min-h-[46px] shrink-0 cursor-pointer rounded-xl bg-zinc-950 px-4 text-[15px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-35"
           >전송</button>
         </div>
       </div>

@@ -56,18 +56,38 @@ interface MirrorSnapshot {
   activeRoomId: string;
 }
 
+export type FontScaleLevel = 'normal' | 'large' | 'xlarge';
+
+interface NativeBridge {
+  getRelayUrl?: () => string;
+  getHardwareStatus?: () => string;
+  startHardwareNfcPair?: (code: string) => void;
+  stopHardwareNfc?: () => void;
+  vibrateTap?: () => void;
+}
+
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
 const VAULT_BLOB_STORAGE = 'gt_device_vault_blob_v1';
 const MY_ALIAS_STORAGE = 'gt_my_alias_v1';
+const FONT_SCALE_STORAGE = 'gt_font_scale_v1';
+const DEFAULT_PUBLIC_RELAY = 'https://profits-edition-granted-patches.trycloudflare.com';
+const RELAY_DISCOVERY_URL = 'https://hoyongna.github.io/talk/relay.json';
 
 class GroundTalkStore {
-  isPcMirrorMode = typeof window !== 'undefined' && (window.location.pathname === '/pc' || new URLSearchParams(window.location.search).get('mode') === 'pc');
+  isNativeApk = typeof window !== 'undefined' && typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined';
+  isPcMirrorMode = typeof window !== 'undefined' && (window.location.pathname.endsWith('/pc') || new URLSearchParams(window.location.search).get('mode') === 'pc');
+  showLanding = $state<boolean>(
+    typeof window !== 'undefined' && (window.location.pathname.endsWith('/home') || new URLSearchParams(window.location.search).get('view') === 'home')
+  );
 
+  fontScale = $state<FontScaleLevel>(this.loadFontScale());
   myAlias = $state<string>(this.loadMyAlias());
   rooms = $state<TalkRoom[]>([]);
   activeRoomId = $state<string>('vault_me');
   modal = $state<'none' | 'pair' | 'pc_mirror'>('none');
-  statusNote = $state<string>('');
+  relayBase = $state<string>(this.detectInitialRelayBase());
+  relayOnline = $state<boolean>(false);
+  hwSecurityLabel = $state<string>('종단간 암호화');
   lanIps = $state<string[]>([]);
   port = $state<number>(8798);
 
@@ -75,7 +95,7 @@ class GroundTalkStore {
   pairCode = $state<string>('');
   pairBusy = $state<boolean>(false);
   pairStatus = $state<string>('');
-  nfcSupported = typeof window !== 'undefined' && 'NDEFReader' in window;
+  nfcSupported = typeof window !== 'undefined' && ('NDEFReader' in window || typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined');
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -106,6 +126,58 @@ class GroundTalkStore {
       : (this.rooms.find((r) => r.id === this.activeRoomId) || this.rooms[0] || null)
   );
 
+  private getNative(): NativeBridge | null {
+    if (typeof window === 'undefined') return null;
+    return (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative || null;
+  }
+
+  private detectInitialRelayBase(): string {
+    if (typeof window === 'undefined') return '';
+    const nativeUrl = this.getNative()?.getRelayUrl?.();
+    if (nativeUrl) return nativeUrl.replace(/\/+$/, '');
+    const host = window.location.hostname;
+    // When served from GitHub Pages or Android WebViewAssetLoader, use the live Blind Relay origin!
+    if (host === 'appassets.androidplatform.net' || host.endsWith('github.io') || window.location.protocol === 'file:') {
+      return DEFAULT_PUBLIC_RELAY;
+    }
+    return '';
+  }
+
+  apiUrl(endpoint: string): string {
+    return `${this.relayBase}${endpoint}`;
+  }
+
+  private loadFontScale(): FontScaleLevel {
+    if (this.isPcMirrorMode) return 'normal';
+    try {
+      const v = localStorage.getItem(FONT_SCALE_STORAGE);
+      if (v === 'normal' || v === 'large' || v === 'xlarge') return v;
+    } catch {}
+    return 'large'; // Default to crisp, comfortable large readability for family!
+  }
+
+  cycleFontScale() {
+    const order: FontScaleLevel[] = ['normal', 'large', 'xlarge'];
+    const next = order[(order.indexOf(this.fontScale) + 1) % order.length];
+    this.fontScale = next;
+    this.applyFontScaleCss();
+    if (!this.isPcMirrorMode) {
+      try { localStorage.setItem(FONT_SCALE_STORAGE, next); } catch {}
+    }
+    this.getNative()?.vibrateTap?.();
+  }
+
+  applyFontScaleCss() {
+    if (typeof document === 'undefined') return;
+    const map: Record<FontScaleLevel, { msg: string; ui: string }> = {
+      normal: { msg: '16px', ui: '14.5px' },
+      large: { msg: '18.5px', ui: '16px' },
+      xlarge: { msg: '21.5px', ui: '18px' },
+    };
+    document.documentElement.style.setProperty('--gt-msg-size', map[this.fontScale].msg);
+    document.documentElement.style.setProperty('--gt-ui-size', map[this.fontScale].ui);
+  }
+
   private loadMyAlias(): string {
     if (this.isPcMirrorMode) return '';
     try {
@@ -124,7 +196,28 @@ class GroundTalkStore {
   }
 
   async boot() {
-    this.fetchHubMeta().catch(() => {});
+    this.applyFontScaleCss();
+    const native = this.getNative();
+    if (native?.getHardwareStatus) {
+      try {
+        const st = JSON.parse(native.getHardwareStatus());
+        if (st?.strongBox) this.hwSecurityLabel = 'StrongBox 하드웨어 보안칩';
+        else if (st?.c11Ready) this.hwSecurityLabel = 'C11 0-GC 보안 코어';
+      } catch {}
+    }
+
+    // Hook for Android Native Hardware NFC tap callback
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __gtOnNativeNfcCode?: (code: string) => void }).__gtOnNativeNfcCode = (code: string) => {
+        if (code && code.length === 6) {
+          this.modal = 'pair';
+          this.joinPairByCode(code, this.myAlias || '나', true);
+        }
+      };
+    }
+
+    await this.discoverLiveRelay();
+
     if (this.isPcMirrorMode) {
       await this.startPcMirrorHost();
       return;
@@ -133,13 +226,35 @@ class GroundTalkStore {
     this.connectAllMailboxes();
   }
 
-  private async fetchHubMeta() {
-    const r = await fetch('/health', { cache: 'no-store' });
-    const d = await r.json();
-    if (d?.ok) {
-      this.lanIps = Array.isArray(d.lanIps) ? d.lanIps : [];
-      this.port = Number(d.port || 8798);
-    }
+  private async discoverLiveRelay() {
+    const tryHealth = async (base: string) => {
+      try {
+        const r = await fetch(`${base}/health`, { cache: 'no-store' });
+        if (!r.ok) return false;
+        const d = await r.json();
+        if (d?.ok) {
+          this.relayBase = base;
+          this.relayOnline = true;
+          this.lanIps = Array.isArray(d.lanIps) ? d.lanIps : [];
+          this.port = Number(d.port || 8798);
+          return true;
+        }
+      } catch {}
+      return false;
+    };
+
+    if (await tryHealth(this.relayBase)) return;
+    // Fallback: fetch latest live relay URL from static GitHub Pages registry (zero APK reinstall!)
+    try {
+      const r = await fetch(`${RELAY_DISCOVERY_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (r.ok) {
+        const cfg = await r.json();
+        if (cfg?.relayUrl) {
+          const clean = String(cfg.relayUrl).replace(/\/+$/, '');
+          if (await tryHealth(clean)) return;
+        }
+      }
+    } catch {}
   }
 
   private async ensureVaultKey(): Promise<CryptoKey> {
@@ -170,7 +285,7 @@ class GroundTalkStore {
         secretB64: '',
         sendMailboxId: '',
         recvMailboxId: '',
-        safetyCode: 'LOCAL 0B',
+        safetyCode: '내 기기 전용',
         nfcVerified: true,
         burned: false,
         sendSeq: 0,
@@ -181,7 +296,7 @@ class GroundTalkStore {
           {
             id: 'welcome_me',
             sender: 'system',
-            text: '이 공간의 모든 기록은 내 기기 내부에만 AES-256-GCM으로 암호화 저장됩니다. 외부 서버 전송은 0바이트입니다.',
+            text: '여기에 적는 모든 기록은 내 휴대폰 안에서만 암호화되어 보관됩니다. 외부 서버에는 한 글자도 저장되지 않습니다.',
             ts: Date.now(),
             seq: 0,
             sealed: false,
@@ -229,7 +344,7 @@ class GroundTalkStore {
 
   private subscribeMailbox(room: TalkRoom) {
     if (this.mailboxSources.has(room.id) || room.burned || !room.recvMailboxId) return;
-    const es = new EventSource(`/api/mailbox/stream?id=${encodeURIComponent(room.recvMailboxId)}`);
+    const es = new EventSource(this.apiUrl(`/api/mailbox/stream?id=${encodeURIComponent(room.recvMailboxId)}`));
     es.addEventListener('blob', async (ev: MessageEvent) => {
       try {
         const item = JSON.parse(ev.data) as { id: string; blob: string };
@@ -248,8 +363,7 @@ class GroundTalkStore {
     const okHash = await verifyHashChainedPayload(payload);
     if (!okHash) return;
 
-    // Immediately purge ciphertext from blind relay RAM (Zero-Retention!)
-    fetch('/api/mailbox/ack', {
+    fetch(this.apiUrl('/api/mailbox/ack'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mailboxId: room.recvMailboxId, ids: [blobId] }),
@@ -293,6 +407,7 @@ class GroundTalkStore {
           prevHash: payload.prevHash,
         },
       ];
+      this.getNative()?.vibrateTap?.();
     }
     this.rooms = [...this.rooms];
     await this.persistVault();
@@ -302,13 +417,12 @@ class GroundTalkStore {
     const text = rawText.trim();
     if (!text) return;
 
-    // In PC Mirror Mode: encrypt command to Phone Vault (PC never holds peer keys!)
     if (this.isPcMirrorMode) {
       if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
       this.touchPcActivity();
       const rid = targetRoomId || this.pcActiveRoomId;
       const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'send', roomId: rid, text, sealed });
-      await fetch('/api/mirror/send', {
+      await fetch(this.apiUrl('/api/mirror/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
@@ -340,12 +454,11 @@ class GroundTalkStore {
     this.rooms = [...this.rooms];
     await this.persistVault();
 
-    // Me-Only Vault NEVER leaves the device!
     if (room.kind === 'vault_me') return;
 
     const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
     const blob = await encryptJson(aes, payload);
-    await fetch('/api/mailbox/drop', {
+    await fetch(this.apiUrl('/api/mailbox/drop'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mailboxId: room.sendMailboxId, blob }),
@@ -362,7 +475,7 @@ class GroundTalkStore {
       const payload = await buildHashChainedPayload(nextSeq, room.lastHash, 'BURN', false, 'burn');
       const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
       const blob = await encryptJson(aes, payload);
-      await fetch('/api/mailbox/drop', {
+      await fetch(this.apiUrl('/api/mailbox/drop'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mailboxId: room.sendMailboxId, blob }),
@@ -382,7 +495,7 @@ class GroundTalkStore {
       {
         id: `burn_${Date.now()}`,
         sender: 'system',
-        text: '연결을 조용히 종료했습니다. 이 방의 암호화 키가 영구 파기되어 더 이상 메시지가 오갈 수 없습니다.',
+        text: '연결을 조용히 종료했습니다. 이 대화방의 암호화 키가 영구 파기되어 더 이상 연락이 오가지 않습니다.',
         ts: Date.now(),
         seq: room.sendSeq + 1,
         sealed: false,
@@ -401,7 +514,7 @@ class GroundTalkStore {
     this.persistVault().catch(() => {});
   }
 
-  /* ── NFC / Face-to-Face 1:1 Pairing (Zero-Server Permanent Identity) ── */
+  /* ── NFC / Face-to-Face 1:1 Pairing ── */
   async startPairHost(myName: string, nfcMode = false) {
     this.pairBusy = true;
     this.pairStatus = '';
@@ -409,7 +522,7 @@ class GroundTalkStore {
     try {
       this.setMyAlias(myName);
       this.pairKeyPair = await generateEcdhPair();
-      const r = await fetch('/api/pair/create', {
+      const r = await fetch(this.apiUrl('/api/pair/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pubKey: this.pairKeyPair.pubB64, label: this.myAlias, nfcMode }),
@@ -417,10 +530,12 @@ class GroundTalkStore {
       const d = await r.json();
       if (!d.ok) throw new Error(d.error || '코드 생성 실패');
       this.pairCode = d.code;
-      this.pairStatus = nfcMode ? '상대방 폰 뒷면과 1초간 맞대거나 6자리 코드를 보여주세요.' : '상대방이 90초 안에 이 6자리 코드를 입력하면 1:1 암호화 방이 열립니다.';
+      this.pairStatus = '상대방 폰 뒷면과 맞대거나, 아래 큰 6자리 숫자를 상대 폰에 입력해 주세요.';
 
-      // Attempt real Web NFC tag write/broadcast if on Android Chrome
-      if (nfcMode && this.nfcSupported) {
+      // Native Android Hardware NFC HCE broadcast if inside APK
+      this.getNative()?.startHardwareNfcPair?.(d.code);
+
+      if (nfcMode && 'NDEFReader' in window) {
         try {
           const NdefCtor = (window as unknown as { NDEFReader: new () => { write: (m: unknown) => Promise<void> } }).NDEFReader;
           const ndef = new NdefCtor();
@@ -428,13 +543,14 @@ class GroundTalkStore {
         } catch {}
       }
 
-      const es = new EventSource(`/api/pair/stream?code=${encodeURIComponent(d.code)}`);
+      const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(d.code)}`));
       this.pairEs = es;
       es.addEventListener('paired', async (ev: MessageEvent) => {
         try {
           const data = JSON.parse(ev.data) as { peerPub: string; peerLabel: string; nfcVerified: boolean };
           es.close();
           this.pairEs = null;
+          this.getNative()?.stopHardwareNfc?.();
           if (!this.pairKeyPair) return;
           const derived = await derivePeerChannelKeys(this.pairKeyPair.privKey, data.peerPub, 'initiator');
           await this.createPairedRoom(data.peerLabel || '상대방', derived, data.nfcVerified);
@@ -453,7 +569,7 @@ class GroundTalkStore {
   async joinPairByCode(rawCode: string, myName: string, nfcVerified = false) {
     const code = rawCode.replace(/\D/g, '').slice(0, 6);
     if (code.length !== 6) {
-      this.pairStatus = '6자리 대면 코드를 정확히 입력해 주세요.';
+      this.pairStatus = '6자리 숫자를 모두 입력해 주세요.';
       return;
     }
     this.pairBusy = true;
@@ -461,7 +577,7 @@ class GroundTalkStore {
     try {
       this.setMyAlias(myName);
       const kp = await generateEcdhPair();
-      const r = await fetch('/api/pair/join', {
+      const r = await fetch(this.apiUrl('/api/pair/join'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, pubKey: kp.pubB64, label: this.myAlias, nfcVerified }),
@@ -481,12 +597,17 @@ class GroundTalkStore {
   }
 
   async scanNfcPair(myName: string) {
-    if (!this.nfcSupported) {
-      this.pairStatus = '이 브라우저에서는 Web NFC 대신 6자리 대면 코드를 사용해 주세요.';
+    if (this.getNative()?.startHardwareNfcPair) {
+      this.pairStatus = '상대방 폰 뒷면에 가까이 대어 주세요 (하드웨어 NFC 수신 대기 중)...';
+      this.getNative()?.startHardwareNfcPair?.('');
+      return;
+    }
+    if (!('NDEFReader' in window)) {
+      this.pairStatus = '이 기기에서는 아래 6자리 대면 숫자로 바로 연결해 주세요.';
       return;
     }
     try {
-      this.pairStatus = 'NFC 수신 대기 중 — 상대방 폰을 뒷면에 가까이 대어 주세요...';
+      this.pairStatus = '상대방 폰 뒷면에 가까이 대어 주세요...';
       const NdefCtor = (window as unknown as {
         NDEFReader: new () => {
           scan: () => Promise<void>;
@@ -506,7 +627,7 @@ class GroundTalkStore {
         }
       };
     } catch {
-      this.pairStatus = 'NFC 권한이 필요하거나 기기에서 비활성화되어 있습니다. 6자리 대면 코드로 바로 연결할 수 있습니다.';
+      this.pairStatus = 'NFC를 켜거나 아래 6자리 숫자로 바로 연결해 주세요.';
     }
   }
 
@@ -534,7 +655,7 @@ class GroundTalkStore {
         {
           id: `sys_${Date.now()}`,
           sender: 'system',
-          text: `${nfcVerified ? 'NFC 대면 인증' : '1회용 대면 코드'}으로 1:1 종단간 암호화 방이 열렸습니다. 보안 지문: ${derived.safetyCode}`,
+          text: `${peerName}님과 1:1 보안 대화방이 열렸습니다. 두 사람 외 누구도 볼 수 없습니다. (안심번호 ${derived.safetyCode})`,
           ts: Date.now(),
           seq: 0,
           sealed: false,
@@ -546,6 +667,7 @@ class GroundTalkStore {
     this.rooms = [this.rooms[0], room, ...this.rooms.slice(1)];
     this.activeRoomId = id;
     this.subscribeMailbox(room);
+    this.getNative()?.vibrateTap?.();
     await this.persistVault();
   }
 
@@ -553,14 +675,14 @@ class GroundTalkStore {
   async linkPcByCode(rawCode: string) {
     const code = rawCode.replace(/\D/g, '').slice(0, 6);
     if (code.length !== 6) {
-      this.mirrorError = 'PC 화면에 표시된 6자리 코드를 입력해 주세요.';
+      this.mirrorError = 'PC 화면의 6자리 숫자를 모두 입력해 주세요.';
       return;
     }
     this.mirrorBusy = true;
     this.mirrorError = '';
     try {
       const kp = await generateEcdhPair();
-      const r = await fetch('/api/mirror/pair', {
+      const r = await fetch(this.apiUrl('/api/mirror/pair'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, phonePub: kp.pubB64 }),
@@ -574,7 +696,7 @@ class GroundTalkStore {
       this.mirrorLinked = true;
 
       this.mirrorEs?.close();
-      const es = new EventSource(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=phone`);
+      const es = new EventSource(this.apiUrl(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=phone`));
       this.mirrorEs = es;
       es.addEventListener('frame', async (ev: MessageEvent) => {
         if (!this.mirrorAesKey) return;
@@ -616,7 +738,7 @@ class GroundTalkStore {
       })),
     };
     const cipher = await encryptJson(this.mirrorAesKey, { kind: 'snapshot', snap });
-    await fetch('/api/mirror/send', {
+    await fetch(this.apiUrl('/api/mirror/send'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: this.mirrorSid, to: 'pc', cipher }),
@@ -627,7 +749,7 @@ class GroundTalkStore {
     const sid = this.mirrorSid;
     this.clearPhoneMirrorState();
     if (sid) {
-      await fetch('/api/mirror/burn', {
+      await fetch(this.apiUrl('/api/mirror/burn'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid }),
@@ -649,7 +771,7 @@ class GroundTalkStore {
     this.wipePcRam(false);
     this.pcWipedNotice = '';
     this.pcKeyPair = await generateEcdhPair();
-    const r = await fetch('/api/mirror/create', {
+    const r = await fetch(this.apiUrl('/api/mirror/create'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pcPub: this.pcKeyPair.pubB64, pcLabel: navigator.platform || 'PC' }),
@@ -659,7 +781,7 @@ class GroundTalkStore {
     this.mirrorSid = d.sid;
     this.pcCode = d.code;
 
-    const es = new EventSource(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=pc`);
+    const es = new EventSource(this.apiUrl(`/api/mirror/stream?sid=${encodeURIComponent(d.sid)}&role=pc`));
     this.mirrorEs = es;
     es.addEventListener('linked', async (ev: MessageEvent) => {
       if (!this.pcKeyPair) return;
@@ -691,7 +813,7 @@ class GroundTalkStore {
 
     window.addEventListener('beforeunload', () => {
       if (this.mirrorSid) {
-        navigator.sendBeacon('/api/mirror/burn', JSON.stringify({ sid: this.mirrorSid }));
+        navigator.sendBeacon(this.apiUrl('/api/mirror/burn'), JSON.stringify({ sid: this.mirrorSid }));
       }
       this.wipePcRam(false);
     });
@@ -709,7 +831,7 @@ class GroundTalkStore {
     const sid = this.mirrorSid;
     this.wipePcRam(true, notice);
     if (sid) {
-      await fetch('/api/mirror/burn', {
+      await fetch(this.apiUrl('/api/mirror/burn'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid }),

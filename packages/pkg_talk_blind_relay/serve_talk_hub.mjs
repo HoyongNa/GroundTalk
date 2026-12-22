@@ -116,6 +116,9 @@ function sendJson(res, status, obj, req = null) {
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
     'X-Content-Type-Options': 'nosniff',
   };
   if (raw.length > 512 && ae.includes('gzip')) {
@@ -239,6 +242,15 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
     const p = url.pathname;
 
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      return res.end();
+    }
+
     if (req.method === 'GET' && p === '/health') {
       return sendJson(res, 200, {
         ok: true,
@@ -309,6 +321,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
@@ -349,6 +362,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
@@ -434,6 +448,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
@@ -491,9 +506,26 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, wiped: true }, req);
     }
 
-    /* ── D. Static Svelte 5 Swiss-White UI (Mobile + /pc Mirror Entry) ── */
-    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/pc' || p === '/index.html' || p === '/manifest.webmanifest' || p === '/icon.svg')) {
-      const file = (p === '/' || p === '/pc') ? 'index.html' : p.slice(1);
+    /* ── D. Direct APK Download & Static Svelte 5 Swiss-White UI (Mobile + /pc + /home) ── */
+    if (req.method === 'GET' && p.startsWith('/download/') && p.endsWith('.apk')) {
+      const safeName = path.basename(p);
+      const apkPath = path.join(ROOT_DIR, 'releases', safeName);
+      if (fs.existsSync(apkPath) && fs.statSync(apkPath).isFile()) {
+        const st = fs.statSync(apkPath);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': st.size,
+          'Content-Disposition': `attachment; filename="${safeName}"`,
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        });
+        return fs.createReadStream(apkPath).pipe(res);
+      }
+      return sendJson(res, 404, { ok: false, error: 'apk_not_found' }, req);
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/pc' || p === '/home' || p === '/index.html' || p === '/manifest.webmanifest' || p === '/icon.svg')) {
+      const file = (p === '/' || p === '/pc' || p === '/home') ? 'index.html' : p.slice(1);
       const entry = getStaticAsset(path.join(DIST_UI_DIR, file), false);
       if (entry && sendStatic(req, res, entry, file === 'index.html' ? 'no-store, no-cache, must-revalidate' : 'no-cache')) return;
     }

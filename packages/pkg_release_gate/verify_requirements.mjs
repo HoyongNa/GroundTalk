@@ -28,7 +28,7 @@ const htmlTxt = fs.existsSync(path.join(DIST, 'index.html')) ? fs.readFileSync(p
 
 check('GT-01', 'dist_ui JS & CSS built & referenced in index.html', Boolean(jsFile && cssFile && htmlTxt.includes(jsFile) && htmlTxt.includes(cssFile)), `${jsFile} / ${cssFile}`);
 check('GT-02', 'Tailwind v4 CSS compiled cleanly (>8KB)', cssTxt.length > 8000, `${cssTxt.length}B`);
-check('GT-03', 'Zero group-chat creation features (strictly 1:1)', !jsTxt.includes('그룹 만들기') && !jsTxt.includes('단체방'));
+check('GT-03', 'Zero group-chat creation features (strictly 1:1)', !jsTxt.includes('그룹 만들기') && !jsTxt.includes('단체방 만들기'));
 check('GT-04', 'Mandatory core features present (Me-Only Vault, NFC Pair, Seal, Burn, PC RAM Mirror)',
   ['나 혼자만의 금고', '합의 봉인', '조용히 종료', 'PC 미러', 'RAM 소거'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',

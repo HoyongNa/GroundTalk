@@ -1,0 +1,76 @@
+name: Build GroundTalk Signed Universal Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: C11 0-GC Crypto Core Verification Gate
+        run: |
+          mkdir -p .work/aot
+          gcc -O3 -std=c11 -ffp-contract=off -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
+            packages/pkg_talk_crypto_core/gs_talk_core.c \
+            packages/pkg_talk_crypto_core/test_talk_core.c \
+            -o .work/aot/test_talk_core_arm64
+          .work/aot/test_talk_core_arm64
+
+      - name: Verify Built UI & 8/8 Requirements Gate
+        run: node packages/pkg_release_gate/verify_requirements.mjs
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Install Android SDK 35, NDK 26.3 & CMake 3.22
+        run: |
+          SDKMGR="$(find /usr/local/lib/android/sdk/cmdline-tools -name sdkmanager | head -n 1)"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
+
+      - name: Generate Release Signing Keystore
+        run: |
+          keytool -genkeypair -v -keystore app/groundtalk.p12 -storetype PKCS12 \
+            -storepass groundtalk2026 -keypass groundtalk2026 -alias groundtalk \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=GroundTalk, OU=ZeroServerE2E, O=GroundStudio, L=Seoul, C=KR"
+
+      - name: Build Signed R8 Universal Release APK (minSdk 24 · ARM64+ARMv7)
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          APK_NAME="GroundTalk-v1.1.0-android.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          ls -lh "$APK_NAME"
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$AAPT2" dump permissions "$APK_NAME"
+
+      - name: Publish Signed APK to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_NAME="GroundTalk-v1.1.0-android.apk"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$APK_NAME" --clobber
+          else
+            gh release create latest "$APK_NAME" \
+              --title "GroundTalk v1.1.0 — Universal 1:1 NFC Zero-Server E2E Messenger" \
+              --notes "Extreme-readability 1:1 privacy messenger (Android 7.0+ minSdk 24, Hardware NFC HCE + StrongBox + C11 0-GC JNI, Me-Only Vault, Silent Burn, Zero-Storage RAM PC Mirror)."
+          fi
