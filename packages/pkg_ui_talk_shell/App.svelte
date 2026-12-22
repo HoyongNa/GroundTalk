@@ -11,6 +11,8 @@
 
   let mobileShowChat = $state(false);
   let showMenu = $state(false);
+  let confirmDeleteRoomId = $state<string | null>(null);
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let firstNameDraft = $state(talk.myAlias === '나' ? '' : talk.myAlias);
   let myNameInput = $state(talk.myAlias || '');
   let lastSeenOpenSeq = 0;
@@ -53,8 +55,28 @@
   let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.0.0-android.apk';
 
   function openRoom(id: string) {
+    if (confirmDeleteRoomId === id) return;
+    confirmDeleteRoomId = null;
     talk.selectRoom(id);
     mobileShowChat = true;
+  }
+
+  function startRowPress(id: string) {
+    if (talk.isPcMirrorMode) return;
+    cancelRowPress();
+    longPressTimer = setTimeout(() => {
+      confirmDeleteRoomId = id;
+    }, 460);
+  }
+
+  function cancelRowPress() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+  }
+
+  function confirmDeleteRoom(id: string) {
+    confirmDeleteRoomId = null;
+    talk.leaveRoom(id);
+    talk.showToast('대화방이 삭제되었습니다');
   }
 
   function formatTime(ts: number): string {
@@ -262,32 +284,68 @@
             {#each roomList as room (room.id)}
               {@const last = room.messages[room.messages.length - 1]}
               {@const isActive = talk.activeRoom?.id === room.id}
-              <button
-                type="button"
-                onclick={() => openRoom(room.id)}
-                class={`mb-1 flex min-h-[68px] w-full cursor-pointer items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition ${isActive ? 'bg-[var(--gt-surface-2)]' : 'bg-white hover:bg-[var(--gt-surface)]'}`}
+              {@const isConfirming = confirmDeleteRoomId === room.id}
+              <div
+                class={`mb-1 flex min-h-[68px] w-full items-center gap-2 rounded-2xl px-3.5 py-2.5 transition ${isActive ? 'bg-[var(--gt-surface-2)]' : 'bg-white hover:bg-[var(--gt-surface)]'}`}
               >
-                <div
-                  class={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[15px] font-extrabold ${isActive ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
-                  style={isActive ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                <button
+                  type="button"
+                  onclick={() => openRoom(room.id)}
+                  onpointerdown={() => startRowPress(room.id)}
+                  onpointerup={cancelRowPress}
+                  onpointerleave={cancelRowPress}
+                  onpointercancel={cancelRowPress}
+                  class="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
                 >
-                  {avatarChar(room.name)}
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="gt-ui-text truncate font-bold text-[#111113]">{room.name}</span>
-                    <span class="shrink-0 text-[11.5px] font-medium text-zinc-400">{formatTime(room.updatedAt)}</span>
+                  <div
+                    class={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[15px] font-extrabold ${isActive ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
+                    style={isActive ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                  >
+                    {avatarChar(room.name)}
                   </div>
-                  <div class="mt-0.5 flex items-center justify-between gap-2">
-                    <span class="truncate text-[13.5px] text-zinc-500">
-                      {last?.text || '새 대화방'}
-                    </span>
-                    {#if room.unread > 0}
-                      <span class="shrink-0 rounded-full bg-[#111113] px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>
-                    {/if}
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="gt-ui-text truncate font-bold text-[#111113]">{room.name}</span>
+                      <span class="shrink-0 text-[11.5px] font-medium text-zinc-400">{formatTime(room.updatedAt)}</span>
+                    </div>
+                    <div class="mt-0.5 flex items-center justify-between gap-2">
+                      <span class="truncate text-[13.5px] text-zinc-500">
+                        {last?.text || '새 대화방'}
+                      </span>
+                      {#if room.unread > 0 && !isConfirming}
+                        <span class="shrink-0 rounded-full bg-[#111113] px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>
+                      {/if}
+                    </div>
                   </div>
-                </div>
-              </button>
+                </button>
+
+                {#if !talk.isPcMirrorMode}
+                  {#if isConfirming}
+                    <div class="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onclick={() => confirmDeleteRoom(room.id)}
+                        class="h-8 cursor-pointer rounded-xl bg-rose-600 px-2.5 text-[12px] font-bold text-white transition hover:bg-rose-700 active:scale-95"
+                      >삭제</button>
+                      <button
+                        type="button"
+                        onclick={() => { confirmDeleteRoomId = null; }}
+                        class="h-8 cursor-pointer rounded-xl bg-[var(--gt-surface)] px-2 text-[12px] font-semibold text-zinc-600 hover:bg-zinc-200"
+                        style="border: var(--gt-px) solid var(--gt-line-strong);"
+                      >취소</button>
+                    </div>
+                  {:else}
+                    <button
+                      type="button"
+                      onclick={() => { confirmDeleteRoomId = room.id; }}
+                      aria-label="대화방 삭제"
+                      class="gt-icon-btn shrink-0 !h-8 !w-8 text-zinc-400 hover:!text-rose-600"
+                    >
+                      <TalkIcons name="trash" size={15} />
+                    </button>
+                  {/if}
+                {/if}
+              </div>
             {/each}
           </div>
         {/if}

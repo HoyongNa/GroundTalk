@@ -16,7 +16,8 @@
     | 'close'
     | 'check'
     | 'nfc'
-    | 'update';
+    | 'update'
+    | 'trash';
 
   interface Props {
     name: IconName;
@@ -109,5 +110,10 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M20 12a8 8 0 10-2.3 5.65" />
     <path d="M20 4v5h-5" />
+  </svg>
+{:else if name === 'trash'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M4 7h16M9 7V5a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 5v2" />
+    <path d="M6.5 7l.9 12a2 2 0 002 1.85h5.2a2 2 0 002-1.85L17.5 7" />
   </svg>
 {/if}
