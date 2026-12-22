@@ -1,0 +1,5 @@
+[package]
+name = "pkg_ui_talk_stage"
+version = "2.1.0"
+role = "UI"
+description = "120Hz Ruckig+acados WASM 0.35kg top photo background curtain & 2D pan/zoom stage"

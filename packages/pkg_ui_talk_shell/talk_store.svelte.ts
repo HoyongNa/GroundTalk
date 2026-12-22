@@ -19,6 +19,7 @@ import {
   sha256Hex,
   verifyHashChainedPayload,
   type EphemeralKeyPair,
+  type TalkFilePayload,
   type TalkWirePayload,
 } from '../pkg_talk_webcrypto/talk_crypto';
 
@@ -119,10 +120,18 @@ export interface TalkMessage {
   senderName?: string;
   text: string;
   stickerId?: string;
+  file?: TalkFilePayload;
   ts: number;
   seq: number;
   msgHash: string;
   prevHash: string;
+}
+
+export interface BgPhotoState {
+  dataUrl: string;
+  panX: number;
+  panY: number;
+  scale: number;
 }
 
 export interface TalkRoom {
@@ -155,12 +164,119 @@ interface NativeBridge {
   startHardwareNfcAuto?: (token: string) => void;
   startHardwareNfcHost?: (token: string) => void;
   stopHardwareNfc?: () => void;
+  saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   vibrateTap?: () => void;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
 const VAULT_BLOB_STORAGE = 'gt_device_vault_blob_v2';
+const BG_PHOTO_IDB_KEY = 'gt_bg_photo_v2';
+const VAULT_IDB_KEY = 'gt_vault_blob_v2';
+const MAX_SEND_FILE_BYTES = 8 * 1024 * 1024;
 const MY_ALIAS_STORAGE = 'gt_my_alias_v1';
+
+function openVaultDb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') return resolve(null);
+    try {
+      const req = indexedDB.open('groundtalk_vault_db', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet(key: string): Promise<string | null> {
+  const db = await openVaultDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('kv', 'readonly');
+      const r = tx.objectStore('kv').get(key);
+      r.onsuccess = () => resolve(typeof r.result === 'string' ? r.result : null);
+      r.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet(key: string, val: string): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(val, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbDel(key: string): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function compressImageToDataUrl(file: File, maxDim = 1600, quality = 0.85): Promise<{ dataUrl: string; dataB64: string; mime: string; size: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('이미지를 읽을 수 없습니다'));
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => reject(new Error('이미지 변환 실패'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        if (!ctx) return reject(new Error('canvas_err'));
+        ctx.drawImage(img, 0, 0, w, h);
+        const mime = 'image/jpeg';
+        const dataUrl = c.toDataURL(mime, quality);
+        const dataB64 = dataUrl.split(',')[1] || '';
+        const size = Math.round((dataB64.length * 3) / 4);
+        resolve({ dataUrl, dataB64, mime, size });
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다'));
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      resolve(raw.includes(',') ? raw.split(',')[1] : raw);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 const MY_ALIAS_SET_STORAGE = 'gt_my_alias_set_v1';
 const MY_DEVICE_ID_STORAGE = 'gt_my_device_id_v1';
 const SEEN_BLOBS_STORAGE = 'gt_seen_blobs_v2';
@@ -190,6 +306,8 @@ class GroundTalkStore {
 
   toastMsg = $state<string>('');
   roomOpenedSeq = $state<number>(0);
+  bgPhoto = $state<BgPhotoState | null>(null);
+  fileSending = $state<boolean>(false);
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -503,24 +621,64 @@ class GroundTalkStore {
 
   private async initLocalEncryptedVault() {
     const key = await this.ensureVaultKey();
-    const saved = localStorage.getItem(VAULT_BLOB_STORAGE);
+    const idbSaved = await idbGet(VAULT_IDB_KEY);
+    const saved = idbSaved || localStorage.getItem(VAULT_BLOB_STORAGE);
     let loaded: TalkRoom[] = [];
     if (saved) {
       const dec = await decryptJson<{ rooms: TalkRoom[] }>(key, saved);
       if (dec && Array.isArray(dec.rooms)) {
         loaded = dec.rooms.filter((r) => r && r.id && r.mailboxId && r.secretB64);
       }
+      if (!idbSaved) {
+        await idbSet(VAULT_IDB_KEY, saved);
+        try { localStorage.removeItem(VAULT_BLOB_STORAGE); } catch {}
+      }
     }
     this.rooms = loaded;
     this.activeRoomId = '';
+
+    const bgBlob = await idbGet(BG_PHOTO_IDB_KEY);
+    if (bgBlob) {
+      const bg = await decryptJson<BgPhotoState>(key, bgBlob);
+      if (bg?.dataUrl) this.bgPhoto = bg;
+    }
   }
 
   private async persistVault() {
     if (this.isPcMirrorMode) return;
     const key = await this.ensureVaultKey();
     const blob = await encryptJson(key, { rooms: this.rooms });
-    localStorage.setItem(VAULT_BLOB_STORAGE, blob);
+    await idbSet(VAULT_IDB_KEY, blob);
     if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+  }
+
+  async setBackgroundPhoto(file: File) {
+    if (this.isPcMirrorMode) return;
+    try {
+      const { dataUrl } = await compressImageToDataUrl(file, 1600, 0.88);
+      this.bgPhoto = { dataUrl, panX: 0, panY: 0, scale: 1 };
+      const key = await this.ensureVaultKey();
+      await idbSet(BG_PHOTO_IDB_KEY, await encryptJson(key, this.bgPhoto));
+      this.showToast('사진 배경이 적용되었습니다');
+    } catch {
+      this.showToast('사진을 불러오지 못했습니다');
+    }
+  }
+
+  updateBackgroundPhotoTransform(panX: number, panY: number, scale: number, persist: boolean) {
+    if (!this.bgPhoto) return;
+    this.bgPhoto = { ...this.bgPhoto, panX, panY, scale };
+    if (persist && !this.isPcMirrorMode) {
+      this.ensureVaultKey()
+        .then((k) => encryptJson(k, this.bgPhoto))
+        .then((b) => idbSet(BG_PHOTO_IDB_KEY, b))
+        .catch(() => {});
+    }
+  }
+
+  async clearBackgroundPhoto() {
+    this.bgPhoto = null;
+    await idbDel(BG_PHOTO_IDB_KEY);
   }
 
   selectRoom(roomId: string) {
@@ -610,6 +768,7 @@ class GroundTalkStore {
         senderName: payload.senderName || room.name,
         text: payload.text,
         stickerId: payload.stickerId,
+        file: payload.file,
         ts: payload.ts,
         seq: payload.seq,
         msgHash: payload.msgHash,
@@ -676,6 +835,102 @@ class GroundTalkStore {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
     });
+  }
+
+  async sendFile(rawFile: File, targetRoomId?: string) {
+    if (this.isPcMirrorMode) {
+      this.showToast('파일 전송은 휴대폰에서 가능합니다');
+      return;
+    }
+    const room = this.rooms.find((r) => r.id === (targetRoomId || this.activeRoomId));
+    if (!room) return;
+    if (rawFile.size > MAX_SEND_FILE_BYTES && !rawFile.type.startsWith('image/')) {
+      this.showToast('최대 8MB 이하 파일만 보낼 수 있습니다');
+      return;
+    }
+    this.fileSending = true;
+    try {
+      let filePayload: TalkFilePayload;
+      if (rawFile.type.startsWith('image/')) {
+        const comp = await compressImageToDataUrl(rawFile, 1600, 0.84);
+        filePayload = {
+          name: rawFile.name.replace(/\.[^.]+$/, '') + '.jpg',
+          mime: comp.mime,
+          size: comp.size,
+          dataB64: comp.dataB64,
+        };
+      } else {
+        const dataB64 = await readFileAsBase64(rawFile);
+        filePayload = {
+          name: rawFile.name.slice(0, 80) || 'file',
+          mime: rawFile.type || 'application/octet-stream',
+          size: rawFile.size,
+          dataB64,
+        };
+      }
+      const label = filePayload.mime.startsWith('image/') ? '사진' : `파일: ${filePayload.name}`;
+      const nextSeq = room.sendSeq + 1;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, label, 'file', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        file: filePayload,
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = payload.msgHash;
+      room.updatedAt = payload.ts;
+      room.messages = [
+        ...room.messages,
+        {
+          id: payload.id,
+          sender: 'me',
+          senderId: this.myDeviceId,
+          senderName: this.myAlias || '나',
+          text: payload.text,
+          file: filePayload,
+          ts: payload.ts,
+          seq: payload.seq,
+          msgHash: payload.msgHash,
+          prevHash: payload.prevHash,
+        },
+      ];
+      this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+      await this.persistVault();
+
+      const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
+      const blob = await encryptJson(aes, payload);
+      const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+      });
+      if (!r.ok) throw new Error('전송 용량 초과');
+    } catch (e) {
+      this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
+    } finally {
+      this.fileSending = false;
+    }
+  }
+
+  saveReceivedFile(file: TalkFilePayload) {
+    const native = this.getNative();
+    if (native?.saveFileBase64) {
+      const ok = native.saveFileBase64(file.name, file.mime, file.dataB64);
+      this.showToast(ok ? `다운로드 폴더에 저장됨 (${file.name})` : '저장 실패');
+      return;
+    }
+    try {
+      const bin = atob(file.dataB64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: file.mime || 'application/octet-stream' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name || 'file';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch {
+      this.showToast('파일 저장 실패');
+    }
   }
 
   /* ── Quiet Ambient NFC (Home -> New Room | Inside Room Invite -> Add Member!) ── */

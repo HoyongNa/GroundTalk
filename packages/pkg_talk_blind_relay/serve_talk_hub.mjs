@@ -23,13 +23,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 
 const LIMITS = Object.freeze({
-  MAX_JSON_BYTES: 128 * 1024,
+  MAX_JSON_BYTES: 14 * 1024 * 1024,
   MAX_MAILBOXES: 512,
   MAX_BLOBS_PER_MAILBOX: 64,
-  MAX_BLOB_BYTES: 48 * 1024,
+  MAX_BLOB_BYTES: 13 * 1024 * 1024,
+  MAX_TOTAL_RAM_BYTES: 96 * 1024 * 1024,
   MAILBOX_TTL_MS: 24 * 60 * 60 * 1000,
   MAX_PAIR_SESSIONS: 256,
   PAIR_TTL_MS: 180 * 1000,
@@ -42,6 +43,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.json': 'application/json; charset=utf-8',
@@ -167,8 +169,26 @@ function makeShortCode() {
   return String(n);
 }
 
-/* ── 1. Zero-Knowledge Blind Mailbox (RAM-Only, Opaque Ciphertext Blobs) ── */
-const mailboxes = new Map(); // mailboxId -> { blobs: [{id, ts, blob}], clients: Set<res>, lastAccess }
+/* ── 1. Zero-Knowledge Blind Mailbox (RAM-Only, Bounded 96MB LRU, Opaque Blobs) ── */
+const mailboxes = new Map(); // mailboxId -> { blobs: [{id, ts, blob}], clients: Set<res>, waiters: Set<fn>, lastAccess }
+let totalMailboxRamBytes = 0;
+
+function enforceRamBudget() {
+  while (totalMailboxRamBytes > LIMITS.MAX_TOTAL_RAM_BYTES && mailboxes.size > 0) {
+    let evicted = false;
+    for (const [id, mb] of mailboxes.entries()) {
+      if (mb.blobs.length > 0) {
+        const old = mb.blobs.shift();
+        totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (old?.blob?.length || 0));
+        evicted = true;
+        break;
+      } else {
+        mailboxes.delete(id);
+      }
+    }
+    if (!evicted) break;
+  }
+}
 
 function getOrCreateMailbox(id) {
   let mb = mailboxes.get(id);
@@ -409,7 +429,12 @@ const server = http.createServer(async (req, res) => {
         blob,
       };
       mb.blobs.push(item);
-      if (mb.blobs.length > LIMITS.MAX_BLOBS_PER_MAILBOX) mb.blobs.shift();
+      totalMailboxRamBytes += blob.length;
+      if (mb.blobs.length > LIMITS.MAX_BLOBS_PER_MAILBOX) {
+        const dropped = mb.blobs.shift();
+        totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (dropped?.blob?.length || 0));
+      }
+      enforceRamBudget();
       pushSseEvent(mb.clients, 'blob', item);
       wakeWaiters(mb.waiters);
       return sendJson(res, 200, { ok: true, id: item.id, queued: mb.blobs.length, livePushed: mb.clients.size }, req);

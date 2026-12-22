@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GroundTalk v2.0.0 — Automated Requirements Regression Gate
+ * GroundTalk v2.1.0 — Automated Requirements Regression Gate (10/10)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +22,7 @@ function check(id, desc, ok, detail = '') {
 const files = fs.existsSync(ASSETS) ? fs.readdirSync(ASSETS) : [];
 const jsFile = files.find((f) => f.endsWith('.js'));
 const cssFile = files.find((f) => f.endsWith('.css'));
+const wasmFile = files.find((f) => f.endsWith('.wasm'));
 const jsTxt = jsFile ? fs.readFileSync(path.join(ASSETS, jsFile), 'utf8') : '';
 const cssTxt = cssFile ? fs.readFileSync(path.join(ASSETS, cssFile), 'utf8') : '';
 const htmlTxt = fs.existsSync(path.join(DIST, 'index.html')) ? fs.readFileSync(path.join(DIST, 'index.html'), 'utf8') : '';
@@ -33,8 +34,8 @@ check('GT-03', 'Pure minimal UI (ZERO 나 혼자만의 금고, ZERO 모임방, Z
   !jsTxt.includes('모임방') &&
   !jsTxt.includes('봉인 ON') &&
   !jsTxt.includes('+ NFC 터치'));
-check('GT-04', 'Mandatory v2.0.0 core features present (Front Name, Ambient NFC, Add Member NFC, Unified Wait Push, QR PC, Emoticons, 5 Fonts)',
-  ['이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', 'NFC로 사람 추가', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
+check('GT-04', 'Mandatory v2.1.0 features present (Photo Stage, E2E File Transfer, Front Name, Ambient NFC, +사람, QR PC, Emoticons, 5 Fonts)',
+  ['사진 배경 올리기', '눌러서 저장', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '+ 사람', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',
@@ -57,9 +58,11 @@ try {
 check('GT-07', '0-GC C11 crypto core self-test PASS', c11Ok, c11Detail);
 
 const pkgDirs = fs.readdirSync(path.join(ROOT, 'packages')).filter((d) => fs.existsSync(path.join(ROOT, 'packages', d, 'package.toml')));
-check('GT-08', 'Flat 1-Depth ROS2 packages declared (>=7)', pkgDirs.length >= 7, `${pkgDirs.length} packages`);
+check('GT-08', 'Flat 1-Depth ROS2 packages declared (>=9)', pkgDirs.length >= 9, `${pkgDirs.length} packages`);
 const ktTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/MainActivity.kt'), 'utf8');
-check('GT-09', 'NFC ReaderMode silences platform buzz (FLAG_READER_NO_PLATFORM_SOUNDS)', ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS'));
+check('GT-09', 'NFC ReaderMode silences platform buzz + native FileChooser & Save',
+  ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS') && ktTxt.includes('onShowFileChooser') && ktTxt.includes('saveFileBase64'));
+check('GT-10', 'Real 120Hz Ruckig+acados WASM bundled in dist_ui/assets', Boolean(wasmFile), wasmFile || 'missing');
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

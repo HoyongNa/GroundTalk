@@ -111,12 +111,20 @@ export async function decryptJson<T>(aesKey: CryptoKey, blobB64: string): Promis
   }
 }
 
+export interface TalkFilePayload {
+  name: string;
+  mime: string;
+  size: number;
+  dataB64: string;
+}
+
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker';
+  kind: 'msg' | 'sticker' | 'file';
   id: string;
   seq: number;
   text: string;
   stickerId?: string;
+  file?: TalkFilePayload;
   senderId?: string;
   senderName?: string;
   prevHash: string;
@@ -128,18 +136,20 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' = 'msg',
-  extra?: { senderId?: string; senderName?: string; stickerId?: string }
+  kind: 'msg' | 'sticker' | 'file' = 'msg',
+  extra?: { senderId?: string; senderName?: string; stickerId?: string; file?: TalkFilePayload }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}`);
+  const fileTag = extra?.file ? `|${extra.file.name}|${extra.file.size}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}`);
   return {
     kind,
     id,
     seq,
     text,
     stickerId: extra?.stickerId,
+    file: extra?.file,
     senderId: extra?.senderId,
     senderName: extra?.senderName,
     prevHash,
@@ -149,7 +159,8 @@ export async function buildHashChainedPayload(
 }
 
 export async function verifyHashChainedPayload(p: TalkWirePayload): Promise<boolean> {
-  const expected = await sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.ts}|${p.text}`);
+  const fileTag = p.file ? `|${p.file.name}|${p.file.size}` : '';
+  const expected = await sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.ts}|${p.text}${fileTag}`);
   return expected === p.msgHash;
 }
 

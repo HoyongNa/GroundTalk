@@ -4,24 +4,30 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -29,6 +35,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -59,6 +67,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private var nfcLockedHandled: Boolean = false
     private var pendingCameraPermReq: PermissionRequest? = null
     private var pendingDeepLinkPcCode: String? = null
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
 
     private val autoFlipRunnable = object : Runnable {
         override fun run() {
@@ -80,6 +89,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val HW_KEY_ALIAS = "groundtalk_hw_identity_v1"
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
         private const val REQ_CAMERA = 9401
+        private const val REQ_FILE_CHOOSER = 9402
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -137,6 +147,28 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                         }
                     }
                 }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    pendingFileChooser?.onReceiveValue(null)
+                    pendingFileChooser = filePathCallback
+                    return try {
+                        val accept = fileChooserParams?.acceptTypes?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "*/*"
+                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = if (accept.contains("image")) "image/*" else "*/*"
+                        }
+                        startActivityForResult(Intent.createChooser(intent, "파일 선택"), REQ_FILE_CHOOSER)
+                        true
+                    } catch (_: Throwable) {
+                        pendingFileChooser?.onReceiveValue(null)
+                        pendingFileChooser = null
+                        false
+                    }
+                }
             }
             addJavascriptInterface(GroundTalkBridge(), "GroundTalkNative")
             webViewClient = object : WebViewClient() {
@@ -181,6 +213,18 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILE_CHOOSER) {
+            val cb = pendingFileChooser
+            pendingFileChooser = null
+            if (cb != null) {
+                val uri = if (resultCode == RESULT_OK) data?.data else null
+                cb.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+            }
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_CAMERA) {
@@ -214,6 +258,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             clean.endsWith(".html") -> "text/html"
             clean.endsWith(".js") -> "application/javascript"
             clean.endsWith(".css") -> "text/css"
+            clean.endsWith(".wasm") -> "application/wasm"
             clean.endsWith(".svg") -> "image/svg+xml"
             clean.endsWith(".json") -> "application/json"
             clean.endsWith(".webmanifest") -> "application/manifest+json"
@@ -430,6 +475,34 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun stopHardwareNfc() {
             runOnUiThread { stopAllNfcModes() }
+        }
+
+        @JavascriptInterface
+        fun saveFileBase64(filename: String?, mime: String?, b64: String?): Boolean {
+            val safeName = (filename ?: "groundtalk_file").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
+            val safeMime = (mime ?: "application/octet-stream").take(64)
+            val rawB64 = b64 ?: return false
+            return try {
+                val bytes = Base64.decode(rawB64, Base64.DEFAULT)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, safeMime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+                    true
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    dir.mkdirs()
+                    FileOutputStream(File(dir, safeName)).use { it.write(bytes) }
+                    true
+                }
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         @JavascriptInterface
