@@ -34,8 +34,8 @@ check('GT-03', 'Pure minimal UI (ZERO 나 혼자만의 금고, ZERO 모임방, Z
   !jsTxt.includes('모임방') &&
   !jsTxt.includes('봉인 ON') &&
   !jsTxt.includes('+ NFC 터치'));
-check('GT-04', 'Mandatory v2.2.0 features present (50:50 Photo Stage, Lightbox Zoom, Export/Share, E2E File Transfer, Front Name, Ambient NFC, +사람, QR PC, Emoticons, 5 Fonts)',
-  ['사진 배경 올리기', '상단에 띄우기', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '+ 사람', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
+check('GT-04', 'Mandatory v2.3.0 features present (Separated Top Media/Files & Bottom Text, Lightbox Zoom, Export/Share, Front Name, Ambient NFC, +사람, QR PC, Emoticons, 5 Fonts)',
+  ['사진 · 파일이 여기에 표시됩니다', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '+ 사람', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: Full-Screen Interactive Photo Lightbox (Pinch-Zoom 1x..5x · Double-Tap Zoom · Save · Export/Share)
+  // 1. IN: Full-Screen Interactive Photo Lightbox (Pinch-Zoom 1x..5x · Double-Tap Zoom · Save · Export)
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
 
   let item = $derived(talk.lightboxPhoto);
@@ -63,7 +63,7 @@
       return;
     }
     if (!dragging || scale <= 1.02) return;
-    const lim = 260 * scale;
+    const lim = 280 * scale;
     panX = Math.max(-lim, Math.min(lim, basePanX + (e.clientX - startX)));
     panY = Math.max(-lim, Math.min(lim, basePanY + (e.clientY - startY)));
   }
@@ -80,7 +80,6 @@
 <!-- 3. OUT: Pure Black Full-Screen Zoomable Photo Viewer + Save + Export -->
 {#if item}
   <div class="fixed inset-0 z-50 flex flex-col bg-black text-white select-none">
-    <!-- Top Bar -->
     <div class="gt-safe-top flex h-14 shrink-0 items-center justify-between px-4">
       <span class="truncate text-[14px] font-semibold text-white/80">{item.file.name}</span>
       <button
@@ -91,7 +90,6 @@
       >✕</button>
     </div>
 
-    <!-- Zoomable / Pannable Image Canvas -->
     <div
       role="application"
       aria-label="사진 크게 보기"
@@ -110,24 +108,16 @@
       />
     </div>
 
-    <!-- Bottom Action Dock: Pin Top · Save · Export (KakaoTalk-style) -->
-    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-2.5 bg-black/80 px-4 py-3.5 backdrop-blur">
-      {#if !talk.isPcMirrorMode}
-        <button
-          type="button"
-          onclick={() => { talk.setBackgroundPhotoFromDataUrl(item.dataUrl); talk.closePhotoLightbox(); }}
-          class="min-h-[44px] flex-1 cursor-pointer rounded-2xl bg-white/15 px-3 text-[14px] font-bold text-white hover:bg-white/25 active:scale-95"
-        >상단에 띄우기</button>
-      {/if}
+    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-3 bg-black/80 px-4 py-3.5 backdrop-blur">
       <button
         type="button"
         onclick={() => talk.saveReceivedFile(item.file)}
-        class="min-h-[44px] flex-1 cursor-pointer rounded-2xl bg-white/15 px-3 text-[14px] font-bold text-white hover:bg-white/25 active:scale-95"
+        class="min-h-[46px] flex-1 cursor-pointer rounded-2xl bg-white/15 px-4 text-[15px] font-bold text-white hover:bg-white/25 active:scale-95"
       >저장</button>
       <button
         type="button"
         onclick={() => talk.exportFile(item.file)}
-        class="min-h-[44px] flex-1 cursor-pointer rounded-2xl bg-white px-3 text-[14px] font-extrabold text-zinc-950 hover:bg-zinc-200 active:scale-95"
+        class="min-h-[46px] flex-1 cursor-pointer rounded-2xl bg-white px-4 text-[15px] font-extrabold text-zinc-950 hover:bg-zinc-200 active:scale-95"
       >내보내기</button>
     </div>
   </div>

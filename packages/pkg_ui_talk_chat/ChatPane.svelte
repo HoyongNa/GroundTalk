@@ -1,7 +1,15 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v2.1.0 — One-Hand All-Visible Chat Pane (E2E File/Photo + Emoticon/Send + Inline NFC Add)
-  import { tick } from 'svelte';
+  // 1. IN: GroundTalk v2.3.0 — Split Conversation Pane (Top 50% Photos/Files │ Ruckig+acados Center Bar │ Bottom 50% Text/Emoticons)
+  import { onMount, tick } from 'svelte';
   import { TALK_EMOTICONS, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
+  import {
+    STAGE_MAX_PCT,
+    STAGE_MIN_PCT,
+    init_acados_talk_stage,
+    reset_acados_talk_stage,
+    step_acados_talk_stage,
+  } from '../pkg_ui_talk_stage/step_acados_talk_stage';
 
   interface Props { onBack: () => void; }
   let { onBack }: Props = $props();
@@ -11,10 +19,26 @@
   let showRoomMenu = $state(false);
   let editingName = $state(false);
   let nameDraft = $state('');
+  let splitContainerEl = $state<HTMLDivElement | null>(null);
   let scrollEl = $state<HTMLDivElement | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
 
+  // Model-Based 120Hz Ruckig+acados 0.35kg Center 50:50 Splitter (Media Top / Text Bottom)
+  let stagePct = $state<number>(50);
+  let effectiveStagePct = $derived(talk.imeOpen ? 0 : stagePct);
+  let draggingBar = false;
+  let barMoved = false;
+  let dragStartY = 0;
+  let dragStartPct = 50;
+  let lastY = 0;
+  let lastT = 0;
+  let velPctPerSec = 0;
+  let rafId = 0;
+  let animTarget = 50;
+
   let room = $derived(talk.activeRoom);
+  let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
+  let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
 
   let multiPeer = $derived(() => {
@@ -23,6 +47,70 @@
     return ids.size >= 2;
   });
 
+  onMount(() => {
+    init_acados_talk_stage();
+    return () => { if (rafId) cancelAnimationFrame(rafId); };
+  });
+
+  function animateStageTo(targetPct: number, initVel = 0) {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    animTarget = Math.max(STAGE_MIN_PCT, Math.min(STAGE_MAX_PCT, targetPct));
+    reset_acados_talk_stage(stagePct, initVel);
+    let prev = performance.now();
+    const step = (now: number) => {
+      const dt = Math.max(0.004, Math.min(0.032, (now - prev) / 1000));
+      prev = now;
+      const next = step_acados_talk_stage(stagePct, animTarget, dt);
+      stagePct = next;
+      if (Math.abs(animTarget - next) < 0.08) {
+        stagePct = animTarget;
+        rafId = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+  }
+
+  function onBarDown(e: PointerEvent) {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    draggingBar = true;
+    barMoved = false;
+    dragStartY = e.clientY;
+    dragStartPct = stagePct;
+    lastY = e.clientY;
+    lastT = performance.now();
+    velPctPerSec = 0;
+  }
+
+  function onBarMove(e: PointerEvent) {
+    if (!draggingBar) return;
+    const h = Math.max(260, splitContainerEl?.clientHeight || window.innerHeight);
+    const dy = e.clientY - dragStartY;
+    if (Math.abs(dy) > 5) barMoved = true;
+    const next = Math.max(STAGE_MIN_PCT, Math.min(STAGE_MAX_PCT, dragStartPct + (dy / h) * 100));
+    const now = performance.now();
+    const dt = Math.max(4, now - lastT) / 1000;
+    velPctPerSec = (((e.clientY - lastY) / h) * 100) / dt;
+    lastY = e.clientY;
+    lastT = now;
+    stagePct = next;
+  }
+
+  function onBarUp() {
+    if (!draggingBar) return;
+    draggingBar = false;
+    if (!barMoved) {
+      animateStageTo(stagePct < 15 ? 50 : 0, 0);
+      return;
+    }
+    const projected = stagePct + velPctPerSec * 0.14;
+    if (projected < 16) animateStageTo(0, velPctPerSec);
+    else if (projected > 62) animateStageTo(74, velPctPerSec);
+    else animateStageTo(Math.max(24, Math.min(62, stagePct)), velPctPerSec);
+  }
+
   $effect(() => {
     void room?.id;
     editingName = false;
@@ -30,8 +118,18 @@
     showEmoticons = false;
   });
 
+  // Auto-open top media pane cleanly if a new photo/file arrives while collapsed
+  let lastMediaCount = 0;
   $effect(() => {
-    void room?.messages.length;
+    const c = mediaItems.length;
+    if (c > lastMediaCount && stagePct < 15 && !talk.imeOpen) {
+      animateStageTo(50, 0);
+    }
+    lastMediaCount = c;
+  });
+
+  $effect(() => {
+    void textItems.length;
     tick().then(() => {
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
     });
@@ -71,18 +169,13 @@
     input.value = '';
     if (!f || !room) return;
     showEmoticons = false;
+    if (stagePct < 15) animateStageTo(50, 0);
     talk.sendFile(f, room.id);
   }
 
   function findEmoticon(id?: string): TalkEmoticon | null {
     if (!id) return null;
     return TALK_EMOTICONS.find((e) => e.id === id) || null;
-  }
-
-  function formatBytes(n: number): string {
-    if (n < 1024) return `${n} B`;
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   function handleKey(e: KeyboardEvent) {
@@ -103,7 +196,7 @@
 
 <input bind:this={fileInputEl} type="file" class="hidden" onchange={onFilePick} />
 
-<!-- 3. OUT: Pure Minimal One-Hand All-Visible Chat Screen -->
+<!-- 3. OUT: Room Header + Top 50% Media/Files + Center Ruckig+acados Splitter + Bottom 50% Text Chat -->
 {#if room}
   <div class="relative flex h-full flex-col bg-white">
     <div class="flex min-h-[48px] shrink-0 items-center justify-between gap-2 border-b border-zinc-100 px-3 sm:px-5">
@@ -160,7 +253,7 @@
     {#if showRoomMenu}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
       <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
-      <div class="fixed right-3 top-20 z-50 w-[176px] rounded-2xl border border-zinc-200 bg-white/98 p-1.5 shadow-2xl backdrop-blur">
+      <div class="fixed right-3 top-14 z-50 w-[176px] rounded-2xl border border-zinc-200 bg-white/98 p-1.5 shadow-2xl backdrop-blur">
         <button
           type="button"
           onclick={beginRename}
@@ -184,66 +277,54 @@
       </div>
     {/if}
 
-    <div bind:this={scrollEl} class="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-6">
-      {#each room.messages as m (m.id)}
-        {@const sticker = findEmoticon(m.stickerId)}
-        <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
-          {#if m.sender === 'peer' && multiPeer() && m.senderName}
-            <span class="mb-1 px-1.5 text-[12px] font-bold text-zinc-500">{m.senderName}</span>
-          {/if}
+    <!-- 50:50 Split Container: Top = Photos & Files │ Center = Ruckig+acados Bar │ Bottom = Text & Emoticons -->
+    <div bind:this={splitContainerEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {#if !talk.imeOpen}
+        <PhotoBgStage
+          heightPct={effectiveStagePct}
+          {mediaItems}
+          onPickFile={() => fileInputEl?.click()}
+        />
+        <div
+          role="slider"
+          tabindex="0"
+          aria-label="사진·파일과 글 분할 조절"
+          aria-valuemin={0}
+          aria-valuemax={76}
+          aria-valuenow={Math.round(effectiveStagePct)}
+          onpointerdown={onBarDown}
+          onpointermove={onBarMove}
+          onpointerup={onBarUp}
+          onpointercancel={onBarUp}
+          class="flex h-[24px] w-full shrink-0 cursor-ns-resize touch-none items-center justify-center border-y border-zinc-200/80 bg-zinc-50 select-none"
+        >
+          <span class="h-[3.5px] w-12 rounded-full bg-zinc-300 transition hover:bg-zinc-500"></span>
+        </div>
+      {/if}
 
-          {#if sticker}
-            <div class={`flex flex-col items-center rounded-3xl border px-6 py-4 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
-              <span class="text-[52px] leading-none">{sticker.glyph}</span>
-              <span class="mt-2 text-[15.5px] font-bold">{sticker.caption}</span>
-            </div>
-          {:else if m.file}
-            {#if m.file.mime.startsWith('image/')}
-              <button
-                type="button"
-                onclick={() => m.file && talk.openPhotoLightbox(m.file)}
-                class="max-w-[76%] cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 text-left transition active:scale-[0.98]"
-                title="눌러서 크게 보기"
-              >
-                <img
-                  src={`data:${m.file.mime};base64,${m.file.dataB64}`}
-                  alt={m.file.name}
-                  class="max-h-[240px] w-full object-cover"
-                />
-              </button>
+      <!-- Bottom 50%: Pure Text & Emoticons Stream -->
+      <div bind:this={scrollEl} class="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-6">
+        {#each textItems as m (m.id)}
+          {@const sticker = findEmoticon(m.stickerId)}
+          <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
+            {#if m.sender === 'peer' && multiPeer() && m.senderName}
+              <span class="mb-1 px-1.5 text-[12px] font-bold text-zinc-500">{m.senderName}</span>
+            {/if}
+
+            {#if sticker}
+              <div class={`flex flex-col items-center rounded-3xl border px-6 py-4 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
+                <span class="text-[52px] leading-none">{sticker.glyph}</span>
+                <span class="mt-2 text-[15.5px] font-bold">{sticker.caption}</span>
+              </div>
             {:else}
-              <div class={`flex max-w-[88%] flex-col gap-2 rounded-2xl border px-4 py-3 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
-                <div class="flex items-center gap-2.5">
-                  <span class="text-[20px] leading-none">📎</span>
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-[14.5px] font-bold">{m.file.name}</div>
-                    <div class={`text-[12px] ${m.sender === 'me' ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      {formatBytes(m.file.size)}
-                    </div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                    class={`flex-1 cursor-pointer rounded-xl py-1.5 text-[12.5px] font-bold ${m.sender === 'me' ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white border border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}
-                  >저장</button>
-                  <button
-                    type="button"
-                    onclick={() => m.file && talk.exportFile(m.file)}
-                    class={`flex-1 cursor-pointer rounded-xl py-1.5 text-[12.5px] font-bold ${m.sender === 'me' ? 'bg-white text-zinc-950 hover:bg-zinc-200' : 'bg-zinc-950 text-white hover:bg-zinc-800'}`}
-                  >내보내기</button>
-                </div>
+              <div class={`gt-msg-text max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-950'}`}>
+                {m.text}
               </div>
             {/if}
-          {:else}
-            <div class={`gt-msg-text max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-950'}`}>
-              {m.text}
-            </div>
-          {/if}
-          <span class="mt-1 px-1.5 text-[11.5px] text-zinc-400">{fmtTime(m.ts)}</span>
-        </div>
-      {/each}
+            <span class="mt-1 px-1.5 text-[11.5px] text-zinc-400">{fmtTime(m.ts)}</span>
+          </div>
+        {/each}
+      </div>
     </div>
 
     {#if showEmoticons}
@@ -263,7 +344,7 @@
       </div>
     {/if}
 
-    <!-- One-Hand All-Visible Bottom Bar: [+] File + [Input] + [😊 / 전송] -->
+    <!-- One-Hand All-Visible Bottom Bar: [+] Photo/File (goes to Top!) · [Input] (goes to Bottom!) · [😊 / 전송] -->
     <div class="gt-safe-bottom shrink-0 border-t border-zinc-100 bg-white px-3 py-2.5 sm:px-5">
       <div class="flex items-end gap-2">
         {#if !talk.isPcMirrorMode}
@@ -271,7 +352,7 @@
             type="button"
             disabled={talk.fileSending}
             onclick={() => fileInputEl?.click()}
-            aria-label="파일 보내기"
+            aria-label="사진·파일 보내기"
             class="flex min-h-[46px] min-w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-zinc-200 bg-zinc-50 text-[22px] font-semibold text-zinc-800 transition hover:bg-zinc-100 active:scale-95 disabled:opacity-40"
           >{talk.fileSending ? '…' : '+'}</button>
         {/if}

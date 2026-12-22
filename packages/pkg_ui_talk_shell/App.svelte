@@ -1,20 +1,12 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v2.1.0 — Model-Based Ruckig+acados Photo Stage + Pure Minimal Shell
+  // 1. IN: GroundTalk v2.3.0 — Pure Minimal Shell (Home Room List -> 50:50 Split Media/Text Chat)
   import { onMount } from 'svelte';
   import { COGNITIVE_FONTS, talk } from './talk_store.svelte';
   import LandingView from './LandingView.svelte';
   import ChatPane from '../pkg_ui_talk_chat/ChatPane.svelte';
   import PcMirrorModal from '../pkg_ui_talk_pc_mirror/PcMirrorModal.svelte';
-  import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import PhotoLightbox from '../pkg_ui_talk_stage/PhotoLightbox.svelte';
   import { buildQrSvg } from '../pkg_ui_talk_pc_mirror/build_qr_svg';
-  import {
-    STAGE_MAX_PCT,
-    STAGE_MIN_PCT,
-    init_acados_talk_stage,
-    reset_acados_talk_stage,
-    step_acados_talk_stage,
-  } from '../pkg_ui_talk_stage/step_acados_talk_stage';
 
   let mobileShowChat = $state(false);
   let showMenu = $state(false);
@@ -22,26 +14,11 @@
   let myNameInput = $state(talk.myAlias || '');
   let lastSeenOpenSeq = 0;
 
-  // Model-Based 120Hz Ruckig+acados 0.35kg Center 50:50 Photo Stage Splitter!
-  let shellEl = $state<HTMLDivElement | null>(null);
-  let stagePct = $state<number>(50);
-  let effectiveStagePct = $derived(talk.imeOpen ? 0 : stagePct);
-  let draggingBar = false;
-  let barMoved = false;
-  let dragStartY = 0;
-  let dragStartPct = 0;
-  let lastY = 0;
-  let lastT = 0;
-  let velPctPerSec = 0;
-  let rafId = 0;
-  let animTarget = 0;
-
   onMount(() => {
     talk.boot();
-    init_acados_talk_stage();
     if (talk.isNativeApk) {
       document.documentElement.style.setProperty('--gt-vh', '100%');
-      return () => { if (rafId) cancelAnimationFrame(rafId); };
+      return;
     }
     const vv = window.visualViewport;
     const syncVh = () => {
@@ -52,72 +29,9 @@
     if (vv) {
       syncVh();
       vv.addEventListener('resize', syncVh);
-      return () => {
-        vv.removeEventListener('resize', syncVh);
-        if (rafId) cancelAnimationFrame(rafId);
-      };
+      return () => vv.removeEventListener('resize', syncVh);
     }
-    return () => { if (rafId) cancelAnimationFrame(rafId); };
   });
-
-  function animateStageTo(targetPct: number, initVel = 0) {
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    animTarget = Math.max(STAGE_MIN_PCT, Math.min(STAGE_MAX_PCT, targetPct));
-    reset_acados_talk_stage(stagePct, initVel);
-    let prev = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.max(0.004, Math.min(0.032, (now - prev) / 1000));
-      prev = now;
-      const next = step_acados_talk_stage(stagePct, animTarget, dt);
-      stagePct = next;
-      if (Math.abs(animTarget - next) < 0.08) {
-        stagePct = animTarget;
-        rafId = 0;
-        return;
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-  }
-
-  function onBarDown(e: PointerEvent) {
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    draggingBar = true;
-    barMoved = false;
-    dragStartY = e.clientY;
-    dragStartPct = stagePct;
-    lastY = e.clientY;
-    lastT = performance.now();
-    velPctPerSec = 0;
-  }
-
-  function onBarMove(e: PointerEvent) {
-    if (!draggingBar) return;
-    const h = Math.max(280, shellEl?.clientHeight || window.innerHeight);
-    const dy = e.clientY - dragStartY;
-    if (Math.abs(dy) > 5) barMoved = true;
-    const next = Math.max(STAGE_MIN_PCT, Math.min(STAGE_MAX_PCT, dragStartPct + (dy / h) * 100));
-    const now = performance.now();
-    const dt = Math.max(4, now - lastT) / 1000;
-    velPctPerSec = (((e.clientY - lastY) / h) * 100) / dt;
-    lastY = e.clientY;
-    lastT = now;
-    stagePct = next;
-  }
-
-  function onBarUp() {
-    if (!draggingBar) return;
-    draggingBar = false;
-    if (!barMoved) {
-      animateStageTo(stagePct < 15 ? 50 : 0, 0);
-      return;
-    }
-    const projected = stagePct + velPctPerSec * 0.14;
-    if (projected < 16) animateStageTo(0, velPctPerSec);
-    else if (projected > 62) animateStageTo(74, velPctPerSec);
-    else animateStageTo(Math.max(24, Math.min(62, stagePct)), velPctPerSec);
-  }
 
   $effect(() => {
     if (talk.roomOpenedSeq > lastSeenOpenSeq) {
@@ -135,7 +49,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 232) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v2.2.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v2.3.0-android.apk';
 
   function openRoom(id: string) {
     talk.selectRoom(id);
@@ -158,7 +72,7 @@
   }
 </script>
 
-<!-- 3. OUT: Pure Minimal Model-Based Split Interface -->
+<!-- 3. OUT: Ultra-Minimal Home -> 50:50 Media/Text Split Chat -->
 {#if talk.showLanding}
   <LandingView
     {apkUrl}
@@ -208,151 +122,125 @@
     </div>
   </div>
 {:else}
-  <div bind:this={shellEl} class="relative flex h-full w-full flex-col overflow-hidden bg-white">
-    <!-- Top 50% Photo Stage Curtain + Center 120Hz Ruckig+acados Splitter (Auto-hides while typing!) -->
-    {#if !talk.isPcMirrorMode && !talk.imeOpen}
-      <PhotoBgStage heightPct={effectiveStagePct} />
-      <!-- Ground Studio CNC Hairline 0.35kg Ruckig+acados Center Splitter Bar -->
-      <div
-        role="slider"
-        tabindex="0"
-        aria-label="사진 배경 슬라이드"
-        aria-valuemin={0}
-        aria-valuemax={76}
-        aria-valuenow={Math.round(effectiveStagePct)}
-        onpointerdown={onBarDown}
-        onpointermove={onBarMove}
-        onpointerup={onBarUp}
-        onpointercancel={onBarUp}
-        class="flex h-[24px] w-full shrink-0 cursor-ns-resize touch-none items-center justify-center border-y border-zinc-200/80 bg-zinc-50/80 select-none"
-      >
-        <span class="h-[3.5px] w-12 rounded-full bg-zinc-300 transition hover:bg-zinc-500"></span>
+  <div class="relative flex h-full w-full flex-col overflow-hidden bg-white">
+    <header class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} min-h-[50px] shrink-0 items-center justify-between border-b border-zinc-100 px-4`}>
+      <div class="flex items-center gap-2">
+        <span class={`h-2 w-2 rounded-full ${talk.relayOnline ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
+        <span class="text-[17px] font-extrabold tracking-tight text-zinc-950">GroundTalk</span>
+      </div>
+      <button
+        type="button"
+        onclick={() => { showMenu = !showMenu; }}
+        aria-label="설정"
+        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-[20px] font-bold tracking-widest text-zinc-800 transition hover:bg-zinc-100"
+      >···</button>
+    </header>
+
+    {#if showMenu}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-40" onclick={() => { showMenu = false; }}></div>
+      <div class="fixed right-3 top-14 z-50 w-[min(312px,90vw)] rounded-2xl border border-zinc-200 bg-white/98 p-4 shadow-2xl backdrop-blur">
+        <div class="mb-2 text-[12px] font-bold text-zinc-400">글자 크기</div>
+        <div class="mb-4 grid grid-cols-3 gap-1.5">
+          {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}
+            <button
+              type="button"
+              onclick={() => talk.setFontScale(sz.id as 'normal' | 'large' | 'xlarge')}
+              class={`min-h-[38px] cursor-pointer rounded-xl border text-[13px] font-bold transition ${talk.fontScale === sz.id ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'}`}
+            >{sz.lbl}</button>
+          {/each}
+        </div>
+
+        <div class="mb-2 text-[12px] font-bold text-zinc-400">글꼴</div>
+        <div class="space-y-1">
+          {#each COGNITIVE_FONTS as f}
+            <button
+              type="button"
+              onclick={() => talk.setFontFamily(f.id)}
+              style={`font-family: ${f.family}; letter-spacing: ${f.letterSpacing};`}
+              class={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left transition ${talk.fontFamily === f.id ? 'bg-zinc-100 font-bold text-zinc-950' : 'text-zinc-700 hover:bg-zinc-50'}`}
+            >
+              <span class="text-[14px]">{f.label}</span>
+              {#if talk.fontFamily === f.id}
+                <span class="text-[12px] text-zinc-950">✓</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+
+        {#if !talk.isPcMirrorMode}
+          <div class="mt-4 border-t border-zinc-100 pt-3.5">
+            <div class="mb-1.5 text-[12px] font-bold text-zinc-400">내 이름</div>
+            <input
+              type="text"
+              bind:value={myNameInput}
+              oninput={() => talk.setMyAlias(myNameInput)}
+              maxlength="20"
+              placeholder="이름"
+              class="w-full rounded-xl border border-zinc-200 px-3 py-2 text-[14.5px] font-semibold text-zinc-950 outline-none focus:border-zinc-900"
+            />
+          </div>
+
+          <button
+            type="button"
+            onclick={() => { showMenu = false; talk.modal = 'pc_mirror'; }}
+            class="mt-3 flex min-h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-3.5 text-[14px] font-bold text-zinc-900 hover:bg-zinc-50"
+          >
+            <span>{talk.mirrorLinked ? 'PC 연결됨' : 'PC 연결 (QR)'}</span>
+            <span class={`h-2 w-2 rounded-full ${talk.mirrorLinked ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
+          </button>
+        {:else}
+          <button
+            type="button"
+            onclick={() => { showMenu = false; talk.disconnectPcMirror(); }}
+            class="mt-4 min-h-[42px] w-full cursor-pointer rounded-xl bg-rose-50 text-[14px] font-bold text-rose-700 hover:bg-rose-100"
+          >PC 연결 끊기</button>
+        {/if}
       </div>
     {/if}
 
-    <!-- Bottom Conversation Area (100% Visible Initially!) -->
-    <div class="flex min-h-0 flex-1 flex-col">
-      <!-- Single Minimal Header: Title + One ··· Menu -->
-      <header class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} min-h-[48px] shrink-0 items-center justify-between border-b border-zinc-100 px-4`}>
-        <div class="flex items-center gap-2">
-          <span class={`h-2 w-2 rounded-full ${talk.relayOnline ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
-          <span class="text-[17px] font-extrabold tracking-tight text-zinc-950">GroundTalk</span>
-        </div>
-        <button
-          type="button"
-          onclick={() => { showMenu = !showMenu; }}
-          aria-label="설정"
-          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-[20px] font-bold tracking-widest text-zinc-800 transition hover:bg-zinc-100"
-        >···</button>
-      </header>
-
-      <!-- Single Settings Popover (···) -->
-      {#if showMenu}
-        <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-        <div class="fixed inset-0 z-40" onclick={() => { showMenu = false; }}></div>
-        <div class="fixed right-3 top-14 z-50 w-[min(312px,90vw)] rounded-2xl border border-zinc-200 bg-white/98 p-4 shadow-2xl backdrop-blur">
-          <div class="mb-2 text-[12px] font-bold text-zinc-400">글자 크기</div>
-          <div class="mb-4 grid grid-cols-3 gap-1.5">
-            {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}
-              <button
-                type="button"
-                onclick={() => talk.setFontScale(sz.id as 'normal' | 'large' | 'xlarge')}
-                class={`min-h-[38px] cursor-pointer rounded-xl border text-[13px] font-bold transition ${talk.fontScale === sz.id ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'}`}
-              >{sz.lbl}</button>
-            {/each}
+    <div class="flex min-h-0 flex-1">
+      <aside class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col bg-white md:w-[320px] md:border-r md:border-zinc-100`}>
+        {#if roomList.length === 0}
+          <div class="flex flex-1 flex-col items-center justify-center px-8 text-center">
+            <div class="mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-zinc-200">
+              <span class="h-3 w-3 animate-pulse rounded-full bg-zinc-900"></span>
+            </div>
+            <p class="text-[16px] font-semibold text-zinc-800">
+              {talk.isPcMirrorMode ? '대화방이 없습니다' : '폰 뒷면을 맞대면 대화방이 생깁니다'}
+            </p>
           </div>
-
-          <div class="mb-2 text-[12px] font-bold text-zinc-400">글꼴</div>
-          <div class="space-y-1">
-            {#each COGNITIVE_FONTS as f}
+        {:else}
+          <div class="flex-1 overflow-y-auto px-3 py-2">
+            {#each roomList as room (room.id)}
+              {@const last = room.messages[room.messages.length - 1]}
+              {@const isActive = talk.activeRoom?.id === room.id}
               <button
                 type="button"
-                onclick={() => talk.setFontFamily(f.id)}
-                style={`font-family: ${f.family}; letter-spacing: ${f.letterSpacing};`}
-                class={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left transition ${talk.fontFamily === f.id ? 'bg-zinc-100 font-bold text-zinc-950' : 'text-zinc-700 hover:bg-zinc-50'}`}
+                onclick={() => openRoom(room.id)}
+                class={`mb-1 flex min-h-[68px] w-full cursor-pointer flex-col justify-center rounded-2xl px-4 py-3 text-left transition ${isActive ? 'bg-zinc-100' : 'bg-white hover:bg-zinc-50'}`}
               >
-                <span class="text-[14px]">{f.label}</span>
-                {#if talk.fontFamily === f.id}
-                  <span class="text-[12px] text-zinc-950">✓</span>
-                {/if}
+                <div class="flex items-center justify-between gap-2">
+                  <span class="gt-ui-text truncate font-bold text-zinc-950">{room.name}</span>
+                  <span class="shrink-0 text-[12px] text-zinc-400">{formatTime(room.updatedAt)}</span>
+                </div>
+                <div class="mt-1 flex items-center justify-between gap-2">
+                  <span class="truncate text-[14px] text-zinc-500">
+                    {last?.text || '새 대화방'}
+                  </span>
+                  {#if room.unread > 0}
+                    <span class="shrink-0 rounded-full bg-zinc-950 px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>
+                  {/if}
+                </div>
               </button>
             {/each}
           </div>
+        {/if}
+      </aside>
 
-          {#if !talk.isPcMirrorMode}
-            <div class="mt-4 border-t border-zinc-100 pt-3.5">
-              <div class="mb-1.5 text-[12px] font-bold text-zinc-400">내 이름</div>
-              <input
-                type="text"
-                bind:value={myNameInput}
-                oninput={() => talk.setMyAlias(myNameInput)}
-                maxlength="20"
-                placeholder="이름"
-                class="w-full rounded-xl border border-zinc-200 px-3 py-2 text-[14.5px] font-semibold text-zinc-950 outline-none focus:border-zinc-900"
-              />
-            </div>
-
-            <button
-              type="button"
-              onclick={() => { showMenu = false; talk.modal = 'pc_mirror'; }}
-              class="mt-3 flex min-h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-3.5 text-[14px] font-bold text-zinc-900 hover:bg-zinc-50"
-            >
-              <span>{talk.mirrorLinked ? 'PC 연결됨' : 'PC 연결 (QR)'}</span>
-              <span class={`h-2 w-2 rounded-full ${talk.mirrorLinked ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
-            </button>
-          {:else}
-            <button
-              type="button"
-              onclick={() => { showMenu = false; talk.disconnectPcMirror(); }}
-              class="mt-4 min-h-[42px] w-full cursor-pointer rounded-xl bg-rose-50 text-[14px] font-bold text-rose-700 hover:bg-rose-100"
-            >PC 연결 끊기</button>
-          {/if}
-        </div>
-      {/if}
-
-      <div class="flex min-h-0 flex-1">
-        <aside class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col bg-white md:w-[320px] md:border-r md:border-zinc-100`}>
-          {#if roomList.length === 0}
-            <div class="flex flex-1 flex-col items-center justify-center px-8 text-center">
-              <div class="mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-zinc-200">
-                <span class="h-3 w-3 animate-pulse rounded-full bg-zinc-900"></span>
-              </div>
-              <p class="text-[16px] font-semibold text-zinc-800">
-                {talk.isPcMirrorMode ? '대화방이 없습니다' : '폰 뒷면을 맞대면 대화방이 생깁니다'}
-              </p>
-            </div>
-          {:else}
-            <div class="flex-1 overflow-y-auto px-3 py-2">
-              {#each roomList as room (room.id)}
-                {@const last = room.messages[room.messages.length - 1]}
-                {@const isActive = talk.activeRoom?.id === room.id}
-                <button
-                  type="button"
-                  onclick={() => openRoom(room.id)}
-                  class={`mb-1 flex min-h-[68px] w-full cursor-pointer flex-col justify-center rounded-2xl px-4 py-3 text-left transition ${isActive ? 'bg-zinc-100' : 'bg-white hover:bg-zinc-50'}`}
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="gt-ui-text truncate font-bold text-zinc-950">{room.name}</span>
-                    <span class="shrink-0 text-[12px] text-zinc-400">{formatTime(room.updatedAt)}</span>
-                  </div>
-                  <div class="mt-1 flex items-center justify-between gap-2">
-                    <span class="truncate text-[14px] text-zinc-500">
-                      {last?.text || '새 대화방'}
-                    </span>
-                    {#if room.unread > 0}
-                      <span class="shrink-0 rounded-full bg-zinc-950 px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>
-                    {/if}
-                  </div>
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </aside>
-
-        <main class={`${mobileShowChat ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col bg-white`}>
-          <ChatPane onBack={() => { mobileShowChat = false; }} />
-        </main>
-      </div>
+      <main class={`${mobileShowChat ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col bg-white`}>
+        <ChatPane onBack={() => { mobileShowChat = false; }} />
+      </main>
     </div>
 
     {#if talk.toastMsg}
