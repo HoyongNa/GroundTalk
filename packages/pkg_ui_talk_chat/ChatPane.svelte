@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: Ultra-Clean Chat Pane (Inline Rename · Smart Emoticon/Send Single Button)
+  // 1. IN: GroundTalk v2.0.0 — Pure Minimal Chat Pane (Room Name + ··· Menu + Emoticon/Send)
   import { tick } from 'svelte';
   import { TALK_EMOTICONS, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
 
@@ -8,7 +8,7 @@
 
   let draft = $state('');
   let showEmoticons = $state(false);
-  let confirmBurn = $state(false);
+  let showRoomMenu = $state(false);
   let editingName = $state(false);
   let nameDraft = $state('');
   let scrollEl = $state<HTMLDivElement | null>(null);
@@ -16,10 +16,17 @@
   let room = $derived(talk.activeRoom);
   let hasText = $derived(draft.trim().length > 0);
 
+  // Show peer sender names automatically only when 2+ distinct peers exist in the room
+  let multiPeer = $derived(() => {
+    if (!room) return false;
+    const ids = new Set(room.messages.filter((m) => m.sender === 'peer' && m.senderId).map((m) => m.senderId));
+    return ids.size >= 2;
+  });
+
   $effect(() => {
     void room?.id;
     editingName = false;
-    confirmBurn = false;
+    showRoomMenu = false;
     showEmoticons = false;
   });
 
@@ -31,7 +38,8 @@
   });
 
   function beginRename() {
-    if (!room || room.kind === 'vault_me' || talk.isPcMirrorMode) return;
+    if (!room || talk.isPcMirrorMode) return;
+    showRoomMenu = false;
     nameDraft = room.name;
     editingName = true;
   }
@@ -45,16 +53,16 @@
 
   async function submit() {
     const txt = draft.trim();
-    if (!txt || !room || room.burned) return;
+    if (!txt || !room) return;
     draft = '';
     showEmoticons = false;
-    await talk.sendMessage(txt, true, room.id);
+    await talk.sendMessage(txt, room.id);
   }
 
   async function sendSticker(em: TalkEmoticon) {
-    if (!room || room.burned) return;
+    if (!room) return;
     showEmoticons = false;
-    await talk.sendMessage(`${em.glyph} ${em.caption}`, true, room.id, em.id);
+    await talk.sendMessage(`${em.glyph} ${em.caption}`, room.id, em.id);
   }
 
   function findEmoticon(id?: string): TalkEmoticon | null {
@@ -78,16 +86,16 @@
   }
 </script>
 
-<!-- 3. OUT: Ultra-Clean Swiss-White Chat Pane -->
+<!-- 3. OUT: Pure Minimal Chat Screen -->
 {#if room}
-  <div class="flex h-full flex-col">
-    <div class="flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3 sm:px-5">
+  <div class="relative flex h-full flex-col bg-white">
+    <div class="gt-safe-top flex min-h-[52px] shrink-0 items-center justify-between gap-2 border-b border-zinc-100 px-3 sm:px-5">
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <button
           type="button"
-          onclick={onBack}
-          class="flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-xl border border-zinc-200 text-[18px] font-bold text-zinc-800 hover:bg-zinc-100 md:hidden"
-          aria-label="목록으로"
+          onclick={() => { talk.cancelRoomInvite(); onBack(); }}
+          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-[20px] font-bold text-zinc-800 hover:bg-zinc-100 md:hidden"
+          aria-label="뒤로"
         >←</button>
 
         {#if editingName}
@@ -109,139 +117,122 @@
           <button
             type="button"
             onclick={beginRename}
-            disabled={room.kind === 'vault_me' || talk.isPcMirrorMode}
-            class="flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-1 text-left transition hover:bg-zinc-50 disabled:cursor-default disabled:hover:bg-transparent"
-            title={room.kind === 'vault_me' ? '' : '눌러서 이름 수정'}
-          >
-            <span class="truncate text-[17px] font-extrabold text-zinc-950">{room.name}</span>
-            {#if room.kind !== 'vault_me' && !talk.isPcMirrorMode}
-              <span class="shrink-0 text-[13px] text-zinc-400">✎</span>
-            {/if}
-          </button>
+            disabled={talk.isPcMirrorMode}
+            class="min-w-0 truncate rounded-lg px-1 py-1 text-left text-[17px] font-extrabold text-zinc-950 transition hover:bg-zinc-50 disabled:cursor-default"
+          >{room.name}</button>
         {/if}
       </div>
 
-      {#if room.kind !== 'vault_me' && !talk.isPcMirrorMode && !editingName}
-        <div class="flex shrink-0 items-center gap-1.5">
-          {#if !room.burned}
-            <button
-              type="button"
-              onclick={() => talk.startRoomInviteNfc(room.id)}
-              class={`min-h-[36px] cursor-pointer rounded-xl border px-2.5 text-[12.5px] font-bold transition ${talk.inviteTargetRoomId === room.id ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50'}`}
-            >{talk.inviteTargetRoomId === room.id ? '초대 대기중' : '+ 초대'}</button>
-          {/if}
-          {#if room.burned}
-            <button
-              type="button"
-              onclick={() => talk.deleteBurnedRoom(room.id)}
-              class="min-h-[36px] cursor-pointer rounded-xl border border-zinc-300 px-2.5 text-[12.5px] font-bold text-zinc-700"
-            >삭제</button>
-          {:else if confirmBurn}
-            <button
-              type="button"
-              onclick={() => { confirmBurn = false; talk.burnRoom(room.id); }}
-              class="min-h-[36px] cursor-pointer rounded-xl bg-rose-600 px-2.5 text-[12.5px] font-bold text-white"
-            >종료</button>
-            <button
-              type="button"
-              onclick={() => { confirmBurn = false; }}
-              class="min-h-[36px] cursor-pointer rounded-xl border border-zinc-300 px-2 text-[12.5px] text-zinc-700"
-            >취소</button>
-          {:else}
-            <button
-              type="button"
-              onclick={() => { confirmBurn = true; }}
-              class="min-h-[36px] cursor-pointer rounded-xl border border-zinc-200 px-2.5 text-[12.5px] font-semibold text-zinc-500 hover:border-rose-300 hover:text-rose-700"
-            >조용히 종료</button>
-          {/if}
-        </div>
+      {#if !talk.isPcMirrorMode && !editingName}
+        <button
+          type="button"
+          onclick={() => { showRoomMenu = !showRoomMenu; }}
+          aria-label="대화방 메뉴"
+          class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-[20px] font-bold tracking-widest text-zinc-800 hover:bg-zinc-100"
+        >···</button>
       {/if}
     </div>
 
-    {#if talk.inviteTargetRoomId === room.id}
-      <div class="flex shrink-0 items-center justify-between border-b border-emerald-200 bg-emerald-50/80 px-4 py-2 text-[13px] font-semibold text-emerald-900">
-        <span class="flex items-center gap-2">
-          <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
-          <span>초대할 분과 폰 뒷면을 맞대세요</span>
-        </span>
-        <button type="button" onclick={() => talk.cancelRoomInvite()} class="cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-bold text-emerald-800 hover:bg-emerald-100">취소</button>
+    {#if showRoomMenu}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
+      <div class="fixed right-3 top-14 z-50 w-[196px] rounded-2xl border border-zinc-200 bg-white/98 p-1.5 shadow-2xl backdrop-blur">
+        <button
+          type="button"
+          onclick={() => { showRoomMenu = false; talk.startRoomInviteNfc(room.id); }}
+          class="flex w-full cursor-pointer items-center rounded-xl px-3.5 py-2.5 text-left text-[14px] font-semibold text-zinc-900 hover:bg-zinc-100"
+        >NFC로 사람 추가</button>
+        <button
+          type="button"
+          onclick={beginRename}
+          class="flex w-full cursor-pointer items-center rounded-xl px-3.5 py-2.5 text-left text-[14px] font-semibold text-zinc-900 hover:bg-zinc-100"
+        >방 이름 바꾸기</button>
+        <button
+          type="button"
+          onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); onBack(); }}
+          class="flex w-full cursor-pointer items-center rounded-xl px-3.5 py-2.5 text-left text-[14px] font-semibold text-rose-600 hover:bg-rose-50"
+        >방 나가기</button>
       </div>
     {/if}
 
-    <div bind:this={scrollEl} class="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
-      {#each room.messages as m (m.id)}
-        {#if m.sender === 'system'}
-          <div class="mx-auto max-w-[440px] rounded-2xl bg-zinc-50 px-4 py-2.5 text-center text-[13.5px] leading-relaxed text-zinc-600">
-            {m.text}
-          </div>
-        {:else}
-          {@const sticker = findEmoticon(m.stickerId)}
-          <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
-            {#if m.sender === 'peer' && room.kind === 'group_nfc' && m.senderName}
-              <span class="mb-1 px-1.5 text-[12.5px] font-bold text-zinc-600">{m.senderName}</span>
-            {/if}
+    {#if talk.inviteTargetRoomId === room.id}
+      <div class="flex shrink-0 items-center justify-between border-b border-zinc-100 bg-zinc-50 px-4 py-2.5 text-[13.5px] font-semibold text-zinc-800">
+        <span class="flex items-center gap-2">
+          <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
+          <span>추가할 분과 폰 뒷면을 맞대세요</span>
+        </span>
+        <button type="button" onclick={() => talk.cancelRoomInvite()} class="cursor-pointer rounded-lg px-2 py-0.5 text-[12.5px] font-bold text-zinc-500 hover:bg-zinc-200">취소</button>
+      </div>
+    {/if}
 
-            {#if sticker}
-              <div class={`flex flex-col items-center rounded-3xl border px-6 py-4 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
-                <span class="text-[52px] leading-none">{sticker.glyph}</span>
-                <span class="mt-2 text-[16px] font-bold">{sticker.caption}</span>
-              </div>
-            {:else}
-              <div class={`gt-msg-text max-w-[86%] rounded-2xl px-4 py-3 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'border border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
-                {m.text}
-              </div>
-            {/if}
-            <span class="mt-1 px-1.5 text-[12px] font-medium text-zinc-400">{fmtTime(m.ts)}</span>
-          </div>
-        {/if}
+    <div bind:this={scrollEl} class="flex-1 space-y-3.5 overflow-y-auto px-4 py-5 sm:px-6">
+      {#each room.messages as m (m.id)}
+        {@const sticker = findEmoticon(m.stickerId)}
+        <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
+          {#if m.sender === 'peer' && multiPeer() && m.senderName}
+            <span class="mb-1 px-1.5 text-[12px] font-bold text-zinc-500">{m.senderName}</span>
+          {/if}
+
+          {#if sticker}
+            <div class={`flex flex-col items-center rounded-3xl border px-6 py-4 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
+              <span class="text-[52px] leading-none">{sticker.glyph}</span>
+              <span class="mt-2 text-[15.5px] font-bold">{sticker.caption}</span>
+            </div>
+          {:else}
+            <div class={`gt-msg-text max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-950'}`}>
+              {m.text}
+            </div>
+          {/if}
+          <span class="mt-1 px-1.5 text-[11.5px] text-zinc-400">{fmtTime(m.ts)}</span>
+        </div>
       {/each}
     </div>
 
-    {#if !room.burned}
-      {#if showEmoticons}
-        <div class="shrink-0 border-t border-zinc-200 bg-zinc-50/90 px-3 py-3">
-          <div class="grid grid-cols-4 gap-2 sm:grid-cols-5">
-            {#each TALK_EMOTICONS as em (em.id)}
-              <button
-                type="button"
-                onclick={() => sendSticker(em)}
-                class="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white py-2.5 transition hover:border-zinc-900 active:scale-95"
-              >
-                <span class="text-[28px] leading-none">{em.glyph}</span>
-                <span class="mt-1 text-[11.5px] font-bold text-zinc-700">{em.caption}</span>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      <!-- Ultra-Clean 2-Element Composer: [Input] + [😊 Emoticon / 전송 Send] -->
-      <div class="gt-safe-bottom shrink-0 border-t border-zinc-200 bg-white px-3 py-3 sm:px-5">
-        <div class="flex items-end gap-2">
-          <textarea
-            rows="1"
-            bind:value={draft}
-            onkeydown={handleKey}
-            placeholder={room.kind === 'vault_me' ? '나 혼자만의 비밀 메모...' : '메시지 입력...'}
-            class="gt-msg-text max-h-32 min-h-[48px] flex-1 resize-none rounded-2xl border border-zinc-300 bg-white px-4 py-2.5 text-zinc-950 outline-none focus:border-zinc-950"
-          ></textarea>
-          {#if hasText}
+    {#if showEmoticons}
+      <div class="shrink-0 border-t border-zinc-100 bg-zinc-50/90 px-3 py-3">
+        <div class="grid grid-cols-4 gap-2 sm:grid-cols-5">
+          {#each TALK_EMOTICONS as em (em.id)}
             <button
               type="button"
-              onclick={submit}
-              class="min-h-[48px] min-w-[60px] shrink-0 cursor-pointer rounded-2xl bg-zinc-950 px-4 text-[15px] font-bold text-white transition active:scale-95"
-            >전송</button>
-          {:else}
-            <button
-              type="button"
-              onclick={() => { showEmoticons = !showEmoticons; }}
-              class={`flex min-h-[48px] min-w-[56px] shrink-0 cursor-pointer items-center justify-center rounded-2xl border text-[24px] transition active:scale-95 ${showEmoticons ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-300 bg-zinc-50 hover:bg-zinc-100'}`}
-              title="이모티콘"
-              aria-label="이모티콘"
-            >😊</button>
-          {/if}
+              onclick={() => sendSticker(em)}
+              class="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-zinc-200/80 bg-white py-2.5 transition hover:border-zinc-900 active:scale-95"
+            >
+              <span class="text-[28px] leading-none">{em.glyph}</span>
+              <span class="mt-1 text-[11.5px] font-bold text-zinc-700">{em.caption}</span>
+            </button>
+          {/each}
         </div>
       </div>
     {/if}
+
+    <div class="gt-safe-bottom shrink-0 border-t border-zinc-100 bg-white px-3 py-2.5 sm:px-5">
+      <div class="flex items-end gap-2">
+        <textarea
+          rows="1"
+          bind:value={draft}
+          onkeydown={handleKey}
+          placeholder="메시지"
+          class="gt-msg-text max-h-32 min-h-[46px] flex-1 resize-none rounded-2xl border border-zinc-200 bg-zinc-50/60 px-4 py-2.5 text-zinc-950 outline-none focus:border-zinc-900 focus:bg-white"
+        ></textarea>
+        {#if hasText}
+          <button
+            type="button"
+            onclick={submit}
+            class="min-h-[46px] min-w-[58px] shrink-0 cursor-pointer rounded-2xl bg-zinc-950 px-4 text-[15px] font-bold text-white transition active:scale-95"
+          >전송</button>
+        {:else}
+          <button
+            type="button"
+            onclick={() => { showEmoticons = !showEmoticons; }}
+            class={`flex min-h-[46px] min-w-[52px] shrink-0 cursor-pointer items-center justify-center rounded-2xl border text-[23px] transition active:scale-95 ${showEmoticons ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100'}`}
+            aria-label="이모티콘"
+          >😊</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{:else}
+  <div class="hidden flex-1 items-center justify-center bg-white text-[14.5px] text-zinc-400 md:flex">
+    대화방을 선택하세요
   </div>
 {/if}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GroundTalk v1.4.0 — Automated Requirements Regression Gate
+ * GroundTalk v2.0.0 — Automated Requirements Regression Gate
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,10 +28,13 @@ const htmlTxt = fs.existsSync(path.join(DIST, 'index.html')) ? fs.readFileSync(p
 
 check('GT-01', 'dist_ui JS & CSS built & referenced in index.html', Boolean(jsFile && cssFile && htmlTxt.includes(jsFile) && htmlTxt.includes(cssFile)), `${jsFile} / ${cssFile}`);
 check('GT-02', 'Tailwind v4 CSS compiled cleanly (>8KB)', cssTxt.length > 8000, `${cssTxt.length}B`);
-check('GT-03', 'Ultra-clean UI (no 6-digit password box, no +NFC modal button, no manual 봉인 button)',
-  !jsTxt.includes('상대방 6자리 숫자 입력') && !jsTxt.includes('+ NFC 터치') && !jsTxt.includes('봉인 ON'));
-check('GT-04', 'Mandatory v1.4.0 features present (Front Name Setup, Instant Wait Push, Ambient NFC, QR PC Camera Mirror, Emoticon/Send Single Button, 5 Fonts)',
-  ['내 이름을 알려주세요', '/api/mailbox/wait', '/api/mirror/wait', '나 혼자만의 금고', '폰 뒷면을 맞대면 바로 대화방이 열립니다', '폰 카메라로 QR을 찍어 바로 연결', '+ 초대', '사랑해요', 'IBM 명료체', '넓은 자간', '조용히 종료', 'RAM 소거'].every((s) => jsTxt.includes(s)));
+check('GT-03', 'Pure minimal UI (ZERO 나 혼자만의 금고, ZERO 모임방, ZERO 봉인, ZERO +NFC 터치)',
+  !jsTxt.includes('나 혼자만의 금고') &&
+  !jsTxt.includes('모임방') &&
+  !jsTxt.includes('봉인 ON') &&
+  !jsTxt.includes('+ NFC 터치'));
+check('GT-04', 'Mandatory v2.0.0 core features present (Front Name, Ambient NFC, Add Member NFC, Unified Wait Push, QR PC, Emoticons, 5 Fonts)',
+  ['이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', 'NFC로 사람 추가', '방 이름 바꾸기', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',

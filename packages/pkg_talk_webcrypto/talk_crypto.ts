@@ -1,9 +1,9 @@
 /**
- * GroundTalk v1.0.0 — Pure WebCrypto E2E Engine (ECDH P-256 + AES-256-GCM + SHA-256 Hash-Chain)
+ * GroundTalk v2.0.0 — Pure WebCrypto E2E Engine (ECDH P-256 + AES-256-GCM + SHA-256 Hash-Chain)
  * - Zero plaintext ever leaves the device.
- * - Derives role-separated Blind Mailbox IDs (server never knows sender or recipient!).
- * - Links every message to prevHash (GroundPay tamper-evident hash chain for sealed agreements).
- * - PC Mirror uses ephemeral RAM-only ECDH keys (0 bytes persisted to PC disk).
+ * - Unified Room Key model: Every NFC touch derives a fresh E2E room key + Blind Mailbox ID.
+ *   Works identically for 2 people OR 3+ people invited via NFC — zero separate group mode!
+ * - Every touch on the Home screen creates a brand-new independent room.
  */
 
 const enc = new TextEncoder();
@@ -51,19 +51,17 @@ export async function generateEcdhPair(): Promise<EphemeralKeyPair> {
   return { pubB64: bytesToB64u(rawPub), privKey: kp.privateKey };
 }
 
-export interface DerivedChannelKeys {
+export interface UnifiedRoomKeys {
   secretB64: string;
-  sendMailboxId: string;
-  recvMailboxId: string;
+  mailboxId: string;
   safetyCode: string;
   genesisHash: string;
 }
 
-export async function derivePeerChannelKeys(
+export async function deriveUnifiedRoomFromEcdh(
   myPrivKey: CryptoKey,
-  peerPubB64: string,
-  role: 'initiator' | 'responder'
-): Promise<DerivedChannelKeys> {
+  peerPubB64: string
+): Promise<UnifiedRoomKeys> {
   const peerPub = await crypto.subtle.importKey(
     'raw',
     b64uToBytes(peerPubB64) as BufferSource,
@@ -72,16 +70,14 @@ export async function derivePeerChannelKeys(
     []
   );
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPub }, myPrivKey, 256));
-  const secretHex = bytesToHex(bits);
-  const mbA2B = bytesToB64u((await sha256Bytes(enc.encode(`GT_MB_A2B:${secretHex}`))).slice(0, 20));
-  const mbB2A = bytesToB64u((await sha256Bytes(enc.encode(`GT_MB_B2A:${secretHex}`))).slice(0, 20));
-  const fpBytes = await sha256Bytes(enc.encode(`GT_SAFETY:${secretHex}`));
+  const secretB64 = bytesToB64u(bits);
+  const mailboxId = bytesToB64u((await sha256Bytes(enc.encode(`GT_ROOM_MB:${secretB64}`))).slice(0, 20));
+  const fpBytes = await sha256Bytes(enc.encode(`GT_ROOM_FP:${secretB64}`));
   const fpNum = (((fpBytes[0] << 16) | (fpBytes[1] << 8) | fpBytes[2]) % 900000) + 100000;
-  const genesisHash = await sha256Hex(`GT_GENESIS:${secretHex}`);
+  const genesisHash = await sha256Hex(`GT_ROOM_GEN:${secretB64}`);
   return {
-    secretB64: bytesToB64u(bits),
-    sendMailboxId: role === 'initiator' ? mbA2B : mbB2A,
-    recvMailboxId: role === 'initiator' ? mbB2A : mbA2B,
+    secretB64,
+    mailboxId,
     safetyCode: `${String(fpNum).slice(0, 3)} ${String(fpNum).slice(3)}`,
     genesisHash,
   };
@@ -116,14 +112,13 @@ export async function decryptJson<T>(aesKey: CryptoKey, blobB64: string): Promis
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'burn' | 'sticker';
+  kind: 'msg' | 'sticker';
   id: string;
   seq: number;
   text: string;
   stickerId?: string;
   senderId?: string;
   senderName?: string;
-  sealed: boolean;
   prevHash: string;
   msgHash: string;
   ts: number;
@@ -133,13 +128,12 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  sealed: boolean,
-  kind: 'msg' | 'burn' | 'sticker' = 'msg',
+  kind: 'msg' | 'sticker' = 'msg',
   extra?: { senderId?: string; senderName?: string; stickerId?: string }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${sealed ? 1 : 0}|${ts}|${text}`);
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}`);
   return {
     kind,
     id,
@@ -148,27 +142,14 @@ export async function buildHashChainedPayload(
     stickerId: extra?.stickerId,
     senderId: extra?.senderId,
     senderName: extra?.senderName,
-    sealed,
     prevHash,
     msgHash,
     ts,
   };
 }
 
-export async function deriveGroupMailboxId(secretB64: string): Promise<{ mailboxId: string; safetyCode: string; genesisHash: string }> {
-  const mb = bytesToB64u((await sha256Bytes(enc.encode(`GT_GRP_MB:${secretB64}`))).slice(0, 20));
-  const fpBytes = await sha256Bytes(enc.encode(`GT_GRP_FP:${secretB64}`));
-  const fpNum = (((fpBytes[0] << 16) | (fpBytes[1] << 8) | fpBytes[2]) % 900000) + 100000;
-  const genesisHash = await sha256Hex(`GT_GRP_GEN:${secretB64}`);
-  return {
-    mailboxId: mb,
-    safetyCode: `${String(fpNum).slice(0, 3)} ${String(fpNum).slice(3)}`,
-    genesisHash,
-  };
-}
-
 export async function verifyHashChainedPayload(p: TalkWirePayload): Promise<boolean> {
-  const expected = await sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.sealed ? 1 : 0}|${p.ts}|${p.text}`);
+  const expected = await sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.ts}|${p.text}`);
   return expected === p.msgHash;
 }
 
