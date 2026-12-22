@@ -3,11 +3,14 @@ package ai.groundstudio.talk
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -15,6 +18,7 @@ import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +54,10 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
  * GroundTalk v1.3.0 Universal Android Shell (minSdk 24+)
@@ -96,17 +104,21 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     companion object {
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val HW_KEY_ALIAS = "groundtalk_hw_identity_v1"
+        private const val HW_VAULT_KEK_ALIAS = "groundtalk_vault_kek_v1"
         private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 310
+        private const val CURRENT_APK_VERSION_CODE = 320
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
+        private const val REQ_KEYGUARD_UNLOCK = 9403
     }
 
     @Volatile private var lastUpdateCheckMs = 0L
     @Volatile private var pendingApkUpdateFile: File? = null
     @Volatile private var pendingApkVersionName: String = ""
+    private var privacyScreenEnabled: Boolean = true
+    private var bioCancelSignal: CancellationSignal? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +126,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
+        val secPrefs = getSharedPreferences("gt_sec_v1", MODE_PRIVATE)
+        privacyScreenEnabled = secPrefs.getBoolean("privacy_screen", true)
+        applyPrivacyScreenFlag(privacyScreenEnabled)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -384,6 +399,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 val uri = if (resultCode == RESULT_OK) data?.data else null
                 cb.onReceiveValue(if (uri != null) arrayOf(uri) else null)
             }
+        } else if (requestCode == REQ_KEYGUARD_UNLOCK) {
+            notifyBiometricResult(resultCode == RESULT_OK)
         }
     }
 
@@ -567,9 +584,129 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         checkAutoUpdateAsync()
     }
 
+    private fun applyPrivacyScreenFlag(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun ensureVaultKek(): SecretKey? {
+        return try {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = ks.getKey(HW_VAULT_KEK_ALIAS, null) as? SecretKey
+            if (existing != null) return existing
+            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val builder = KeyGenParameterSpec.Builder(
+                HW_VAULT_KEK_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    builder.setIsStrongBoxBacked(true)
+                    kg.init(builder.build())
+                    return kg.generateKey()
+                } catch (_: Throwable) {
+                    builder.setIsStrongBoxBacked(false)
+                }
+            }
+            kg.init(builder.build())
+            kg.generateKey()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun getOrCreateHardwareVaultSecretInternal(): String {
+        return try {
+            val kek = ensureVaultKek() ?: return ""
+            val prefs = getSharedPreferences("gt_hw_vault_v1", MODE_PRIVATE)
+            val sealed = prefs.getString("sealed_secret", null)
+            val ivB64 = prefs.getString("sealed_iv", null)
+            if (!sealed.isNullOrEmpty() && !ivB64.isNullOrEmpty()) {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
+                val raw = cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP))
+                return Base64.encodeToString(raw, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
+            }
+            val raw = ByteArray(32).also { rng.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, kek)
+            val ct = cipher.doFinal(raw)
+            prefs.edit()
+                .putString("sealed_secret", Base64.encodeToString(ct, Base64.NO_WRAP))
+                .putString("sealed_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+            Base64.encodeToString(raw, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun notifyBiometricResult(ok: Boolean) {
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnBiometricResult && window.__gtOnBiometricResult($ok)", null)
+            }
+        }
+    }
+
+    private fun launchBiometricUnlock() {
+        runOnUiThread {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val builder = BiometricPrompt.Builder(this)
+                        .setTitle("GroundTalk 잠금 해제")
+                        .setSubtitle("본인 인증 후 대화를 열람합니다")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        builder.setAllowedAuthenticators(
+                            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        )
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        @Suppress("DEPRECATION")
+                        builder.setDeviceCredentialAllowed(true)
+                    } else {
+                        builder.setNegativeButton("취소", mainExecutor) { _, _ -> notifyBiometricResult(false) }
+                    }
+                    bioCancelSignal?.cancel()
+                    val sig = CancellationSignal()
+                    bioCancelSignal = sig
+                    builder.build().authenticate(sig, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                            notifyBiometricResult(true)
+                        }
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                            notifyBiometricResult(false)
+                        }
+                    })
+                    return@runOnUiThread
+                }
+                val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+                @Suppress("DEPRECATION")
+                val intent = km?.createConfirmDeviceCredentialIntent("GroundTalk 잠금 해제", "본인 인증 후 대화를 열람합니다")
+                if (intent != null) {
+                    startActivityForResult(intent, REQ_KEYGUARD_UNLOCK)
+                } else {
+                    notifyBiometricResult(true)
+                }
+            } catch (_: Throwable) {
+                notifyBiometricResult(false)
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         stopAllNfcModes()
+        if (this::webView.isInitialized) {
+            webView.evaluateJavascript("window.__gtOnAppBackground && window.__gtOnAppBackground()", null)
+        }
     }
 
     private fun handleBackPress() {
@@ -749,6 +886,34 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun getHardwareVaultSecret(): String = getOrCreateHardwareVaultSecretInternal()
+
+        @JavascriptInterface
+        fun getPrivacyScreen(): Boolean = privacyScreenEnabled
+
+        @JavascriptInterface
+        fun setPrivacyScreen(enabled: Boolean) {
+            privacyScreenEnabled = enabled
+            getSharedPreferences("gt_sec_v1", MODE_PRIVATE).edit().putBoolean("privacy_screen", enabled).apply()
+            runOnUiThread { applyPrivacyScreenFlag(enabled) }
+        }
+
+        @JavascriptInterface
+        fun canUseBiometric(): Boolean {
+            return try {
+                val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+                km?.isDeviceSecure == true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun requestBiometricUnlock() {
+            launchBiometricUnlock()
         }
     }
 }

@@ -50,6 +50,6 @@
   </main>
 
   <footer class="border-t border-zinc-100 py-8 text-center text-[13px] text-zinc-400">
-    GroundTalk v3.1.2
+    GroundTalk v3.2.0
   </footer>
 </div>

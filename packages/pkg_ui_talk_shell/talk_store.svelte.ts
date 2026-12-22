@@ -16,9 +16,12 @@ import {
   encryptJson,
   generateEcdhPair,
   importAesKeyFromSecret,
+  openRatchetEnvelope,
+  sealRatchetEnvelope,
   sha256Hex,
   verifyHashChainedPayload,
   type EphemeralKeyPair,
+  type SenderRatchetState,
   type TalkFilePayload,
   type TalkWirePayload,
 } from '../pkg_talk_webcrypto/talk_crypto';
@@ -125,6 +128,7 @@ export interface TalkMessage {
   seq: number;
   msgHash: string;
   prevHash: string;
+  expiresAt?: number;
 }
 
 export interface BgPhotoState {
@@ -144,6 +148,9 @@ export interface TalkRoom {
   lastHash: string;
   updatedAt: number;
   unread: number;
+  ttlMs?: number;
+  ratchetSend?: SenderRatchetState;
+  ratchetRecv?: Record<string, SenderRatchetState>;
   messages: TalkMessage[];
 }
 
@@ -154,6 +161,7 @@ interface MirrorSnapshot {
     name: string;
     updatedAt: number;
     unread: number;
+    ttlMs?: number;
     messages: TalkMessage[];
   }>;
 }
@@ -169,6 +177,11 @@ interface NativeBridge {
   installDownloadedUpdate?: () => boolean;
   reloadApp?: () => void;
   vibrateTap?: () => void;
+  getHardwareVaultSecret?: () => string;
+  getPrivacyScreen?: () => boolean;
+  setPrivacyScreen?: (enabled: boolean) => void;
+  canUseBiometric?: () => boolean;
+  requestBiometricUnlock?: () => void;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
@@ -257,8 +270,12 @@ function compressImageToDataUrl(file: File, maxDim = 1600, quality = 0.85): Prom
         const ctx = c.getContext('2d');
         if (!ctx) return reject(new Error('canvas_err'));
         ctx.drawImage(img, 0, 0, w, h);
-        const mime = 'image/jpeg';
-        const dataUrl = c.toDataURL(mime, quality);
+        // Prefer WebP when supported and smaller than JPEG (also strips all EXIF/GPS metadata!)
+        const webpUrl = c.toDataURL('image/webp', quality);
+        const jpegUrl = c.toDataURL('image/jpeg', quality);
+        const useWebp = webpUrl.startsWith('data:image/webp') && webpUrl.length < jpegUrl.length;
+        const mime = useWebp ? 'image/webp' : 'image/jpeg';
+        const dataUrl = useWebp ? webpUrl : jpegUrl;
         const dataB64 = dataUrl.split(',')[1] || '';
         const size = Math.round((dataB64.length * 3) / 4);
         resolve({ dataUrl, dataB64, mime, size });
@@ -285,8 +302,17 @@ const MY_DEVICE_ID_STORAGE = 'gt_my_device_id_v1';
 const SEEN_BLOBS_STORAGE = 'gt_seen_blobs_v2';
 const FONT_SCALE_STORAGE = 'gt_font_scale_v1';
 const FONT_FAMILY_STORAGE = 'gt_font_family_v1';
+const BIO_LOCK_STORAGE = 'gt_bio_lock_v1';
+const BIO_GRACE_MS = 3 * 60 * 1000;
 const DEFAULT_PUBLIC_RELAY = 'https://profits-edition-granted-patches.trycloudflare.com';
 const RELAY_DISCOVERY_URL = 'https://hoyongna.github.io/talk/relay.json';
+
+export function formatTtlLabel(ttlMs?: number): string {
+  if (!ttlMs || ttlMs <= 0) return '끄기';
+  if (ttlMs <= 60_000) return '1분';
+  if (ttlMs <= 3_600_000) return '1시간';
+  return '24시간';
+}
 
 class GroundTalkStore {
   isNativeApk = typeof window !== 'undefined' && typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined';
@@ -316,6 +342,16 @@ class GroundTalkStore {
   otaReadyVersion = $state<string>('');
   apkUpdateVersion = $state<string>('');
   chatBackHandler: (() => boolean) | null = null;
+
+  // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Biometric Lock, PC Away Lock, Hardware Vault)
+  privacyScreen = $state<boolean>(true);
+  canUseBiometric = $state<boolean>(false);
+  biometricLockEnabled = $state<boolean>(false);
+  appLocked = $state<boolean>(false);
+  privacyVeil = $state<boolean>(false);
+  hardwareVaultBacked = $state<boolean>(false);
+  pcAwayLocked = $state<boolean>(false);
+  pcAutoLockSec = $state<number>(60);
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -349,6 +385,10 @@ class GroundTalkStore {
   private mirrorAesKey: CryptoKey | null = null;
   private pcKeyPair: EphemeralKeyPair | null = null;
   private pcIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private pcAwayTimer: ReturnType<typeof setTimeout> | null = null;
+  private ttlSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private lastBackgroundAt = 0;
+  private pendingBioEnable = false;
 
   activeRoom = $derived(
     this.isPcMirrorMode
@@ -530,6 +570,17 @@ class GroundTalkStore {
 
   async boot() {
     this.applyTypographyCss();
+    const native = this.getNative();
+    if (native) {
+      try { this.privacyScreen = native.getPrivacyScreen ? Boolean(native.getPrivacyScreen()) : true; } catch {}
+      try { this.canUseBiometric = Boolean(native.canUseBiometric?.()); } catch {}
+    }
+    if (!this.isPcMirrorMode) {
+      try { this.biometricLockEnabled = this.canUseBiometric && localStorage.getItem(BIO_LOCK_STORAGE) === '1'; } catch {}
+      if (this.biometricLockEnabled) {
+        this.appLocked = true;
+      }
+    }
 
     if (typeof window !== 'undefined') {
       const w = window as unknown as {
@@ -537,6 +588,8 @@ class GroundTalkStore {
         __gtOnNativeNfcServed?: (tok: string) => void;
         __gtOnNativeNfcStatus?: (msg: string) => void;
         __gtOnAppResume?: () => void;
+        __gtOnAppBackground?: () => void;
+        __gtOnBiometricResult?: (ok: boolean) => void;
         __gtOnDeepLinkPcCode?: (code: string) => void;
         __gtOnImeState?: (open: boolean) => void;
         __gtOnOtaUpdated?: (ver: string) => void;
@@ -563,8 +616,38 @@ class GroundTalkStore {
           this.completeTouchJoin(tok);
         }
       };
+      w.__gtOnAppBackground = () => {
+        if (this.isPcMirrorMode) return;
+        this.privacyVeil = true;
+        this.lastBackgroundAt = Date.now();
+      };
+      w.__gtOnBiometricResult = (ok: boolean) => {
+        if (this.pendingBioEnable) {
+          this.pendingBioEnable = false;
+          if (ok) {
+            this.biometricLockEnabled = true;
+            try { localStorage.setItem(BIO_LOCK_STORAGE, '1'); } catch {}
+            this.showToast('앱 잠금이 켜졌습니다 (3분 유예)');
+          } else {
+            this.showToast('본인 인증이 취소되었습니다');
+          }
+          return;
+        }
+        if (ok) {
+          this.appLocked = false;
+          this.lastBackgroundAt = 0;
+        }
+      };
       w.__gtOnAppResume = () => {
+        this.privacyVeil = false;
         if (!this.isPcMirrorMode) {
+          if (this.biometricLockEnabled && this.lastBackgroundAt > 0 && Date.now() - this.lastBackgroundAt > BIO_GRACE_MS) {
+            this.appLocked = true;
+            this.requestBiometricUnlock();
+          } else if (this.appLocked) {
+            this.requestBiometricUnlock();
+          }
+          this.sweepExpiredMessages();
           this.connectAllMailboxes();
           if (!this.inviteTargetRoomId && !this.needsNameSetup && this.ambientNfcAllowed) {
             this.ensureAmbientNfcSession(true);
@@ -576,16 +659,39 @@ class GroundTalkStore {
           this.linkPcByCode(code);
         }
       };
+
+      document.addEventListener('visibilitychange', () => {
+        if (this.isPcMirrorMode && this.pcLinked && document.hidden && this.pcAutoLockSec > 0) {
+          this.pcAwayLocked = true;
+        } else if (!this.isPcMirrorMode) {
+          if (document.hidden) {
+            this.privacyVeil = true;
+            this.lastBackgroundAt = Date.now();
+          } else {
+            this.privacyVeil = false;
+          }
+        }
+      });
+      window.addEventListener('blur', () => {
+        if (this.isPcMirrorMode && this.pcLinked && this.pcAutoLockSec > 0) {
+          this.pcAwayLocked = true;
+        }
+      });
     }
 
     await this.discoverLiveRelay();
 
     if (this.isPcMirrorMode) {
+      this.installPcActivityListeners();
       await this.startPcMirrorHost();
       return;
     }
     await this.initLocalEncryptedVault();
+    this.startTtlSweeper();
     this.connectAllMailboxes();
+    if (this.appLocked) {
+      this.requestBiometricUnlock();
+    }
 
     if (typeof window !== 'undefined') {
       const qs = new URLSearchParams(window.location.search);
@@ -629,28 +735,49 @@ class GroundTalkStore {
     } catch {}
   }
 
-  private async ensureVaultKey(): Promise<CryptoKey> {
-    if (this.deviceVaultKey) return this.deviceVaultKey;
-    let secret = localStorage.getItem(VAULT_KEY_STORAGE) || '';
+  private async ensureVaultKey(): Promise<{ key: CryptoKey; legacyKey: CryptoKey | null }> {
+    const hwSecret = this.getNative()?.getHardwareVaultSecret?.() || '';
+    const legacySecret = localStorage.getItem(VAULT_KEY_STORAGE) || '';
+    if (this.deviceVaultKey) return { key: this.deviceVaultKey, legacyKey: null };
+
+    if (hwSecret) {
+      this.hardwareVaultBacked = true;
+      this.deviceVaultKey = await importAesKeyFromSecret(hwSecret, 'LOCAL_HW_VAULT_V2');
+      const legacyKey = legacySecret ? await importAesKeyFromSecret(legacySecret, 'LOCAL_VAULT_V1') : null;
+      return { key: this.deviceVaultKey, legacyKey };
+    }
+
+    let secret = legacySecret;
     if (!secret) {
       secret = bytesToB64u(crypto.getRandomValues(new Uint8Array(32)));
       localStorage.setItem(VAULT_KEY_STORAGE, secret);
     }
     this.deviceVaultKey = await importAesKeyFromSecret(secret, 'LOCAL_VAULT_V1');
-    return this.deviceVaultKey;
+    return { key: this.deviceVaultKey, legacyKey: null };
   }
 
   private async initLocalEncryptedVault() {
-    const key = await this.ensureVaultKey();
+    const { key, legacyKey } = await this.ensureVaultKey();
     const idbSaved = await idbGet(VAULT_IDB_KEY);
     const saved = idbSaved || localStorage.getItem(VAULT_BLOB_STORAGE);
     let loaded: TalkRoom[] = [];
+    let migratedFromLegacy = false;
     if (saved) {
-      const dec = await decryptJson<{ rooms: TalkRoom[] }>(key, saved);
-      if (dec && Array.isArray(dec.rooms)) {
-        loaded = dec.rooms.filter((r) => r && r.id && r.mailboxId && r.secretB64);
+      let dec = await decryptJson<{ rooms: TalkRoom[] }>(key, saved);
+      if (!dec && legacyKey) {
+        dec = await decryptJson<{ rooms: TalkRoom[] }>(legacyKey, saved);
+        if (dec) migratedFromLegacy = true;
       }
-      if (!idbSaved) {
+      if (dec && Array.isArray(dec.rooms)) {
+        const now = Date.now();
+        loaded = dec.rooms
+          .filter((r) => r && r.id && r.mailboxId && r.secretB64)
+          .map((r) => ({
+            ...r,
+            messages: (r.messages || []).filter((m) => !m.expiresAt || m.expiresAt > now),
+          }));
+      }
+      if (!idbSaved && !migratedFromLegacy) {
         await idbSet(VAULT_IDB_KEY, saved);
         try { localStorage.removeItem(VAULT_BLOB_STORAGE); } catch {}
       }
@@ -660,17 +787,134 @@ class GroundTalkStore {
 
     const bgBlob = await idbGet(BG_PHOTO_IDB_KEY);
     if (bgBlob) {
-      const bg = await decryptJson<BgPhotoState>(key, bgBlob);
+      let bg = await decryptJson<BgPhotoState>(key, bgBlob);
+      if (!bg && legacyKey) {
+        bg = await decryptJson<BgPhotoState>(legacyKey, bgBlob);
+        if (bg) {
+          await idbSet(BG_PHOTO_IDB_KEY, await encryptJson(key, bg));
+        }
+      }
       if (bg?.dataUrl) this.bgPhoto = bg;
+    }
+
+    if (migratedFromLegacy || (this.hardwareVaultBacked && localStorage.getItem(VAULT_KEY_STORAGE))) {
+      await this.persistVault();
+      try {
+        localStorage.removeItem(VAULT_KEY_STORAGE);
+        localStorage.removeItem(VAULT_BLOB_STORAGE);
+      } catch {}
     }
   }
 
   private async persistVault() {
     if (this.isPcMirrorMode) return;
-    const key = await this.ensureVaultKey();
+    const { key } = await this.ensureVaultKey();
     const blob = await encryptJson(key, { rooms: this.rooms });
     await idbSet(VAULT_IDB_KEY, blob);
     if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+  }
+
+  setPrivacyScreen(enabled: boolean) {
+    this.privacyScreen = enabled;
+    this.getNative()?.setPrivacyScreen?.(enabled);
+    this.showToast(enabled ? '화면 캡처·미리보기 차단 켜짐' : '화면 보호 꺼짐');
+  }
+
+  setBiometricLock(enabled: boolean) {
+    if (!this.canUseBiometric) {
+      this.showToast('기기 잠금(지문·PIN)이 설정되어 있지 않습니다');
+      return;
+    }
+    if (!enabled) {
+      this.biometricLockEnabled = false;
+      this.appLocked = false;
+      try { localStorage.removeItem(BIO_LOCK_STORAGE); } catch {}
+      this.showToast('앱 잠금이 꺼졌습니다');
+      return;
+    }
+    this.pendingBioEnable = true;
+    this.getNative()?.requestBiometricUnlock?.();
+  }
+
+  requestBiometricUnlock() {
+    if (!this.canUseBiometric) {
+      this.appLocked = false;
+      return;
+    }
+    this.getNative()?.requestBiometricUnlock?.();
+  }
+
+  setPcAutoLockSec(sec: number) {
+    this.pcAutoLockSec = sec;
+    this.touchPcActivity();
+    this.showToast(sec > 0 ? `자리 비움 자동 잠금: ${sec >= 60 ? `${Math.round(sec / 60)}분` : `${sec}초`}` : '자리 비움 자동 잠금 꺼짐');
+  }
+
+  unlockPcAway() {
+    this.pcAwayLocked = false;
+    this.touchPcActivity();
+  }
+
+  async lockPcRemote() {
+    if (!this.mirrorLinked || !this.mirrorAesKey || !this.mirrorSid) return;
+    const cipher = await encryptJson(this.mirrorAesKey, { kind: 'lock' });
+    await fetch(this.apiUrl('/api/mirror/send'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: this.mirrorSid, to: 'pc', cipher }),
+    }).catch(() => {});
+    this.showToast('PC 화면을 즉시 잠갔습니다');
+  }
+
+  private startTtlSweeper() {
+    if (this.ttlSweepTimer) clearInterval(this.ttlSweepTimer);
+    this.ttlSweepTimer = setInterval(() => this.sweepExpiredMessages(), 5000);
+  }
+
+  private sweepExpiredMessages() {
+    const now = Date.now();
+    let changed = false;
+    for (const r of this.rooms) {
+      const before = r.messages.length;
+      if (before === 0) continue;
+      const kept = r.messages.filter((m) => !m.expiresAt || m.expiresAt > now);
+      if (kept.length !== before) {
+        r.messages = kept;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.rooms = [...this.rooms];
+      this.persistVault().catch(() => {});
+    }
+  }
+
+  async setRoomTtl(roomId: string, ttlMs: number) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    const cleanTtl = ttlMs > 0 ? ttlMs : 0;
+    room.ttlMs = cleanTtl;
+    this.rooms = [...this.rooms];
+    this.showToast(cleanTtl > 0 ? `자동 소거: ${formatTtlLabel(cleanTtl)} 후 삭제` : '자동 소거 꺼짐');
+
+    const nextSeq = room.sendSeq + 1;
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `ttl:${cleanTtl}`, 'ttl', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      ttlMs: cleanTtl,
+    });
+    room.sendSeq = nextSeq;
+    room.lastHash = payload.msgHash;
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+    await this.persistVault();
+
+    await fetch(this.apiUrl('/api/mailbox/drop'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
+    }).catch(() => {});
   }
 
   async setBackgroundPhoto(file: File) {
@@ -688,7 +932,7 @@ class GroundTalkStore {
     if (this.isPcMirrorMode || !dataUrl) return;
     this.bgPhoto = { dataUrl, panX: 0, panY: 0, scale: 1 };
     try {
-      const key = await this.ensureVaultKey();
+      const { key } = await this.ensureVaultKey();
       await idbSet(BG_PHOTO_IDB_KEY, await encryptJson(key, this.bgPhoto));
     } catch {}
   }
@@ -735,7 +979,7 @@ class GroundTalkStore {
     this.bgPhoto = { ...this.bgPhoto, panX, panY, scale };
     if (persist && !this.isPcMirrorMode) {
       this.ensureVaultKey()
-        .then((k) => encryptJson(k, this.bgPhoto))
+        .then(({ key }) => encryptJson(key, this.bgPhoto))
         .then((b) => idbSet(BG_PHOTO_IDB_KEY, b))
         .catch(() => {});
     }
@@ -812,15 +1056,31 @@ class GroundTalkStore {
   private async handleIncomingBlob(roomId: string, blob: string) {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || !room.secretB64) return;
-    const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
-    const payload = await decryptJson<TalkWirePayload>(aes, blob);
-    if (!payload) return;
+    const opened = await openRatchetEnvelope<TalkWirePayload>(room.secretB64, room.mailboxId, room.ratchetRecv, blob);
+    if (!opened) return;
+    const { payload, senderId, nextRecvState } = opened;
     const okHash = await verifyHashChainedPayload(payload);
     if (!okHash) return;
 
     if (payload.senderId && payload.senderId === this.myDeviceId) return;
+
+    if (senderId && nextRecvState) {
+      room.ratchetRecv = { ...(room.ratchetRecv || {}), [senderId]: nextRecvState };
+    }
+
+    if (payload.kind === 'ttl') {
+      const nextTtl = payload.ttlMs && payload.ttlMs > 0 ? payload.ttlMs : 0;
+      room.ttlMs = nextTtl;
+      room.lastHash = payload.msgHash;
+      this.rooms = [...this.rooms];
+      this.showToast(nextTtl > 0 ? `${room.name}: 자동 소거 ${formatTtlLabel(nextTtl)}` : `${room.name}: 자동 소거 꺼짐`);
+      await this.persistVault();
+      return;
+    }
+
     if (room.messages.some((m) => m.id === payload.id)) return;
 
+    const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
     room.lastHash = payload.msgHash;
     room.updatedAt = payload.ts;
     if (this.activeRoomId !== room.id) room.unread += 1;
@@ -838,6 +1098,7 @@ class GroundTalkStore {
         seq: payload.seq,
         msgHash: payload.msgHash,
         prevHash: payload.prevHash,
+        expiresAt,
       },
     ];
     // Re-sort room to top cleanly on new message
@@ -875,6 +1136,7 @@ class GroundTalkStore {
       senderName: this.myAlias || '나',
       stickerId,
     });
+    const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
     room.sendSeq = nextSeq;
     room.lastHash = payload.msgHash;
     room.updatedAt = payload.ts;
@@ -891,17 +1153,18 @@ class GroundTalkStore {
         seq: payload.seq,
         msgHash: payload.msgHash,
         prevHash: payload.prevHash,
+        expiresAt,
       },
     ];
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
     await this.persistVault();
 
-    const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
-    const blob = await encryptJson(aes, payload);
     await fetch(this.apiUrl('/api/mailbox/drop'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
     });
   }
 
@@ -920,9 +1183,10 @@ class GroundTalkStore {
     try {
       let filePayload: TalkFilePayload;
       if (rawFile.type.startsWith('image/')) {
-        const comp = await compressImageToDataUrl(rawFile, 1600, 0.84);
+        const comp = await compressImageToDataUrl(rawFile, 1600, 0.82);
+        const ext = comp.mime === 'image/webp' ? '.webp' : '.jpg';
         filePayload = {
-          name: rawFile.name.replace(/\.[^.]+$/, '') + '.jpg',
+          name: rawFile.name.replace(/\.[^.]+$/, '') + ext,
           mime: comp.mime,
           size: comp.size,
           dataB64: comp.dataB64,
@@ -945,6 +1209,7 @@ class GroundTalkStore {
         senderName: this.myAlias || '나',
         file: filePayload,
       });
+      const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
       room.sendSeq = nextSeq;
       room.lastHash = payload.msgHash;
       room.updatedAt = payload.ts;
@@ -961,17 +1226,18 @@ class GroundTalkStore {
           seq: payload.seq,
           msgHash: payload.msgHash,
           prevHash: payload.prevHash,
+          expiresAt,
         },
       ];
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
       this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
       await this.persistVault();
 
-      const aes = await importAesKeyFromSecret(room.secretB64, 'CHANNEL_MSG_V1');
-      const blob = await encryptJson(aes, payload);
       const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+        body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
       });
       if (!r.ok) throw new Error('전송 용량 초과');
     } catch (e) {
@@ -1209,11 +1475,17 @@ class GroundTalkStore {
     this.getNative()?.stopHardwareNfc?.();
 
     const handoffKey = await deriveMirrorAesKey(this.pairKeyPair.privKey, peerPub);
+    const ratchetSnap: Record<string, SenderRatchetState> = { ...(room.ratchetRecv || {}) };
+    if (room.ratchetSend) {
+      ratchetSnap[this.myDeviceId] = { seq: room.ratchetSend.seq, ckB64: room.ratchetSend.ckB64 };
+    }
     const cipher = await encryptJson(handoffKey, {
       roomName: room.name,
       secretB64: room.secretB64,
       mailboxId: room.mailboxId,
       safetyCode: room.safetyCode,
+      ttlMs: room.ttlMs || 0,
+      ratchetRecv: ratchetSnap,
     });
     await fetch(this.apiUrl('/api/pair/room-key'), {
       method: 'POST',
@@ -1251,15 +1523,26 @@ class GroundTalkStore {
           if (done || !cipher) return;
           done = true;
           this.clearPairWatchers();
-          const info = await decryptJson<{ roomName: string; secretB64: string; mailboxId: string; safetyCode: string }>(handoffKey, cipher);
+          const info = await decryptJson<{
+            roomName: string;
+            secretB64: string;
+            mailboxId: string;
+            safetyCode: string;
+            ttlMs?: number;
+            ratchetRecv?: Record<string, SenderRatchetState>;
+          }>(handoffKey, cipher);
           if (info) {
             const genesisHash = await sha256Hex(`GT_ROOM_GEN:${info.secretB64}`);
-            await this.openNewRoom(info.roomName || `대화 ${this.rooms.length + 1}`, {
-              secretB64: info.secretB64,
-              mailboxId: info.mailboxId,
-              safetyCode: info.safetyCode,
-              genesisHash,
-            });
+            await this.openNewRoom(
+              info.roomName || `대화 ${this.rooms.length + 1}`,
+              {
+                secretB64: info.secretB64,
+                mailboxId: info.mailboxId,
+                safetyCode: info.safetyCode,
+                genesisHash,
+              },
+              { ttlMs: info.ttlMs || 0, ratchetRecv: info.ratchetRecv }
+            );
             this.showToast(`'${info.roomName}' 대화방에 참여했습니다`);
           }
           this.scheduleAmbientRestart(2400);
@@ -1304,7 +1587,8 @@ class GroundTalkStore {
 
   private async openNewRoom(
     roomName: string,
-    derived: { secretB64: string; mailboxId: string; safetyCode: string; genesisHash: string }
+    derived: { secretB64: string; mailboxId: string; safetyCode: string; genesisHash: string },
+    extra?: { ttlMs?: number; ratchetRecv?: Record<string, SenderRatchetState> }
   ) {
     // Only deduplicate identical cryptographic mailboxId (same exact touch); new touch = new room!
     const existing = this.rooms.find((r) => r.mailboxId === derived.mailboxId);
@@ -1324,6 +1608,8 @@ class GroundTalkStore {
       lastHash: derived.genesisHash,
       updatedAt: Date.now(),
       unread: 0,
+      ttlMs: extra?.ttlMs || 0,
+      ratchetRecv: extra?.ratchetRecv,
       messages: [],
     };
     this.rooms = [room, ...this.rooms];
@@ -1418,6 +1704,7 @@ class GroundTalkStore {
         name: r.name,
         updatedAt: r.updatedAt,
         unread: r.unread,
+        ttlMs: r.ttlMs,
         messages: r.messages.slice(-80),
       })),
     };
@@ -1497,12 +1784,14 @@ class GroundTalkStore {
             if (data.frames && this.mirrorAesKey) {
               for (const f of data.frames) {
                 const msg = await decryptJson<{ kind: string; snap?: MirrorSnapshot }>(this.mirrorAesKey, f.cipher);
-                if (msg?.kind === 'snapshot' && msg.snap) {
+                if (msg?.kind === 'lock') {
+                  this.pcAwayLocked = true;
+                } else if (msg?.kind === 'snapshot' && msg.snap) {
                   this.pcRooms = msg.snap.rooms;
                   if (!this.pcRooms.some((x) => x.id === this.pcActiveRoomId)) {
                     this.pcActiveRoomId = msg.snap.activeRoomId || this.pcRooms[0]?.id || '';
                   }
-                  this.touchPcActivity();
+                  if (!this.pcAwayLocked) this.touchPcActivity();
                 }
               }
             }
@@ -1525,8 +1814,30 @@ class GroundTalkStore {
     });
   }
 
+  private installPcActivityListeners() {
+    if (typeof window === 'undefined') return;
+    let lastTouch = 0;
+    const onAct = () => {
+      if (!this.pcLinked || this.pcAwayLocked) return;
+      const now = Date.now();
+      if (now - lastTouch < 1500) return;
+      lastTouch = now;
+      this.touchPcActivity();
+    };
+    window.addEventListener('pointerdown', onAct, { passive: true });
+    window.addEventListener('keydown', onAct, { passive: true });
+    window.addEventListener('mousemove', onAct, { passive: true });
+    window.addEventListener('wheel', onAct, { passive: true });
+  }
+
   private touchPcActivity() {
     if (!this.isPcMirrorMode || !this.pcLinked) return;
+    if (this.pcAwayTimer) clearTimeout(this.pcAwayTimer);
+    if (this.pcAutoLockSec > 0) {
+      this.pcAwayTimer = setTimeout(() => {
+        if (this.pcLinked) this.pcAwayLocked = true;
+      }, this.pcAutoLockSec * 1000);
+    }
     if (this.pcIdleTimer) clearTimeout(this.pcIdleTimer);
     this.pcIdleTimer = setTimeout(() => {
       this.disconnectPcMirror('미사용으로 연결이 종료되었습니다.');
@@ -1546,7 +1857,9 @@ class GroundTalkStore {
   }
 
   private wipePcRam(showNotice: boolean, notice = '') {
+    if (this.pcAwayTimer) { clearTimeout(this.pcAwayTimer); this.pcAwayTimer = null; }
     if (this.pcIdleTimer) { clearTimeout(this.pcIdleTimer); this.pcIdleTimer = null; }
+    this.pcAwayLocked = false;
     this.mirrorWaitGen += 1;
     this.mirrorWaitAbort?.abort();
     this.mirrorWaitAbort = null;

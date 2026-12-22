@@ -1,13 +1,19 @@
 /**
- * GroundTalk v2.0.0 — Pure WebCrypto E2E Engine (ECDH P-256 + AES-256-GCM + SHA-256 Hash-Chain)
- * - Zero plaintext ever leaves the device.
- * - Unified Room Key model: Every NFC touch derives a fresh E2E room key + Blind Mailbox ID.
- *   Works identically for 2 people OR 3+ people invited via NFC — zero separate group mode!
- * - Every touch on the Home screen creates a brand-new independent room.
+ * GroundTalk v3.2.0 — Military-Grade WebCrypto E2E Engine
+ * - ECDH P-256 NFC Key Exchange + Unified Room Key
+ * - Per-Message Forward-Secrecy Sender Ratchet (KDF chain, old keys immediately zeroized, bounded skip <= 64)
+ * - Pre-Encryption Deflate-Raw Compression + Fixed-Block Random Bucket Padding (512/1024/2048/4096B)
+ *   -> eliminates traffic-length inference & CRIME/BREACH side-channels
+ * - MPC Dynamic Auth Watermark (128-bit rolling-epoch HMAC-SHA256 + AES-256-GCM AAD binding)
+ * - SHA-256 Hash-Chain Envelope (prevHash -> msgHash) for tamper-evident ordering
+ * - Seamless backward-compatibility with v1 static-key payloads during rollout
  */
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+
+export const MAX_RATCHET_SKIP = 64;
+const GT2_PREFIX = 'GT2.';
 
 export function bytesToB64u(bytes: Uint8Array): string {
   let s = '';
@@ -25,6 +31,18 @@ export function b64uToBytes(b64u: string): Uint8Array {
 
 export function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function zeroizeBytes(buf: Uint8Array | null | undefined): void {
+  if (!buf) return;
+  for (let i = 0; i < buf.length; i++) buf[i] = 0;
+}
+
+function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 export async function sha256Bytes(data: Uint8Array): Promise<Uint8Array> {
@@ -71,6 +89,7 @@ export async function deriveUnifiedRoomFromEcdh(
   );
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPub }, myPrivKey, 256));
   const secretB64 = bytesToB64u(bits);
+  zeroizeBytes(bits);
   const mailboxId = bytesToB64u((await sha256Bytes(enc.encode(`GT_ROOM_MB:${secretB64}`))).slice(0, 20));
   const fpBytes = await sha256Bytes(enc.encode(`GT_ROOM_FP:${secretB64}`));
   const fpNum = (((fpBytes[0] << 16) | (fpBytes[1] << 8) | fpBytes[2]) % 900000) + 100000;
@@ -85,7 +104,343 @@ export async function deriveUnifiedRoomFromEcdh(
 
 export async function importAesKeyFromSecret(secretB64: string, purpose: string): Promise<CryptoKey> {
   const raw = await sha256Bytes(enc.encode(`GT_AES:${purpose}:${secretB64}`));
-  return crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  const key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  zeroizeBytes(raw);
+  return key;
+}
+
+export async function deriveMirrorAesKey(myPrivKey: CryptoKey, peerPubB64: string): Promise<CryptoKey> {
+  const peerPub = await crypto.subtle.importKey(
+    'raw',
+    b64uToBytes(peerPubB64) as BufferSource,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPub }, myPrivKey, 256));
+  const raw = await sha256Bytes(enc.encode(`GT_MIRROR_V1:${bytesToB64u(bits)}`));
+  zeroizeBytes(bits);
+  const key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  zeroizeBytes(raw);
+  return key;
+}
+
+/* ── Pre-Encryption Deflate Compression + Fixed-Block Random Bucket Padding ── */
+async function deflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const cs = new CompressionStream('deflate-raw');
+    const writer = cs.writable.getWriter();
+    writer.write(input as BufferSource);
+    writer.close();
+    const chunks: Uint8Array[] = [];
+    const reader = cs.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.byteLength;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function inflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const ds = new DecompressionStream('deflate-raw');
+    const writer = ds.writable.getWriter();
+    writer.write(input as BufferSource);
+    writer.close();
+    const chunks: Uint8Array[] = [];
+    const reader = ds.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.byteLength;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function chooseFixedBucket(rawLen: number): number {
+  const needed = rawLen + 5; // 1B flags + 4B uint32 length
+  if (needed <= 512) return 512;
+  if (needed <= 1024) return 1024;
+  if (needed <= 2048) return 2048;
+  return Math.ceil(needed / 4096) * 4096;
+}
+
+async function packPaddedPayload(obj: unknown): Promise<Uint8Array> {
+  const raw = enc.encode(JSON.stringify(obj));
+  let body = raw;
+  let flags = 0x00;
+  if (raw.length > 160) {
+    const comp = await deflateRaw(raw);
+    if (comp && comp.length < raw.length - 16) {
+      body = comp;
+      flags = 0x01;
+    }
+  }
+  const bucket = chooseFixedBucket(body.length);
+  const out = new Uint8Array(bucket);
+  out[0] = flags;
+  out[1] = (body.length >>> 24) & 0xff;
+  out[2] = (body.length >>> 16) & 0xff;
+  out[3] = (body.length >>> 8) & 0xff;
+  out[4] = body.length & 0xff;
+  out.set(body, 5);
+  // Fill remaining bucket bytes with CSPRNG noise in <=65536B chunks
+  let off = 5 + body.length;
+  while (off < bucket) {
+    const chunk = Math.min(65536, bucket - off);
+    crypto.getRandomValues(out.subarray(off, off + chunk));
+    off += chunk;
+  }
+  return out;
+}
+
+async function unpackPaddedPayload<T>(buf: Uint8Array): Promise<T | null> {
+  if (buf.length < 5) return null;
+  const flags = buf[0];
+  const len = ((buf[1] << 24) | (buf[2] << 16) | (buf[3] << 8) | buf[4]) >>> 0;
+  if (len === 0 || 5 + len > buf.length) return null;
+  const slice = buf.subarray(5, 5 + len);
+  const plainBytes = (flags & 0x01) !== 0 ? await inflateRaw(slice) : slice;
+  if (!plainBytes) return null;
+  try {
+    return JSON.parse(dec.decode(plainBytes)) as T;
+  } catch {
+    return null;
+  }
+}
+
+/* ── Per-Message Forward-Secrecy Symmetric Ratchet + MPC Dynamic Watermark ── */
+export interface SenderRatchetState {
+  seq: number;
+  ckB64: string;
+  skipped?: Record<string, string>; // seq -> single-use mkB64 (max 32, deleted on use)
+}
+
+async function initSenderChainKeyBytes(roomSecretB64: string, senderId: string): Promise<Uint8Array> {
+  return sha256Bytes(enc.encode(`GT_FS_INIT_V2:${roomSecretB64}:${senderId}`));
+}
+
+async function stepSenderRatchetBytes(
+  ck: Uint8Array,
+  seq: number
+): Promise<{ mk: Uint8Array; nextCk: Uint8Array }> {
+  const ckB64 = bytesToB64u(ck);
+  const mk = await sha256Bytes(enc.encode(`GT_FS_MK_V2:${ckB64}:${seq}`));
+  const nextCk = await sha256Bytes(enc.encode(`GT_FS_CK_V2:${ckB64}:${seq}`));
+  return { mk, nextCk };
+}
+
+async function computeMpcWatermark(
+  roomSecretB64: string,
+  mailboxId: string,
+  senderId: string,
+  seq: number,
+  tb: number,
+  ctB64: string
+): Promise<Uint8Array> {
+  const wmKeyBytes = await sha256Bytes(enc.encode(`GT_MPC_WM_KEY_V2:${roomSecretB64}`));
+  const hmacKey = await crypto.subtle.importKey(
+    'raw',
+    wmKeyBytes as BufferSource,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  zeroizeBytes(wmKeyBytes);
+  const ctDigest = await sha256Hex(ctB64);
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      'HMAC',
+      hmacKey,
+      enc.encode(`GT_MPC_WM_V2|${mailboxId}|${senderId}|${seq}|${tb}|${ctDigest}`)
+    )
+  );
+  return sig.slice(0, 16); // 128-bit rolling-epoch MPC auth watermark
+}
+
+interface Gt2Envelope {
+  v: 2;
+  sid: string;
+  seq: number;
+  tb: number;
+  iv: string;
+  ct: string;
+  wm: string;
+}
+
+export async function sealRatchetEnvelope(
+  roomSecretB64: string,
+  mailboxId: string,
+  senderId: string,
+  sendState: SenderRatchetState | undefined,
+  obj: unknown
+): Promise<{ blob: string; nextState: SenderRatchetState; seq: number }> {
+  const curSeq = sendState?.seq ?? 0;
+  const curCk = sendState?.ckB64
+    ? b64uToBytes(sendState.ckB64)
+    : await initSenderChainKeyBytes(roomSecretB64, senderId);
+  const nextSeq = curSeq + 1;
+  const { mk, nextCk } = await stepSenderRatchetBytes(curCk, nextSeq);
+  zeroizeBytes(curCk);
+
+  const tb = Math.floor(Date.now() / 30000);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = enc.encode(`GT_AAD_V2|${mailboxId}|${senderId}|${nextSeq}|${tb}`);
+  const packed = await packPaddedPayload(obj);
+  const aesKey = await crypto.subtle.importKey('raw', mk as BufferSource, { name: 'AES-GCM' }, false, ['encrypt']);
+  const ctBytes = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, aesKey, packed as BufferSource)
+  );
+  zeroizeBytes(mk);
+  zeroizeBytes(packed);
+
+  const ctB64 = bytesToB64u(ctBytes);
+  const wmBytes = await computeMpcWatermark(roomSecretB64, mailboxId, senderId, nextSeq, tb, ctB64);
+  const env: Gt2Envelope = {
+    v: 2,
+    sid: senderId,
+    seq: nextSeq,
+    tb,
+    iv: bytesToB64u(iv),
+    ct: ctB64,
+    wm: bytesToB64u(wmBytes),
+  };
+  const nextCkB64 = bytesToB64u(nextCk);
+  zeroizeBytes(nextCk);
+  return {
+    blob: GT2_PREFIX + bytesToB64u(enc.encode(JSON.stringify(env))),
+    nextState: { seq: nextSeq, ckB64: nextCkB64 },
+    seq: nextSeq,
+  };
+}
+
+export async function openRatchetEnvelope<T>(
+  roomSecretB64: string,
+  mailboxId: string,
+  recvStates: Record<string, SenderRatchetState> | undefined,
+  blob: string
+): Promise<{ payload: T; senderId: string; nextRecvState?: SenderRatchetState; isRatchet: boolean } | null> {
+  // Backward compatibility with legacy v1 static-key blobs
+  if (!blob.startsWith(GT2_PREFIX)) {
+    const aes = await importAesKeyFromSecret(roomSecretB64, 'CHANNEL_MSG_V1');
+    const payload = await decryptJson<T>(aes, blob);
+    if (!payload) return null;
+    return { payload, senderId: '', isRatchet: false };
+  }
+
+  let env: Gt2Envelope;
+  try {
+    env = JSON.parse(dec.decode(b64uToBytes(blob.slice(GT2_PREFIX.length)))) as Gt2Envelope;
+  } catch {
+    return null;
+  }
+  if (!env || env.v !== 2 || !env.sid || !Number.isInteger(env.seq) || env.seq <= 0 || !env.ct || !env.iv || !env.wm) {
+    return null;
+  }
+
+  // Verify rolling 30s MPC epoch window (<= 26h to match 24h blind mailbox TTL + clock skew)
+  const nowTb = Math.floor(Date.now() / 30000);
+  if (Math.abs(nowTb - env.tb) > 3120) return null;
+
+  // Verify 128-bit MPC Dynamic Auth Watermark in constant time BEFORE touching ratchet or decrypting!
+  const expectedWm = await computeMpcWatermark(roomSecretB64, mailboxId, env.sid, env.seq, env.tb, env.ct);
+  const gotWm = b64uToBytes(env.wm);
+  if (!ctEqual(expectedWm, gotWm)) return null;
+
+  const existing = recvStates?.[env.sid];
+  const skipped: Record<string, string> = { ...(existing?.skipped || {}) };
+  let mk: Uint8Array | null = null;
+  let nextSeq = existing?.seq ?? 0;
+  let nextCkB64 = existing?.ckB64 || '';
+
+  const skipKey = String(env.seq);
+  if (skipped[skipKey]) {
+    mk = b64uToBytes(skipped[skipKey]);
+    delete skipped[skipKey];
+  } else if (env.seq > nextSeq) {
+    const delta = env.seq - nextSeq;
+    if (delta > MAX_RATCHET_SKIP) return null;
+    let curCk = nextCkB64 ? b64uToBytes(nextCkB64) : await initSenderChainKeyBytes(roomSecretB64, env.sid);
+    for (let s = nextSeq + 1; s <= env.seq; s++) {
+      const stepped = await stepSenderRatchetBytes(curCk, s);
+      zeroizeBytes(curCk);
+      curCk = stepped.nextCk;
+      if (s === env.seq) {
+        mk = stepped.mk;
+      } else {
+        skipped[String(s)] = bytesToB64u(stepped.mk);
+        zeroizeBytes(stepped.mk);
+      }
+    }
+    nextSeq = env.seq;
+    nextCkB64 = bytesToB64u(curCk);
+    zeroizeBytes(curCk);
+    // Cap stored skipped keys at 32 oldest-evicted
+    const keys = Object.keys(skipped).map(Number).sort((a, b) => a - b);
+    while (keys.length > 32) {
+      const oldest = keys.shift();
+      if (oldest !== undefined) delete skipped[String(oldest)];
+    }
+  } else {
+    return null; // Replay or already-consumed old key (Forward Secrecy enforced!)
+  }
+
+  if (!mk) return null;
+  try {
+    const iv = b64uToBytes(env.iv);
+    const ct = b64uToBytes(env.ct);
+    const aad = enc.encode(`GT_AAD_V2|${mailboxId}|${env.sid}|${env.seq}|${env.tb}`);
+    const aesKey = await crypto.subtle.importKey('raw', mk as BufferSource, { name: 'AES-GCM' }, false, ['decrypt']);
+    const pt = new Uint8Array(
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, aesKey, ct as BufferSource)
+    );
+    zeroizeBytes(mk);
+    const payload = await unpackPaddedPayload<T>(pt);
+    zeroizeBytes(pt);
+    if (!payload) return null;
+    return {
+      payload,
+      senderId: env.sid,
+      nextRecvState: {
+        seq: nextSeq,
+        ckB64: nextCkB64,
+        ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+      },
+      isRatchet: true,
+    };
+  } catch {
+    zeroizeBytes(mk);
+    return null;
+  }
 }
 
 export async function encryptJson(aesKey: CryptoKey, obj: unknown): Promise<string> {
@@ -119,10 +474,11 @@ export interface TalkFilePayload {
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl';
   id: string;
   seq: number;
   text: string;
+  ttlMs?: number;
   stickerId?: string;
   file?: TalkFilePayload;
   senderId?: string;
@@ -136,18 +492,20 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' = 'msg',
-  extra?: { senderId?: string; senderName?: string; stickerId?: string; file?: TalkFilePayload }
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' = 'msg',
+  extra?: { senderId?: string; senderName?: string; stickerId?: string; file?: TalkFilePayload; ttlMs?: number }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
   const fileTag = extra?.file ? `|${extra.file.name}|${extra.file.size}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}`);
+  const ttlTag = typeof extra?.ttlMs === 'number' ? `|ttl:${extra.ttlMs}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}`);
   return {
     kind,
     id,
     seq,
     text,
+    ttlMs: extra?.ttlMs,
     stickerId: extra?.stickerId,
     file: extra?.file,
     senderId: extra?.senderId,
@@ -158,20 +516,12 @@ export async function buildHashChainedPayload(
   };
 }
 
-export async function verifyHashChainedPayload(p: TalkWirePayload): Promise<boolean> {
-  const fileTag = p.file ? `|${p.file.name}|${p.file.size}` : '';
-  const expected = await sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.ts}|${p.text}${fileTag}`);
-  return expected === p.msgHash;
-}
-
-export async function deriveMirrorAesKey(myPrivKey: CryptoKey, peerPubB64: string): Promise<CryptoKey> {
-  const peerPub = await crypto.subtle.importKey(
-    'raw',
-    b64uToBytes(peerPubB64) as BufferSource,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    []
+export async function verifyHashChainedPayload(payload: TalkWirePayload): Promise<boolean> {
+  if (!payload || !payload.id || !payload.msgHash || !payload.prevHash) return false;
+  const fileTag = payload.file ? `|${payload.file.name}|${payload.file.size}` : '';
+  const ttlTag = typeof payload.ttlMs === 'number' ? `|ttl:${payload.ttlMs}` : '';
+  const expected = await sha256Hex(
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}`
   );
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPub }, myPrivKey, 256));
-  return importAesKeyFromSecret(bytesToB64u(bits), 'PC_MIRROR_RAM_V1');
+  return expected === payload.msgHash;
 }

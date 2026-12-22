@@ -17,7 +17,10 @@
     | 'check'
     | 'nfc'
     | 'update'
-    | 'trash';
+    | 'trash'
+    | 'lock'
+    | 'shield'
+    | 'timer';
 
   interface Props {
     name: IconName;
@@ -115,5 +118,20 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M4 7h16M9 7V5a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 5v2" />
     <path d="M6.5 7l.9 12a2 2 0 002 1.85h5.2a2 2 0 002-1.85L17.5 7" />
+  </svg>
+{:else if name === 'lock'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" />
+    <path d="M8 10.5V7.5a4 4 0 018 0v3" />
+  </svg>
+{:else if name === 'shield'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 3l7 3v5.5c0 4.6-3 8.1-7 9.5-4-1.4-7-4.9-7-9.5V6l7-3z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+{:else if name === 'timer'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <circle cx="12" cy="13" r="7.5" />
+    <path d="M12 9.5V13l2.4 1.6M9.5 3h5" />
   </svg>
 {/if}

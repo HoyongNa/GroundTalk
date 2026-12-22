@@ -117,7 +117,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.1.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.2.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -329,11 +329,71 @@
             </span>
             <span class={`h-2 w-2 rounded-full ${talk.mirrorLinked ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
           </button>
+
+          {#if talk.mirrorLinked}
+            <button
+              type="button"
+              onclick={() => { showMenu = false; talk.lockPcRemote(); }}
+              class="mt-2 flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#111113] text-[13px] font-bold text-white transition hover:bg-zinc-800"
+            >
+              <TalkIcons name="lock" size={14} />
+              <span>PC 화면 즉시 잠금</span>
+            </button>
+          {/if}
+
+          {#if talk.isNativeApk}
+            <div class="gt-hairline-t mt-3.5 space-y-2 pt-3.5">
+              <div class="text-[11.5px] font-bold tracking-wide text-zinc-400">보안</div>
+              <button
+                type="button"
+                onclick={() => talk.setPrivacyScreen(!talk.privacyScreen)}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                  <TalkIcons name="shield" size={15} />
+                  <span>화면 보호 (캡처 차단)</span>
+                </span>
+                <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.privacyScreen ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
+                  <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
+                </span>
+              </button>
+
+              {#if talk.canUseBiometric}
+                <button
+                  type="button"
+                  onclick={() => talk.setBiometricLock(!talk.biometricLockEnabled)}
+                  class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                  style="border: var(--gt-px) solid var(--gt-line);"
+                >
+                  <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                    <TalkIcons name="lock" size={15} />
+                    <span>앱 잠금 (지문 · 얼굴)</span>
+                  </span>
+                  <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.biometricLockEnabled ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
+                    <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
+                  </span>
+                </button>
+              {/if}
+            </div>
+          {/if}
         {:else}
+          <div class="gt-hairline-t mt-3.5 pt-3.5">
+            <div class="mb-2 text-[11.5px] font-bold tracking-wide text-zinc-400">자리 비움 자동 잠금</div>
+            <div class="gt-seg-track">
+              {#each [{ s: 60, lbl: '60초' }, { s: 180, lbl: '3분' }, { s: 0, lbl: '끄기' }] as opt}
+                <button
+                  type="button"
+                  onclick={() => talk.setPcAutoLockSec(opt.s)}
+                  class={`gt-seg-btn ${talk.pcAutoLockSec === opt.s ? 'active' : ''}`}
+                >{opt.lbl}</button>
+              {/each}
+            </div>
+          </div>
           <button
             type="button"
             onclick={() => { showMenu = false; talk.disconnectPcMirror(); }}
-            class="mt-4 h-11 w-full cursor-pointer rounded-xl bg-rose-50 text-[13.5px] font-bold text-rose-700 hover:bg-rose-100"
+            class="mt-3.5 h-11 w-full cursor-pointer rounded-xl bg-rose-50 text-[13.5px] font-bold text-rose-700 hover:bg-rose-100"
           >PC 연결 끊기</button>
         {/if}
       </div>
@@ -444,4 +504,48 @@
     <PcMirrorModal open={talk.modal === 'pc_mirror'} onClose={() => talk.closeModals()} />
   {/if}
   <PhotoLightbox />
+
+  <!-- PC Away Auto-Lock Privacy Curtain (Instant Shield on Window Switch / 60s Idle / Phone Remote Lock) -->
+  {#if talk.isPcMirrorMode && talk.pcLinked && talk.pcAwayLocked}
+    <div class="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-white px-6 text-center">
+      <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-[var(--gt-surface)] text-[#111113]" style="border: var(--gt-px) solid var(--gt-line-strong);">
+        <TalkIcons name="lock" size={26} />
+      </div>
+      <h2 class="text-[19px] font-extrabold tracking-tight text-[#111113]">자리 비움 잠금</h2>
+      <p class="mt-1.5 text-[13.5px] text-zinc-500">화면 보호를 위해 대화가 가려졌습니다</p>
+      <div class="mt-6 flex items-center gap-2.5">
+        <button
+          type="button"
+          onclick={() => talk.unlockPcAway()}
+          class="h-11 cursor-pointer rounded-2xl bg-[#111113] px-6 text-[14px] font-bold text-white transition hover:bg-zinc-800"
+        >계속 보기</button>
+        <button
+          type="button"
+          onclick={() => talk.disconnectPcMirror('연결을 종료하고 RAM을 소거했습니다.')}
+          class="h-11 cursor-pointer rounded-2xl bg-[var(--gt-surface)] px-5 text-[14px] font-semibold text-zinc-700 transition hover:bg-zinc-200"
+          style="border: var(--gt-px) solid var(--gt-line-strong);"
+        >연결 종료</button>
+      </div>
+    </div>
+  {/if}
+
+  <!-- Phone Hardware Biometric App Lock Shield -->
+  {#if !talk.isPcMirrorMode && talk.appLocked}
+    <div class="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-white px-6 text-center">
+      <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-[var(--gt-surface)] text-[#111113]" style="border: var(--gt-px) solid var(--gt-line-strong);">
+        <TalkIcons name="lock" size={26} />
+      </div>
+      <h2 class="text-[19px] font-extrabold tracking-tight text-[#111113]">GroundTalk 잠금</h2>
+      <p class="mt-1.5 text-[13.5px] text-zinc-500">지문 또는 얼굴 인증 후 대화를 열람합니다</p>
+      <button
+        type="button"
+        onclick={() => talk.requestBiometricUnlock()}
+        class="mt-6 h-12 cursor-pointer rounded-2xl bg-[#111113] px-7 text-[14.5px] font-bold text-white shadow-[0_4px_14px_rgba(17,17,19,0.18)] transition hover:bg-zinc-800 active:scale-95"
+      >잠금 해제</button>
+    </div>
+  {:else if !talk.isPcMirrorMode && talk.privacyVeil}
+    <div class="fixed inset-0 z-[94] flex items-center justify-center bg-white">
+      <TalkIcons name="brand" size={44} />
+    </div>
+  {/if}
 {/if}

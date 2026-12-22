@@ -1,7 +1,7 @@
 <script lang="ts">
   // 1. IN: GroundTalk v3.0.0 — Flagship Split Chat (Top 50% Media │ Genuine 120Hz Ruckig+acados 0.35kg Bar │ Bottom 50% Text)
   import { onMount, tick } from 'svelte';
-  import { TALK_EMOTICONS, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { TALK_EMOTICONS, formatTtlLabel, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
@@ -184,12 +184,20 @@
             >저장</button>
           </div>
         {:else}
-          <button
-            type="button"
-            onclick={beginRename}
-            disabled={talk.isPcMirrorMode}
-            class="min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16.5px] font-bold tracking-tight text-[#111113] transition hover:bg-[var(--gt-surface)] disabled:cursor-default"
-          >{room.name}</button>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onclick={beginRename}
+              disabled={talk.isPcMirrorMode}
+              class="min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16.5px] font-bold tracking-tight text-[#111113] transition hover:bg-[var(--gt-surface)] disabled:cursor-default"
+            >{room.name}</button>
+            {#if room.ttlMs && room.ttlMs > 0}
+              <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--gt-surface)] px-2 py-0.5 text-[11px] font-semibold text-zinc-600" style="border: var(--gt-px) solid var(--gt-line-strong);">
+                <TalkIcons name="timer" size={11} />
+                <span>{formatTtlLabel(room.ttlMs)}</span>
+              </span>
+            {/if}
+          </div>
         {/if}
       </div>
 
@@ -218,16 +226,33 @@
     {#if showRoomMenu}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
       <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
-      <div class="gt-sheet fixed right-3 top-14 z-50 w-[184px] p-1.5">
+      <div class="gt-sheet fixed right-3 top-14 z-50 w-[236px] p-2">
         <button
           type="button"
           onclick={beginRename}
-          class="flex w-full cursor-pointer items-center rounded-xl px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface)]"
+          class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface)]"
         >방 이름 변경</button>
+
+        <div class="gt-hairline-t my-1.5 px-3 pt-2 pb-1">
+          <div class="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-zinc-400">
+            <TalkIcons name="timer" size={12} />
+            <span>자동 소거</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+            {#each [{ ms: 0, lbl: '끄기' }, { ms: 60000, lbl: '1분' }, { ms: 3600000, lbl: '1시간' }, { ms: 86400000, lbl: '24시간' }] as opt}
+              <button
+                type="button"
+                onclick={() => { showRoomMenu = false; talk.setRoomTtl(room.id, opt.ms); }}
+                class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${(room.ttlMs || 0) === opt.ms ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+              >{opt.lbl}</button>
+            {/each}
+          </div>
+        </div>
+
         <button
           type="button"
           onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); onBack(); }}
-          class="flex w-full cursor-pointer items-center rounded-xl px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
+          class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
         >대화방 나가기</button>
       </div>
     {/if}

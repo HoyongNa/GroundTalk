@@ -36,11 +36,11 @@ check('GT-03', 'Pure minimal UI (ZERO 나 혼자만의 금고, ZERO 모임방, Z
   !jsTxt.includes('+ NFC 터치'));
 const chatPaneSrc = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_chat/ChatPane.svelte'), 'utf8');
 const appShellSrc = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/App.svelte'), 'utf8');
-check('GT-04', 'Mandatory v3.1.2 flagship features present (Long-Press Delete / No Trash Icon, Keep Photo Stage on IME, 8-Level Back Guard, Separated Media/Text, 초대하기, Custom CNC Splitter, Lightbox Zoom, Export, Auto-Update, 5 Fonts)',
+check('GT-04', 'Mandatory v3.2.0 flagship features present (FS Ratchet + MPC Watermark + Padding, PC Away Lock, Auto-Vanish TTL, Long-Press Delete, Keep Photo Stage on IME, 8-Level Back Guard)',
   !chatPaneSrc.includes('{#if !talk.imeOpen}') &&
   !chatPaneSrc.includes('talk.imeOpen ? 0') &&
   !appShellSrc.includes('name="trash"') &&
-  ['한 번 더 누르면 종료됩니다', '보낸 사진과 파일이 여기에 정리됩니다', '초대하기', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '방 이름 변경', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
+  ['GT2.', 'GT_MPC_WM_V2', 'GT_FS_MK_V2', '자리 비움 잠금', '자동 소거', 'PC 화면 즉시 잠금', '화면 보호 (캡처 차단)', '한 번 더 누르면 종료됩니다', '보낸 사진과 파일이 여기에 정리됩니다', '초대하기', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '방 이름 변경', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',
@@ -65,8 +65,11 @@ check('GT-07', '0-GC C11 crypto core self-test PASS', c11Ok, c11Detail);
 const pkgDirs = fs.readdirSync(path.join(ROOT, 'packages')).filter((d) => fs.existsSync(path.join(ROOT, 'packages', d, 'package.toml')));
 check('GT-08', 'Flat 1-Depth ROS2 packages declared (>=9)', pkgDirs.length >= 9, `${pkgDirs.length} packages`);
 const ktTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/MainActivity.kt'), 'utf8');
-check('GT-09', 'NFC silences buzz + 240Hz touch + Predictive Back + OTA/APK auto-update + FileChooser/Save/Share',
+check('GT-09', 'Hardware StrongBox Vault + FLAG_SECURE + Biometric + NFC silent + 240Hz touch + Predictive Back + OTA/APK',
   ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS') &&
+  ktTxt.includes('FLAG_SECURE') &&
+  ktTxt.includes('BiometricPrompt') &&
+  ktTxt.includes('groundtalk_vault_kek_v1') &&
   ktTxt.includes('requestUnbufferedDispatch') &&
   ktTxt.includes('__gtHandleBack') &&
   ktTxt.includes('OnBackInvokedCallback') &&
