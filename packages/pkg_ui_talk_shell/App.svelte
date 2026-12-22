@@ -6,6 +6,7 @@
   import ChatPane from '../pkg_ui_talk_chat/ChatPane.svelte';
   import PcMirrorModal from '../pkg_ui_talk_pc_mirror/PcMirrorModal.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
+  import PhotoLightbox from '../pkg_ui_talk_stage/PhotoLightbox.svelte';
   import { buildQrSvg } from '../pkg_ui_talk_pc_mirror/build_qr_svg';
   import {
     STAGE_MAX_PCT,
@@ -21,9 +22,10 @@
   let myNameInput = $state(talk.myAlias || '');
   let lastSeenOpenSeq = 0;
 
-  // Model-Based 120Hz Ruckig+acados 0.35kg Top Photo Stage State (Starts at 0% — Chat Only!)
+  // Model-Based 120Hz Ruckig+acados 0.35kg Center 50:50 Photo Stage Splitter!
   let shellEl = $state<HTMLDivElement | null>(null);
-  let stagePct = $state<number>(0);
+  let stagePct = $state<number>(50);
+  let effectiveStagePct = $derived(talk.imeOpen ? 0 : stagePct);
   let draggingBar = false;
   let barMoved = false;
   let dragStartY = 0;
@@ -37,6 +39,10 @@
   onMount(() => {
     talk.boot();
     init_acados_talk_stage();
+    if (talk.isNativeApk) {
+      document.documentElement.style.setProperty('--gt-vh', '100%');
+      return () => { if (rafId) cancelAnimationFrame(rafId); };
+    }
     const vv = window.visualViewport;
     const syncVh = () => {
       if (!vv) return;
@@ -104,12 +110,12 @@
     if (!draggingBar) return;
     draggingBar = false;
     if (!barMoved) {
-      animateStageTo(stagePct < 10 ? 44 : 0, 0);
+      animateStageTo(stagePct < 15 ? 50 : 0, 0);
       return;
     }
     const projected = stagePct + velPctPerSec * 0.14;
     if (projected < 16) animateStageTo(0, velPctPerSec);
-    else if (projected > 58) animateStageTo(72, velPctPerSec);
+    else if (projected > 62) animateStageTo(74, velPctPerSec);
     else animateStageTo(Math.max(24, Math.min(62, stagePct)), velPctPerSec);
   }
 
@@ -129,7 +135,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 232) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v2.1.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v2.2.0-android.apk';
 
   function openRoom(id: string) {
     talk.selectRoom(id);
@@ -203,24 +209,24 @@
   </div>
 {:else}
   <div bind:this={shellEl} class="relative flex h-full w-full flex-col overflow-hidden bg-white">
-    <!-- Top Photo Stage Curtain (Starts 0% Hidden · Pull Down via 120Hz Ruckig+acados Bar!) -->
-    {#if !talk.isPcMirrorMode}
-      <PhotoBgStage heightPct={stagePct} />
-      <!-- Ground Studio CNC Hairline 0.35kg Ruckig+acados Splitter Bar -->
+    <!-- Top 50% Photo Stage Curtain + Center 120Hz Ruckig+acados Splitter (Auto-hides while typing!) -->
+    {#if !talk.isPcMirrorMode && !talk.imeOpen}
+      <PhotoBgStage heightPct={effectiveStagePct} />
+      <!-- Ground Studio CNC Hairline 0.35kg Ruckig+acados Center Splitter Bar -->
       <div
         role="slider"
         tabindex="0"
         aria-label="사진 배경 슬라이드"
         aria-valuemin={0}
         aria-valuemax={76}
-        aria-valuenow={Math.round(stagePct)}
+        aria-valuenow={Math.round(effectiveStagePct)}
         onpointerdown={onBarDown}
         onpointermove={onBarMove}
         onpointerup={onBarUp}
         onpointercancel={onBarUp}
-        class={`${stagePct < 0.5 ? 'gt-safe-top' : ''} flex h-[22px] w-full shrink-0 cursor-ns-resize touch-none items-center justify-center border-b border-zinc-100 bg-white select-none`}
+        class="flex h-[24px] w-full shrink-0 cursor-ns-resize touch-none items-center justify-center border-y border-zinc-200/80 bg-zinc-50/80 select-none"
       >
-        <span class="h-[3.5px] w-11 rounded-full bg-zinc-300 transition hover:bg-zinc-500"></span>
+        <span class="h-[3.5px] w-12 rounded-full bg-zinc-300 transition hover:bg-zinc-500"></span>
       </div>
     {/if}
 
@@ -359,4 +365,5 @@
   {#if !talk.isPcMirrorMode}
     <PcMirrorModal open={talk.modal === 'pc_mirror'} onClose={() => talk.closeModals()} />
   {/if}
+  <PhotoLightbox />
 {/if}

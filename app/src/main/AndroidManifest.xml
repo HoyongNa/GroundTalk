@@ -47,5 +47,11 @@
                 android:name="android.nfc.cardemulation.host_apdu_service"
                 android:resource="@xml/apduservice" />
         </service>
+
+        <provider
+            android:name=".GroundTalkShareProvider"
+            android:authorities="ai.groundstudio.talk.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

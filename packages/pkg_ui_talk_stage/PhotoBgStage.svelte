@@ -117,9 +117,15 @@
             <button
               type="button"
               onpointerdown={(e) => e.stopPropagation()}
+              onclick={() => { showOverlayControls = false; talk.openBgPhotoLightbox(); }}
+              class="cursor-pointer rounded-full bg-black/65 px-3 py-1.5 text-[12.5px] font-bold text-white backdrop-blur hover:bg-black/85"
+            >크게 보기</button>
+            <button
+              type="button"
+              onpointerdown={(e) => e.stopPropagation()}
               onclick={() => fileInputEl?.click()}
               class="cursor-pointer rounded-full bg-black/65 px-3 py-1.5 text-[12.5px] font-bold text-white backdrop-blur hover:bg-black/85"
-            >사진 변경</button>
+            >변경</button>
             <button
               type="button"
               onpointerdown={(e) => e.stopPropagation()}

@@ -165,6 +165,7 @@ interface NativeBridge {
   startHardwareNfcHost?: (token: string) => void;
   stopHardwareNfc?: () => void;
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
+  shareFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   vibrateTap?: () => void;
 }
 
@@ -308,6 +309,8 @@ class GroundTalkStore {
   roomOpenedSeq = $state<number>(0);
   bgPhoto = $state<BgPhotoState | null>(null);
   fileSending = $state<boolean>(false);
+  imeOpen = $state<boolean>(false);
+  lightboxPhoto = $state<{ file: TalkFilePayload; dataUrl: string } | null>(null);
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -530,6 +533,10 @@ class GroundTalkStore {
         __gtOnNativeNfcStatus?: (msg: string) => void;
         __gtOnAppResume?: () => void;
         __gtOnDeepLinkPcCode?: (code: string) => void;
+        __gtOnImeState?: (open: boolean) => void;
+      };
+      w.__gtOnImeState = (open: boolean) => {
+        this.imeOpen = Boolean(open);
       };
       w.__gtOnNativeNfcStatus = () => {};
       w.__gtOnNativeNfcServed = (tok: string) => {
@@ -656,13 +663,45 @@ class GroundTalkStore {
     if (this.isPcMirrorMode) return;
     try {
       const { dataUrl } = await compressImageToDataUrl(file, 1600, 0.88);
-      this.bgPhoto = { dataUrl, panX: 0, panY: 0, scale: 1 };
-      const key = await this.ensureVaultKey();
-      await idbSet(BG_PHOTO_IDB_KEY, await encryptJson(key, this.bgPhoto));
-      this.showToast('사진 배경이 적용되었습니다');
+      await this.setBackgroundPhotoFromDataUrl(dataUrl);
+      this.showToast('사진이 상단에 올라갔습니다');
     } catch {
       this.showToast('사진을 불러오지 못했습니다');
     }
+  }
+
+  async setBackgroundPhotoFromDataUrl(dataUrl: string) {
+    if (this.isPcMirrorMode || !dataUrl) return;
+    this.bgPhoto = { dataUrl, panX: 0, panY: 0, scale: 1 };
+    try {
+      const key = await this.ensureVaultKey();
+      await idbSet(BG_PHOTO_IDB_KEY, await encryptJson(key, this.bgPhoto));
+    } catch {}
+  }
+
+  openPhotoLightbox(file: TalkFilePayload) {
+    if (!file?.dataB64) return;
+    this.lightboxPhoto = {
+      file,
+      dataUrl: `data:${file.mime || 'image/jpeg'};base64,${file.dataB64}`,
+    };
+  }
+
+  openBgPhotoLightbox() {
+    if (!this.bgPhoto?.dataUrl) return;
+    const parts = this.bgPhoto.dataUrl.split(',');
+    const mimeMatch = (parts[0] || '').match(/data:([^;]+)/);
+    const mime = mimeMatch?.[1] || 'image/jpeg';
+    const dataB64 = parts[1] || '';
+    const size = Math.round((dataB64.length * 3) / 4);
+    this.lightboxPhoto = {
+      file: { name: 'GroundTalk_photo.jpg', mime, size, dataB64 },
+      dataUrl: this.bgPhoto.dataUrl,
+    };
+  }
+
+  closePhotoLightbox() {
+    this.lightboxPhoto = null;
   }
 
   updateBackgroundPhotoTransform(panX: number, panY: number, scale: number, persist: boolean) {
@@ -777,6 +816,9 @@ class GroundTalkStore {
     ];
     // Re-sort room to top cleanly on new message
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+    if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
+      this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
+    }
     await this.persistVault();
   }
 
@@ -859,6 +901,8 @@ class GroundTalkStore {
           size: comp.size,
           dataB64: comp.dataB64,
         };
+        // Automatically float the uploaded photo up to the top 50% stage!
+        await this.setBackgroundPhotoFromDataUrl(comp.dataUrl);
       } else {
         const dataB64 = await readFileAsBase64(rawFile);
         filePayload = {
@@ -930,6 +974,29 @@ class GroundTalkStore {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch {
       this.showToast('파일 저장 실패');
+    }
+  }
+
+  async exportFile(file: TalkFilePayload) {
+    const native = this.getNative();
+    if (native?.shareFileBase64) {
+      const ok = native.shareFileBase64(file.name, file.mime, file.dataB64);
+      if (!ok) this.showToast('내보내기 실패');
+      return;
+    }
+    try {
+      const bin = atob(file.dataB64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const f = new File([bytes], file.name || 'file', { type: file.mime || 'application/octet-stream' });
+      const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+      if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [f] }))) {
+        await nav.share({ files: [f], title: file.name });
+        return;
+      }
+      this.saveReceivedFile(file);
+    } catch {
+      // User cancelled share sheet
     }
   }
 

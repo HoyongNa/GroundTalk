@@ -24,7 +24,9 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -187,7 +189,41 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             }
         }
 
-        setContentView(webView)
+        val rootBox = FrameLayout(this).apply {
+            setBackgroundColor(Color.WHITE)
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            setOnApplyWindowInsetsListener { v, insets ->
+                val top: Int
+                val bottom: Int
+                val imeVisible: Boolean
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val sys = insets.getInsets(WindowInsets.Type.systemBars())
+                    val ime = insets.getInsets(WindowInsets.Type.ime())
+                    top = sys.top
+                    bottom = maxOf(sys.bottom, ime.bottom)
+                    imeVisible = insets.isVisible(WindowInsets.Type.ime()) && ime.bottom > sys.bottom + 40
+                } else {
+                    @Suppress("DEPRECATION")
+                    top = insets.systemWindowInsetTop
+                    @Suppress("DEPRECATION")
+                    bottom = insets.systemWindowInsetBottom
+                    imeVisible = bottom > (resources.displayMetrics.density * 120).toInt()
+                }
+                v.setPadding(0, top, 0, bottom)
+                if (this@MainActivity::webView.isInitialized) {
+                    webView.evaluateJavascript("window.__gtOnImeState && window.__gtOnImeState($imeVisible)", null)
+                }
+                insets
+            }
+        }
+
+        setContentView(rootBox)
         webView.loadUrl("https://$ASSET_HOST/")
     }
 
@@ -500,6 +536,37 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     FileOutputStream(File(dir, safeName)).use { it.write(bytes) }
                     true
                 }
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun shareFileBase64(filename: String?, mime: String?, b64: String?): Boolean {
+            val safeName = (filename ?: "groundtalk_file.jpg").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
+            val safeMime = (mime ?: "application/octet-stream").take(64)
+            val rawB64 = b64 ?: return false
+            return try {
+                val bytes = Base64.decode(rawB64, Base64.DEFAULT)
+                val shareDir = File(cacheDir, "share").apply { mkdirs() }
+                // Keep share cache clean (max 8 recent ephemeral files)
+                shareDir.listFiles()?.sortedBy { it.lastModified() }?.dropLast(7)?.forEach { it.delete() }
+                val outFile = File(shareDir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                val uri = Uri.Builder()
+                    .scheme("content")
+                    .authority(GroundTalkShareProvider.AUTHORITY)
+                    .appendPath(safeName)
+                    .build()
+                runOnUiThread {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = safeMime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(sendIntent, "내보내기"))
+                }
+                true
             } catch (_: Throwable) {
                 false
             }

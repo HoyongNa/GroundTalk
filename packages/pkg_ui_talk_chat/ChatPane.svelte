@@ -201,34 +201,40 @@
             {#if m.file.mime.startsWith('image/')}
               <button
                 type="button"
-                onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                class="max-w-[78%] cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 text-left transition active:scale-[0.98]"
-                title="눌러서 저장"
+                onclick={() => m.file && talk.openPhotoLightbox(m.file)}
+                class="max-w-[76%] cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 text-left transition active:scale-[0.98]"
+                title="눌러서 크게 보기"
               >
                 <img
                   src={`data:${m.file.mime};base64,${m.file.dataB64}`}
                   alt={m.file.name}
-                  class="max-h-[280px] w-full object-cover"
+                  class="max-h-[240px] w-full object-cover"
                 />
-                <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px] font-semibold text-zinc-600">
-                  <span class="truncate">{m.file.name}</span>
-                  <span class="shrink-0 text-zinc-900">저장</span>
-                </div>
               </button>
             {:else}
-              <button
-                type="button"
-                onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                class={`flex max-w-[85%] cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-left transition active:scale-[0.98] ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950 hover:bg-zinc-100'}`}
-              >
-                <span class="text-[22px] leading-none">📎</span>
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-[14.5px] font-bold">{m.file.name}</div>
-                  <div class={`text-[12px] ${m.sender === 'me' ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {formatBytes(m.file.size)} · 눌러서 저장
+              <div class={`flex max-w-[88%] flex-col gap-2 rounded-2xl border px-4 py-3 ${m.sender === 'me' ? 'border-zinc-900 bg-zinc-950 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-950'}`}>
+                <div class="flex items-center gap-2.5">
+                  <span class="text-[20px] leading-none">📎</span>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-[14.5px] font-bold">{m.file.name}</div>
+                    <div class={`text-[12px] ${m.sender === 'me' ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {formatBytes(m.file.size)}
+                    </div>
                   </div>
                 </div>
-              </button>
+                <div class="flex items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onclick={() => m.file && talk.saveReceivedFile(m.file)}
+                    class={`flex-1 cursor-pointer rounded-xl py-1.5 text-[12.5px] font-bold ${m.sender === 'me' ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white border border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}
+                  >저장</button>
+                  <button
+                    type="button"
+                    onclick={() => m.file && talk.exportFile(m.file)}
+                    class={`flex-1 cursor-pointer rounded-xl py-1.5 text-[12.5px] font-bold ${m.sender === 'me' ? 'bg-white text-zinc-950 hover:bg-zinc-200' : 'bg-zinc-950 text-white hover:bg-zinc-800'}`}
+                  >내보내기</button>
+                </div>
+              </div>
             {/if}
           {:else}
             <div class={`gt-msg-text max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-950'}`}>
