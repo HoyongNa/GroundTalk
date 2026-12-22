@@ -19,6 +19,7 @@
   let containerHeight = $state(560);
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
+  let inputEl = $state<HTMLTextAreaElement | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let bgPhotoInputEl = $state<HTMLInputElement | null>(null);
   let bgEditSlot = $state<'top' | 'bottom'>('top');
@@ -122,9 +123,14 @@
 
   async function submit() {
     const txt = draft.trim();
-    if (!txt || !room) return;
+    if (!txt || !room) {
+      inputEl?.focus({ preventScroll: true });
+      return;
+    }
     draft = '';
     showEmoticons = false;
+    inputEl?.focus({ preventScroll: true });
+    requestAnimationFrame(() => inputEl?.focus({ preventScroll: true }));
     await talk.sendMessage(txt, room.id);
   }
 
@@ -424,6 +430,7 @@
         {/if}
 
         <textarea
+          bind:this={inputEl}
           rows="1"
           bind:value={draft}
           onkeydown={handleKey}
@@ -435,26 +442,35 @@
           class="gt-composer-field gt-msg-text max-h-28 min-h-[40px] flex-1 resize-none px-3.5 py-1.5 !leading-[1.42] text-[#111113] outline-none"
         ></textarea>
 
-        {#if hasText}
-          <button
-            type="button"
-            onclick={submit}
-            aria-label="전송"
-            class="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] transition hover:bg-zinc-800 active:scale-95"
-          >
+        <button
+          type="button"
+          tabindex="-1"
+          onpointerdown={(e) => { if (hasText) e.preventDefault(); }}
+          onmousedown={(e) => { if (hasText) e.preventDefault(); }}
+          onclick={() => {
+            if (hasText) {
+              submit();
+            } else {
+              showEmoticons = !showEmoticons;
+              if (showEmoticons) inputEl?.blur();
+            }
+          }}
+          aria-label={hasText ? '전송' : '이모티콘'}
+          class={`flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${
+            hasText
+              ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] hover:bg-zinc-800'
+              : showEmoticons
+                ? 'bg-[#111113] text-white'
+                : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'
+          }`}
+          style={hasText || showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+        >
+          {#if hasText}
             <TalkIcons name="send" size={17} />
-          </button>
-        {:else}
-          <button
-            type="button"
-            onclick={() => { showEmoticons = !showEmoticons; }}
-            aria-label="이모티콘"
-            class={`flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${showEmoticons ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'}`}
-            style={showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-          >
+          {:else}
             <TalkIcons name="smile" size={19} />
-          </button>
-        {/if}
+          {/if}
+        </button>
       </div>
     </div>
   </div>
