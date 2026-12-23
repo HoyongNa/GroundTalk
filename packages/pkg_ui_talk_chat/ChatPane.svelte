@@ -29,7 +29,23 @@
   let directMode = $derived(room && !talk.isPcMirrorMode && !isSelfRoom ? talk.getRoomDirectMode(room.id) : 'none');
   let isBleLive = $derived(directMode !== 'none');
   let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && 'biometricLock' in room && room.biometricLock));
+  let isLiveAudioInThisRoom = $derived(
+    Boolean(
+      room &&
+      !talk.isPcMirrorMode &&
+      talk.liveRoomId === room.id &&
+      (talk.liveAudioSending || talk.livePeerAudio?.roomId === room.id)
+    )
+  );
   let isLiveInThisRoom = $derived(
+    Boolean(
+      room &&
+      !talk.isPcMirrorMode &&
+      talk.liveRoomId === room.id &&
+      (talk.liveCamSending || talk.liveGpsSending || talk.liveAudioSending || talk.livePeerFrame?.roomId === room.id || talk.livePeerLoc?.roomId === room.id || talk.livePeerAudio?.roomId === room.id)
+    )
+  );
+  let isVisualLiveInThisRoom = $derived(
     Boolean(
       room &&
       !talk.isPcMirrorMode &&
@@ -115,7 +131,7 @@
   });
 
   $effect(() => {
-    if (isLiveInThisRoom && splitRatio < 0.28) {
+    if (isVisualLiveInThisRoom && splitRatio < 0.28) {
       splitterRef?.glideTo(0.5, 0);
     }
   });
@@ -447,6 +463,24 @@
                 type="button"
                 onclick={() => {
                   showRoomMenu = false;
+                  if (talk.liveAudioSending && talk.liveRoomId === room.id) talk.stopLiveAudio(true);
+                  else talk.startLiveAudio(room.id);
+                }}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
+                  <TalkIcons name="mic" size={14} class={talk.liveAudioSending && talk.liveRoomId === room.id ? 'text-emerald-600' : ''} />
+                  <span>실시간 음성 (라이브)</span>
+                </span>
+                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveAudioSending && talk.liveRoomId === room.id ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'}`}>
+                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onclick={() => {
+                  showRoomMenu = false;
                   if (talk.liveCamSending && talk.liveRoomId === room.id) talk.stopLiveCamera(true);
                   else talk.startLiveCamera(room.id);
                 }}
@@ -537,7 +571,7 @@
         <span class="flex min-w-0 items-center gap-2 truncate">
           <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-500"></span>
           <span class="truncate">
-            {talk.pendingLiveOffer.senderName}님이 실시간 {talk.pendingLiveOffer.kind === 'cam' ? '카메라' : '위치'}를 공유 중입니다
+            {talk.pendingLiveOffer.senderName}님이 실시간 {talk.pendingLiveOffer.kind === 'cam' ? '카메라' : talk.pendingLiveOffer.kind === 'aud' ? '음성' : '위치'}를 공유 중입니다
           </span>
         </span>
         <div class="flex shrink-0 items-center gap-1.5">
@@ -552,6 +586,42 @@
             class="h-7 cursor-pointer rounded-full bg-white px-2.5 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-100"
             style="border: var(--gt-px) solid var(--gt-line-strong);"
           >거절</button>
+        </div>
+      </div>
+    {/if}
+
+    {#if isLiveAudioInThisRoom}
+      {@const peerLvl = talk.livePeerAudio?.roomId === room.id ? talk.livePeerAudio.level : 0}
+      {@const barPct = Math.max(8, Math.min(100, Math.round(Math.max(talk.liveSelfMicLevel, peerLvl) * 100)))}
+      <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-2 bg-emerald-50/90 px-3.5 py-1.5 text-[12px] font-semibold text-emerald-950">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"></span>
+          <span class="truncate">
+            {talk.liveAudioSending && talk.livePeerAudio ? '양방향 실시간 음성' : talk.liveAudioSending ? '내 음성 송출 중' : `${talk.livePeerAudio?.senderName || '상대'} 음성 수신 중`}
+          </span>
+          <div class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-emerald-200/80">
+            <div class="h-full rounded-full bg-emerald-500 transition-[width] duration-75" style={`width: ${barPct}%;`}></div>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onclick={() => (talk.liveAudioSending ? talk.stopLiveAudio(true) : talk.startLiveAudio(room.id))}
+            class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition ${talk.liveAudioSending ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}`}
+            style={talk.liveAudioSending ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+          >
+            <TalkIcons name={talk.liveAudioSending ? 'mic' : 'mic_off'} size={12} />
+            <span>{talk.liveAudioSending ? '마이크 ON' : '마이크 켜기'}</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => talk.toggleLiveAudioMute()}
+            class={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition ${talk.liveAudioMuted ? 'bg-slate-300 text-slate-600' : 'bg-white text-emerald-700'}`}
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+            title={talk.liveAudioMuted ? '음소거 해제' : '스피커 음소거'}
+          >
+            <TalkIcons name="volume" size={13} />
+          </button>
         </div>
       </div>
     {/if}

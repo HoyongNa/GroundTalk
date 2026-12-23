@@ -8,11 +8,14 @@
  *   Cloudflare/5G delivery with zero proxy buffering.
  */
 import {
+  b64uToBytes,
   buildHashChainedPayload,
   bytesToB64u,
+  decodeMuLawChunk,
   decryptJson,
   deriveMirrorAesKey,
   deriveUnifiedRoomFromEcdh,
+  encodeMuLawChunk,
   encryptJson,
   generateEcdhPair,
   generateFreshRoomKeys,
@@ -383,7 +386,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.10.0';
+  appVersion = '3.11.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -408,16 +411,20 @@ class GroundTalkStore {
     nearbyCount: 0,
   });
 
-  // 1:1 Single-Room Exclusive Live Video Talk & Live Tactical GPS Sharing (Strictly Volatile RAM, 0B Disk)
+  // 1:1 Single-Room Exclusive Live Voice, Video Talk & Navigation GPS Sharing (Strictly Volatile RAM, 0B Disk)
   liveRoomId = $state<string>('');
   liveCamSending = $state<boolean>(false);
   liveCamFacing = $state<'environment' | 'user'>('environment');
   liveGpsSending = $state<boolean>(false);
+  liveAudioSending = $state<boolean>(false);
+  liveAudioMuted = $state<boolean>(false);
+  liveSelfMicLevel = $state<number>(0);
+  livePeerAudio = $state<{ roomId: string; senderName: string; level: number; ts: number } | null>(null);
   liveSelfFrame = $state<string>('');
   livePeerFrame = $state<{ roomId: string; dataUrl: string; senderName: string; ts: number } | null>(null);
   liveSelfLoc = $state<{ lat: number; lon: number; acc: number; speed: number | null; heading: number | null; ts: number } | null>(null);
   livePeerLoc = $state<{ roomId: string; lat: number; lon: number; acc: number; speed: number | null; heading: number | null; senderName: string; ts: number } | null>(null);
-  pendingLiveOffer = $state<{ roomId: string; senderName: string; kind: 'cam' | 'gps'; ts: number } | null>(null);
+  pendingLiveOffer = $state<{ roomId: string; senderName: string; kind: 'cam' | 'gps' | 'aud'; ts: number } | null>(null);
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -462,6 +469,14 @@ class GroundTalkStore {
   private liveCamTimer: ReturnType<typeof setTimeout> | null = null;
   private liveGpsWatchId: number | null = null;
   private lastGpsSentAt = 0;
+  private liveAudStream: MediaStream | null = null;
+  private liveAudCapCtx: AudioContext | null = null;
+  private liveAudCapSrc: MediaStreamAudioSourceNode | null = null;
+  private liveAudCapProc: ScriptProcessorNode | null = null;
+  private liveAudPlayCtx: AudioContext | null = null;
+  private liveAudPlayCursor = 0;
+  private liveAudPeerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveAudVoiceTailUntil = 0;
   private lastBackgroundAt = 0;
   private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
   private pendingBioRoomId: string | null = null;
@@ -685,7 +700,7 @@ class GroundTalkStore {
     }
   }
 
-  private async sendLiveStopSignal(roomId: string, media: 'cam' | 'gps' | 'all') {
+  private async sendLiveStopSignal(roomId: string, media: 'cam' | 'gps' | 'aud' | 'all') {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.isSelf || !room.secretB64 || !room.mailboxId) return;
     try {
@@ -698,6 +713,174 @@ class GroundTalkStore {
       });
       this.deliverLiveBlob(room, blob);
     } catch {}
+  }
+
+  private ensureAudioPlayCtx(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    if (!this.liveAudPlayCtx || this.liveAudPlayCtx.state === 'closed') {
+      this.liveAudPlayCtx = new Ctx();
+      this.liveAudPlayCursor = 0;
+    }
+    if (this.liveAudPlayCtx.state === 'suspended') {
+      this.liveAudPlayCtx.resume().catch(() => {});
+    }
+    return this.liveAudPlayCtx;
+  }
+
+  private playPeerRawAudio(ulawBytes: Uint8Array, sampleRate: number) {
+    if (this.liveAudioMuted || ulawBytes.length === 0) return;
+    const ctx = this.ensureAudioPlayCtx();
+    if (!ctx) return;
+    try {
+      const sr = Math.max(8000, Math.min(24000, sampleRate || 12000));
+      const pcm = decodeMuLawChunk(ulawBytes);
+      const buf = ctx.createBuffer(1, pcm.length, sr);
+      buf.getChannelData(0).set(pcm);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      const now = ctx.currentTime;
+      // Smooth 35ms jitter buffer; auto-snap back if network hiccup > 320ms so voice latency never drifts!
+      if (this.liveAudPlayCursor < now + 0.01 || this.liveAudPlayCursor > now + 0.35) {
+        this.liveAudPlayCursor = now + 0.035;
+      }
+      src.start(this.liveAudPlayCursor);
+      this.liveAudPlayCursor += buf.duration;
+    } catch {}
+  }
+
+  async startLiveAudio(roomId: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf) return;
+    if (this.liveRoomId && this.liveRoomId !== roomId) {
+      this.stopAllLive(true);
+    }
+    this.stopLiveAudio(false);
+    this.liveRoomId = roomId;
+    this.pendingLiveOffer = null;
+    this.ensureAudioPlayCtx();
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+        video: false,
+      });
+      this.liveAudStream = stream;
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) throw new Error('no_audio_ctx');
+      const capCtx = new Ctx();
+      if (capCtx.state === 'suspended') await capCtx.resume();
+      this.liveAudCapCtx = capCtx;
+      const src = capCtx.createMediaStreamSource(stream);
+      this.liveAudCapSrc = src;
+
+      const TARGET_SR = 12000;
+      const CHUNK_SAMPLES = 1200; // 100ms raw voice packets (~1.2 KB μ-law -> ultra-low latency!)
+      const ratio = capCtx.sampleRate / TARGET_SR;
+      const accum = new Float32Array(CHUNK_SAMPLES);
+      let accumIdx = 0;
+      let phase = 0;
+
+      // Silent sink keeps ScriptProcessor ticking with zero local mic loopback echo
+      const zeroGain = capCtx.createGain();
+      zeroGain.gain.value = 0;
+      const proc = capCtx.createScriptProcessor(2048, 1, 1);
+      this.liveAudCapProc = proc;
+
+      proc.onaudioprocess = (ev) => {
+        if (!this.liveAudioSending || this.liveRoomId !== roomId) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        while (phase < input.length) {
+          const idx0 = Math.floor(phase);
+          const idx1 = Math.min(input.length - 1, idx0 + 1);
+          const frac = phase - idx0;
+          accum[accumIdx++] = input[idx0] * (1 - frac) + input[idx1] * frac;
+          phase += ratio;
+          if (accumIdx >= CHUNK_SAMPLES) {
+            const chunk = accum.slice(0, CHUNK_SAMPLES);
+            accumIdx = 0;
+            let sumSq = 0;
+            for (let i = 0; i < chunk.length; i++) sumSq += chunk[i] * chunk[i];
+            const rms = Math.sqrt(sumSq / chunk.length);
+            const lvl = Math.min(1, rms * 7.5);
+            this.liveSelfMicLevel = lvl;
+            const now = Date.now();
+            if (rms >= 0.0045) this.liveAudVoiceTailUntil = now + 380;
+            if (now <= this.liveAudVoiceTailUntil) {
+              const ulaw = encodeMuLawChunk(chunk);
+              const audB64 = bytesToB64u(ulaw);
+              const rm = this.rooms.find((r) => r.id === roomId);
+              if (rm && rm.secretB64) {
+                sealLiveFrame(rm.secretB64, rm.mailboxId, this.myDeviceId, {
+                  kind: 'live_aud',
+                  senderId: this.myDeviceId,
+                  senderName: this.myAlias || '나',
+                  ts: now,
+                  audB64,
+                  sr: TARGET_SR,
+                  rms: Math.round(lvl * 100) / 100,
+                }).then((blob) => {
+                  if (this.liveAudioSending && this.liveRoomId === roomId) {
+                    this.deliverLiveBlob(rm, blob);
+                  }
+                }).catch(() => {});
+              }
+            }
+          }
+        }
+        phase -= input.length;
+      };
+
+      src.connect(proc);
+      proc.connect(zeroGain);
+      zeroGain.connect(capCtx.destination);
+      this.liveAudioSending = true;
+      this.liveAudVoiceTailUntil = Date.now() + 500;
+      this.showToast('실시간 음성 전송 시작');
+    } catch {
+      this.stopLiveAudio(false);
+      this.showToast('마이크 권한을 허용해 주세요');
+    }
+  }
+
+  toggleLiveAudioMute() {
+    this.liveAudioMuted = !this.liveAudioMuted;
+    this.showToast(this.liveAudioMuted ? '상대 음성 음소거' : '상대 음성 켜짐');
+  }
+
+  stopLiveAudio(sendSignal = true) {
+    const rid = this.liveRoomId;
+    const wasSending = this.liveAudioSending;
+    this.liveAudioSending = false;
+    this.liveSelfMicLevel = 0;
+    try { this.liveAudCapProc?.disconnect(); } catch {}
+    try { this.liveAudCapSrc?.disconnect(); } catch {}
+    this.liveAudCapProc = null;
+    this.liveAudCapSrc = null;
+    if (this.liveAudCapCtx) {
+      try { this.liveAudCapCtx.close(); } catch {}
+      this.liveAudCapCtx = null;
+    }
+    if (this.liveAudStream) {
+      for (const tr of this.liveAudStream.getTracks()) {
+        try { tr.stop(); } catch {}
+      }
+      this.liveAudStream = null;
+    }
+    if (sendSignal && wasSending && rid) {
+      this.sendLiveStopSignal(rid, 'aud').catch(() => {});
+    }
+    if (!this.liveCamSending && !this.liveGpsSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
+      this.liveRoomId = '';
+    }
   }
 
   async startLiveCamera(roomId: string) {
@@ -816,7 +999,7 @@ class GroundTalkStore {
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'cam').catch(() => {});
     }
-    if (!this.liveGpsSending && !this.livePeerFrame && !this.livePeerLoc) {
+    if (!this.liveGpsSending && !this.liveAudioSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
       this.liveRoomId = '';
     }
   }
@@ -898,7 +1081,7 @@ class GroundTalkStore {
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'gps').catch(() => {});
     }
-    if (!this.liveCamSending && !this.livePeerFrame && !this.livePeerLoc) {
+    if (!this.liveCamSending && !this.liveAudioSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
       this.liveRoomId = '';
     }
   }
@@ -909,6 +1092,7 @@ class GroundTalkStore {
     }
     this.liveRoomId = roomId;
     this.pendingLiveOffer = null;
+    this.ensureAudioPlayCtx();
     this.showToast('실시간 수신이 허용되었습니다');
   }
 
@@ -918,9 +1102,12 @@ class GroundTalkStore {
 
   stopAllLive(sendSignal = true) {
     const rid = this.liveRoomId;
-    const hadAny = this.liveCamSending || this.liveGpsSending;
+    const hadAny = this.liveCamSending || this.liveGpsSending || this.liveAudioSending;
     this.stopLiveCamera(false);
     this.stopLiveGps(false);
+    this.stopLiveAudio(false);
+    if (this.liveAudPeerIdleTimer) { clearTimeout(this.liveAudPeerIdleTimer); this.liveAudPeerIdleTimer = null; }
+    this.livePeerAudio = null;
     this.livePeerFrame = null;
     this.livePeerLoc = null;
     this.pendingLiveOffer = null;
@@ -1944,6 +2131,9 @@ class GroundTalkStore {
         if (this.livePeerLoc?.roomId === roomId && (live.media === 'gps' || live.media === 'all')) {
           this.livePeerLoc = null;
         }
+        if (this.livePeerAudio?.roomId === roomId && (live.media === 'aud' || live.media === 'all')) {
+          this.livePeerAudio = null;
+        }
         if (this.pendingLiveOffer?.roomId === roomId) this.pendingLiveOffer = null;
         return;
       }
@@ -1951,7 +2141,7 @@ class GroundTalkStore {
         this.pendingLiveOffer = {
           roomId,
           senderName: live.senderName || room.name,
-          kind: live.kind === 'live_cam' ? 'cam' : 'gps',
+          kind: live.kind === 'live_cam' ? 'cam' : live.kind === 'live_aud' ? 'aud' : 'gps',
           ts: live.ts || Date.now(),
         };
         return;
@@ -1974,6 +2164,20 @@ class GroundTalkStore {
           senderName: live.senderName || room.name,
           ts: live.ts || Date.now(),
         };
+      } else if (live.kind === 'live_aud' && live.audB64) {
+        this.livePeerAudio = {
+          roomId,
+          senderName: live.senderName || room.name,
+          level: typeof live.rms === 'number' ? live.rms : 0.4,
+          ts: live.ts || Date.now(),
+        };
+        if (this.liveAudPeerIdleTimer) clearTimeout(this.liveAudPeerIdleTimer);
+        this.liveAudPeerIdleTimer = setTimeout(() => {
+          if (this.livePeerAudio && Date.now() - this.livePeerAudio.ts > 2800) {
+            this.livePeerAudio = { ...this.livePeerAudio, level: 0 };
+          }
+        }, 3000);
+        this.playPeerRawAudio(b64uToBytes(live.audB64), live.sr || 12000);
       }
       return;
     }
@@ -2036,7 +2240,7 @@ class GroundTalkStore {
         this.rooms = [cloned, ...this.rooms];
         this.syncNativeMailboxWatch();
         this.connectAllMailboxes();
-        this.schedulePersistVault();
+        await this.persistVault();
         this.showToast(`'${forkName}' 단체방이 생성되었습니다`, 3600);
         this.notifyPeerMessage(cloned, { ...payload, text: `${payload.senderName || room.name}님이 새 단체방을 복제했습니다` });
       }
@@ -2493,8 +2697,12 @@ class GroundTalkStore {
     room.ratchetSend = sealed.nextState;
 
     await this.openNewRoom(forkName, fresh);
-    this.deliverSealedBlob(room, sealed.blob).catch(() => {});
-    this.showToast(`'${forkName}' 복제 완료 · 초대할 지인과 NFC 터치하세요`, 4200);
+    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
+    if (!lanSent && !bleSent && !relayOk) {
+      this.showToast(`'${forkName}' 생성됨 (상대 전달 지연 — 네트워크 확인)`, 4000);
+    } else {
+      this.showToast(`'${forkName}' 복제 완료 · 상대방에도 방이 생성됩니다`, 4200);
+    }
     // Immediately arm NFC room invite on the newly cloned group room for 1-touch friend introduction!
     if (this.activeRoomId) {
       this.startRoomInviteNfc(this.activeRoomId).catch(() => {});

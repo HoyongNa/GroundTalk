@@ -27,7 +27,10 @@
     | 'copy'
     | 'video'
     | 'pin'
-    | 'flip';
+    | 'flip'
+    | 'mic'
+    | 'mic_off'
+    | 'volume';
 
   interface Props {
     name: IconName;
@@ -173,5 +176,19 @@
 {:else if name === 'flip'}
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M17 4l3 3-3 3M20 7H9a5 5 0 00-5 5v1M7 20l-3-3 3-3M4 17h11a5 5 0 005-5v-1" />
+  </svg>
+{:else if name === 'mic'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M8.5 21h7" />
+  </svg>
+{:else if name === 'mic_off'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M9 5a3 3 0 016 0v5M5.5 11.5a6.5 6.5 0 0010.8 4.9M12 18v3M8.5 21h7M4 4l16 16" />
+  </svg>
+{:else if name === 'volume'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M11 5L6 9H3v6h3l5 4V5z" />
+    <path d="M15.5 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" />
   </svg>
 {/if}

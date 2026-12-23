@@ -125,7 +125,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 390
+        private const val CURRENT_APK_VERSION_CODE = 400
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -218,18 +218,29 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
                     val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                    if (!wantsVideo) {
+                    val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (!wantsVideo && !wantsAudio) {
                         request.deny()
                         return
                     }
                     runOnUiThread {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                            checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
-                        ) {
+                        val needed = ArrayList<String>()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            if (wantsVideo && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                needed.add(Manifest.permission.CAMERA)
+                            }
+                            if (wantsAudio && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                needed.add(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                        if (needed.isNotEmpty()) {
                             pendingCameraPermReq = request
-                            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+                            requestPermissions(needed.toTypedArray(), REQ_CAMERA)
                         } else {
-                            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                            val grantedRes = ArrayList<String>()
+                            if (wantsVideo) grantedRes.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                            if (wantsAudio) grantedRes.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                            request.grant(grantedRes.toTypedArray())
                         }
                     }
                 }
@@ -905,8 +916,19 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             val req = pendingCameraPermReq
             pendingCameraPermReq = null
             if (req != null) {
-                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                val grantedRes = ArrayList<String>()
+                if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                ) {
+                    grantedRes.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                }
+                if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                ) {
+                    grantedRes.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                }
+                if (grantedRes.isNotEmpty()) {
+                    req.grant(grantedRes.toTypedArray())
                 } else {
                     req.deny()
                 }

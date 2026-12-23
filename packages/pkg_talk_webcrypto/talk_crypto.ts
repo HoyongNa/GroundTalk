@@ -506,7 +506,7 @@ const GTL_PREFIX = 'GTL.';
 const liveKeyCache = new Map<string, CryptoKey>();
 
 export interface LiveTelemetryPayload {
-  kind: 'live_cam' | 'live_loc' | 'live_stop';
+  kind: 'live_cam' | 'live_loc' | 'live_aud' | 'live_stop';
   senderId: string;
   senderName?: string;
   ts: number;
@@ -519,7 +519,47 @@ export interface LiveTelemetryPayload {
   acc?: number;
   speed?: number | null;
   heading?: number | null;
-  media?: 'cam' | 'gps' | 'all';
+  audB64?: string;
+  sr?: number;
+  rms?: number;
+  media?: 'cam' | 'gps' | 'aud' | 'all';
+}
+
+/* ── 0-Codec Raw G.711 μ-law 8-bit Audio Helpers (12 kHz = ~12 KB/s, 100% Packet-Independent!) ── */
+const MULAW_BIAS = 0x84;
+const MULAW_CLIP = 32635;
+
+export function encodeMuLawChunk(pcm: Float32Array): Uint8Array {
+  const out = new Uint8Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) {
+    let s = Math.max(-1, Math.min(1, pcm[i])) * 32767;
+    let sign = 0;
+    if (s < 0) {
+      sign = 0x80;
+      s = -s;
+    }
+    if (s > MULAW_CLIP) s = MULAW_CLIP;
+    let sample = (s | 0) + MULAW_BIAS;
+    let exp = 7;
+    for (let mask = 0x4000; exp > 0 && (sample & mask) === 0; exp--, mask >>= 1) {}
+    const mantissa = (sample >> (exp + 3)) & 0x0f;
+    out[i] = ~(sign | (exp << 4) | mantissa) & 0xff;
+  }
+  return out;
+}
+
+export function decodeMuLawChunk(ulaw: Uint8Array): Float32Array {
+  const out = new Float32Array(ulaw.length);
+  for (let i = 0; i < ulaw.length; i++) {
+    const u = (~ulaw[i]) & 0xff;
+    const sign = u & 0x80;
+    const exp = (u >> 4) & 0x07;
+    const mantissa = u & 0x0f;
+    let sample = (((mantissa << 3) + MULAW_BIAS) << exp) - MULAW_BIAS;
+    if (sign !== 0) sample = -sample;
+    out[i] = sample / 32768;
+  }
+  return out;
 }
 
 async function getLiveBucketKey(roomSecretB64: string, bucket: number): Promise<CryptoKey> {
@@ -652,8 +692,9 @@ export async function verifyHashChainedPayload(payload: TalkWirePayload): Promis
   const fileTag = payload.file ? `|${payload.file.name}|${payload.file.size}` : '';
   const ttlTag = typeof payload.ttlMs === 'number' ? `|ttl:${payload.ttlMs}` : '';
   const bgTag = payload.bgSlot ? `|bg:${payload.bgSlot}:${payload.bg ? `${payload.bg.kind}:${payload.bg.value.length}` : 'none'}` : '';
+  const forkTag = payload.forkMailboxId ? `|fork:${payload.forkMailboxId}` : '';
   const expected = await sha256Hex(
-    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}`
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}`
   );
   return expected === payload.msgHash;
 }
