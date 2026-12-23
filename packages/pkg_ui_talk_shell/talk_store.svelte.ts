@@ -232,6 +232,7 @@ interface NativeBridge {
   stopHardwareNfc?: () => void;
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   shareFileBase64?: (filename: string, mime: string, b64: string) => boolean;
+  installApkBase64?: (filename: string, b64: string) => boolean;
   installDownloadedUpdate?: () => boolean;
   getAppVersionCode?: () => number;
   getPendingUpdateVersion?: () => string;
@@ -431,7 +432,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.15.0';
+  appVersion = '3.15.1';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -2696,6 +2697,18 @@ class GroundTalkStore {
 
     const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
     if (!lanSent && !bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
+  }
+
+  installReceivedApk(file: TalkFilePayload) {
+    const native = this.getNative();
+    if (native?.installApkBase64) {
+      this.markExternalPicker();
+      const ok = native.installApkBase64(file.name, file.dataB64);
+      if (!ok) this.showToast('설치 파일을 열 수 없습니다');
+      return;
+    }
+    this.saveReceivedFile(file);
+    this.showToast('다운로드 폴더에 저장됨 · 상단 업데이트 후 바로 설치 가능', 3600);
   }
 
   saveReceivedFile(file: TalkFilePayload) {

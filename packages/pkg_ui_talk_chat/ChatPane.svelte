@@ -310,6 +310,11 @@
     return { kind: 'text', body: line };
   }
 
+  function splitTextLinks(txt: string): Array<{ text: string; isUrl: boolean }> {
+    const parts = txt.split(/(https?:\/\/[^\s]+)/g);
+    return parts.filter(Boolean).map((p) => ({ text: p, isUrl: /^https?:\/\/\S+$/.test(p) }));
+  }
+
   function fmtTime(ts: number): string {
     const d = new Date(ts);
     const h = d.getHours();
@@ -899,7 +904,18 @@
                   </div>
                 {:else}
                   <div class={`gt-msg-text max-w-[84%] px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}>
-                    {m.text}
+                    {#each splitTextLinks(m.text) as seg}
+                      {#if seg.isUrl}
+                        <a
+                          href={seg.text}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class={`break-all underline underline-offset-2 ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'text-white decoration-white/75' : 'text-blue-600 decoration-blue-300'}`}
+                        >{seg.text}</a>
+                      {:else}
+                        {seg.text}
+                      {/if}
+                    {/each}
                   </div>
                 {/if}
                 <span class={`mt-1 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>{fmtTime(m.ts)}</span>

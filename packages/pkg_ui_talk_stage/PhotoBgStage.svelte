@@ -48,6 +48,10 @@
     });
   });
 
+  function isApkFile(file: { name: string; mime: string }): boolean {
+    return file.name.toLowerCase().endsWith('.apk') || file.mime === 'application/vnd.android.package-archive';
+  }
+
   function formatBytes(n: number): string {
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -152,23 +156,43 @@
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                    class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
-                    style="border: var(--gt-px) solid var(--gt-line-strong);"
-                  >
-                    <TalkIcons name="download" size={13} />
-                    <span>저장</span>
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => m.file && talk.exportFile(m.file)}
-                    class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[12px] font-semibold text-white transition hover:bg-slate-700"
-                  >
-                    <TalkIcons name="share" size={13} />
-                    <span>내보내기</span>
-                  </button>
+                  {#if isApkFile(m.file)}
+                    <button
+                      type="button"
+                      onclick={() => m.file && talk.installReceivedApk(m.file)}
+                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-blue-600 text-[12px] font-bold text-white shadow-[0_2px_8px_rgba(37,99,235,0.24)] transition hover:bg-blue-500 active:scale-95"
+                    >
+                      <TalkIcons name="download" size={13} />
+                      <span>앱 설치</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => m.file && talk.saveReceivedFile(m.file)}
+                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                      style="border: var(--gt-px) solid var(--gt-line-strong);"
+                    >
+                      <TalkIcons name="file" size={13} />
+                      <span>저장</span>
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      onclick={() => m.file && talk.saveReceivedFile(m.file)}
+                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                      style="border: var(--gt-px) solid var(--gt-line-strong);"
+                    >
+                      <TalkIcons name="download" size={13} />
+                      <span>저장</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => m.file && talk.exportFile(m.file)}
+                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[12px] font-semibold text-white transition hover:bg-slate-700"
+                    >
+                      <TalkIcons name="share" size={13} />
+                      <span>내보내기</span>
+                    </button>
+                  {/if}
                 </div>
               </div>
             {/if}

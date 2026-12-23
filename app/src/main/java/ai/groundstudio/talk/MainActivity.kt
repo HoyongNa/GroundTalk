@@ -132,7 +132,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 420
+        private const val CURRENT_APK_VERSION_CODE = 421
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -145,6 +145,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     @Volatile private var lastUpdateCheckMs = 0L
     @Volatile private var pendingApkUpdateFile: File? = null
+    @Volatile private var pendingReceivedApkFile: File? = null
     @Volatile private var pendingApkVersionName: String = ""
     @Volatile private var pendingApkVersionCode: Int = 0
     @Volatile private var resumeInstallAfterSettings: Boolean = false
@@ -313,8 +314,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    val s = uri.toString()
-                    if (uri.host != ASSET_HOST && (s.endsWith(".apk") || s.contains("/releases/latest/download/"))) {
+                    if (uri.host != ASSET_HOST && (uri.scheme == "http" || uri.scheme == "https")) {
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {}
@@ -1148,18 +1148,24 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         if (resumeInstallAfterSettings) {
             resumeInstallAfterSettings = false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
-                launchPendingApkInstall()
+                val recvApk = pendingReceivedApkFile
+                if (recvApk != null && recvApk.exists()) {
+                    pendingReceivedApkFile = null
+                    launchApkFileInstall(recvApk)
+                } else {
+                    launchPendingApkInstall()
+                }
             }
         }
         checkAutoUpdateAsync(force = false)
     }
 
-    private fun launchPendingApkInstall(): Boolean {
-        val f = pendingApkUpdateFile ?: return false
-        if (!f.exists() || f.length() < 100_000L) return false
+    private fun launchApkFileInstall(f: File): Boolean {
+        if (!f.exists() || f.length() < 10_000L) return false
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                 resumeInstallAfterSettings = true
+                pendingReceivedApkFile = f
                 runOnUiThread {
                     val settingsIntent = Intent(
                         android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -1185,6 +1191,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun launchPendingApkInstall(): Boolean {
+        val f = pendingApkUpdateFile ?: return false
+        if (!f.exists() || f.length() < 100_000L) return false
+        return launchApkFileInstall(f)
     }
 
     private fun applyPrivacyScreenFlag(enabled: Boolean) {
@@ -1640,6 +1652,23 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     startActivity(Intent.createChooser(sendIntent, "내보내기"))
                 }
                 true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun installApkBase64(filename: String?, b64: String?): Boolean {
+            val base = (filename ?: "ground_app.apk").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
+            val safeName = if (base.lowercase().endsWith(".apk")) base else "$base.apk"
+            val rawB64 = b64 ?: return false
+            return try {
+                val bytes = Base64.decode(rawB64, Base64.DEFAULT)
+                if (bytes.size < 10_000) return false
+                val shareDir = File(cacheDir, "share").apply { mkdirs() }
+                val outFile = File(shareDir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                launchApkFileInstall(outFile)
             } catch (_: Throwable) {
                 false
             }

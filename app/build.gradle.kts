@@ -12,8 +12,8 @@ android {
         applicationId = "ai.groundstudio.talk"
         minSdk = 24
         targetSdk = 35
-        versionCode = 420
-        versionName = "3.14.0"
+        versionCode = 421
+        versionName = "3.15.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
