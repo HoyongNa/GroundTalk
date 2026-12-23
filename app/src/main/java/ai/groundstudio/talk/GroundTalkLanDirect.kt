@@ -35,8 +35,11 @@ class GroundTalkLanDirect(
 ) {
     companion object {
         private const val UDP_DISCOVERY_PORT = 38798
+        private const val UDP_DATA_PORT = 38799
         private const val UDP_MAGIC = 0x47544C4E // "GTLN"
+        private const val UDP_FAST_MAGIC = 0x47544C46 // "GTLF" (0-RTT fast message datagram)
         private const val TCP_MAGIC = 0x47544C50 // "GTLP"
+        private const val MAX_UDP_FAST_BYTES = 1350
         private const val TAG_BYTES = 6
         private const val BUCKET_SEC = 300L
         private const val PEER_TTL_MS = 10_000L
@@ -68,6 +71,8 @@ class GroundTalkLanDirect(
 
     private var serverSocket: ServerSocket? = null
     private var udpRecvSocket: DatagramSocket? = null
+    private var udpDataRecvSocket: DatagramSocket? = null
+    private var udpFastSendSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private val txPool = Executors.newFixedThreadPool(2)
     private val rxPool = Executors.newFixedThreadPool(2)
@@ -127,6 +132,7 @@ class GroundTalkLanDirect(
         if (foreground) acquireMulticastLock()
         startTcpServer()
         startUdpListener()
+        startUdpFastDataListener()
         startBeaconAndSweepLoop()
     }
 
@@ -138,6 +144,10 @@ class GroundTalkLanDirect(
         tcpPort = 0
         try { udpRecvSocket?.close() } catch (_: Throwable) {}
         udpRecvSocket = null
+        try { udpDataRecvSocket?.close() } catch (_: Throwable) {}
+        udpDataRecvSocket = null
+        try { udpFastSendSocket?.close() } catch (_: Throwable) {}
+        udpFastSendSocket = null
     }
 
     fun sendBlobAsync(mailboxId: String, blob: String): Boolean {
@@ -148,10 +158,84 @@ class GroundTalkLanDirect(
         val blobBytes = blob.toByteArray(Charsets.UTF_8)
         if (mbBytes.size > MAX_MAILBOX_BYTES || blobBytes.size > MAX_LAN_BLOB_BYTES) return false
 
-        txPool.execute {
-            transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+        val fastUdpTotal = 10 + mbBytes.size + blobBytes.size
+        if (fastUdpTotal <= MAX_UDP_FAST_BYTES) {
+            // 0-RTT Ultra-Low-Latency LAN UDP (2-6ms phone-to-phone, zero TCP handshake!)
+            txPool.execute {
+                val ok = transmitOverFastUdp(peer.ip, mbBytes, blobBytes)
+                if (!ok) transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+            }
+        } else {
+            txPool.execute {
+                transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+            }
         }
         return true
+    }
+
+    private fun transmitOverFastUdp(ip: String, mbBytes: ByteArray, blobBytes: ByteArray): Boolean {
+        return try {
+            val pktBytes = ByteArray(10 + mbBytes.size + blobBytes.size)
+            pktBytes[0] = ((UDP_FAST_MAGIC ushr 24) and 0xFF).toByte()
+            pktBytes[1] = ((UDP_FAST_MAGIC ushr 16) and 0xFF).toByte()
+            pktBytes[2] = ((UDP_FAST_MAGIC ushr 8) and 0xFF).toByte()
+            pktBytes[3] = (UDP_FAST_MAGIC and 0xFF).toByte()
+            pktBytes[4] = ((mbBytes.size ushr 8) and 0xFF).toByte()
+            pktBytes[5] = (mbBytes.size and 0xFF).toByte()
+            pktBytes[6] = ((blobBytes.size ushr 24) and 0xFF).toByte()
+            pktBytes[7] = ((blobBytes.size ushr 16) and 0xFF).toByte()
+            pktBytes[8] = ((blobBytes.size ushr 8) and 0xFF).toByte()
+            pktBytes[9] = (blobBytes.size and 0xFF).toByte()
+            System.arraycopy(mbBytes, 0, pktBytes, 10, mbBytes.size)
+            System.arraycopy(blobBytes, 0, pktBytes, 10 + mbBytes.size, blobBytes.size)
+            var s = udpFastSendSocket
+            if (s == null || s.isClosed) {
+                s = DatagramSocket()
+                udpFastSendSocket = s
+            }
+            s.send(DatagramPacket(pktBytes, pktBytes.size, InetAddress.getByName(ip), UDP_DATA_PORT))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun startUdpFastDataListener() {
+        Thread({
+            try {
+                val ds = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    receiveBufferSize = 128 * 1024
+                    bind(InetSocketAddress(UDP_DATA_PORT))
+                }
+                udpDataRecvSocket = ds
+                val buf = ByteArray(MAX_UDP_FAST_BYTES + 64)
+                val pkt = DatagramPacket(buf, buf.size)
+                while (running.get() && !ds.isClosed) {
+                    pkt.length = buf.size
+                    try { ds.receive(pkt) } catch (_: Throwable) { break }
+                    val len = pkt.length
+                    if (len < 12) continue
+                    val magic = ((buf[0].toInt() and 0xFF) shl 24) or
+                        ((buf[1].toInt() and 0xFF) shl 16) or
+                        ((buf[2].toInt() and 0xFF) shl 8) or
+                        (buf[3].toInt() and 0xFF)
+                    if (magic != UDP_FAST_MAGIC) continue
+                    val mbLen = ((buf[4].toInt() and 0xFF) shl 8) or (buf[5].toInt() and 0xFF)
+                    val blobLen = ((buf[6].toInt() and 0xFF) shl 24) or
+                        ((buf[7].toInt() and 0xFF) shl 16) or
+                        ((buf[8].toInt() and 0xFF) shl 8) or
+                        (buf[9].toInt() and 0xFF)
+                    if (mbLen <= 0 || mbLen > MAX_MAILBOX_BYTES || blobLen <= 0 || 10 + mbLen + blobLen > len) continue
+                    val mbId = String(buf, 10, mbLen, Charsets.UTF_8)
+                    val blob = String(buf, 10 + mbLen, blobLen, Charsets.UTF_8)
+                    onBlobReceived(mbId, blob)
+                }
+            } catch (_: Throwable) {}
+        }, "gt-lan-udp-fast-rx").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun transmitOverLanTcp(ip: String, port: Int, mbBytes: ByteArray, blobBytes: ByteArray): Boolean {

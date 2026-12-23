@@ -109,7 +109,7 @@
   });
 
   $effect(() => {
-    talk.isChatViewOpen = mobileShowChat;
+    talk.isChatViewOpen = mobileShowChat || (typeof window !== 'undefined' && window.innerWidth >= 768 && Boolean(talk.activeRoomId));
     const allow = !mobileShowChat && !talk.needsNameSetup && !talk.showLanding && talk.modal === 'none' && !showMenu;
     talk.setAmbientNfcAllowed(allow);
   });
@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.6.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.7.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }

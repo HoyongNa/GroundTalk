@@ -123,11 +123,13 @@ check('GT-12', 'Turbo Unpaired Direct BLE GATT Mesh (Primary ADV + LOW_LATENCY +
   cssTxt.includes('gt-ble-room-aura'));
 const lanKtPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkLanDirect.kt');
 const lanKtTxt = fs.existsSync(lanKtPath) ? fs.readFileSync(lanKtPath, 'utf8') : '';
-check('GT-13', 'Same-Router LAN Wi-Fi Phone-to-Phone High-Speed Direct Transport (UDP 38798 + TCP up to 64MB, Zero Internet)',
+check('GT-13', 'Same-Router LAN Wi-Fi Phone-to-Phone High-Speed Direct Transport (0-RTT UDP 38799 + TCP up to 64MB, Pre-Warmed BLE, Zero Same-Room Vibration)',
   fs.existsSync(path.join(ROOT, 'packages/pkg_talk_lan_direct/package.toml')) &&
   manifestTxt.includes('CHANGE_WIFI_MULTICAST_STATE') &&
   lanKtTxt.includes('UDP_DISCOVERY_PORT = 38798') &&
+  lanKtTxt.includes('UDP_DATA_PORT = 38799') &&
   lanKtTxt.includes('ServerSocket') &&
+  bleKtTxt.includes('prewarmDeviceAsync') &&
   lanKtTxt.includes('GT_BLE_V1:') &&
   ktTxt.includes('sendLanBlob') &&
   ktTxt.includes('__gtOnLanNearby') &&

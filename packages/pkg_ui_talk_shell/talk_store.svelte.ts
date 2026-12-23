@@ -376,7 +376,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.6.1';
+  appVersion = '3.7.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -437,6 +437,7 @@ class GroundTalkStore {
   private pcIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private pcAwayTimer: ReturnType<typeof setTimeout> | null = null;
   private ttlSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private lastBackgroundAt = 0;
   private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
   private pendingBioRoomId: string | null = null;
@@ -660,11 +661,7 @@ class GroundTalkStore {
     const viewingSameRoom = !this.appInBackground && this.isChatViewOpen && this.activeRoomId === room.id;
 
     if (viewingSameRoom) {
-      if (native?.vibrateMessage) {
-        native.vibrateMessage();
-      } else {
-        try { navigator.vibrate?.(65); } catch {}
-      }
+      // Zero vibration & zero banner when already actively viewing this exact open chat room!
       return;
     }
 
@@ -878,6 +875,7 @@ class GroundTalkStore {
         this.appInBackground = true;
         this.privacyVeil = true;
         this.lastBackgroundAt = Date.now();
+        if (this.persistTimer) this.persistVault().catch(() => {});
         // Hand off single long-poll cleanly to native background watcher (Zero Dual-Poll Storm)
         this.syncNativeMailboxWatch();
         this.mailboxWaitGen += 1;
@@ -1153,8 +1151,21 @@ class GroundTalkStore {
     }
   }
 
+  private schedulePersistVault() {
+    if (this.isPcMirrorMode) return;
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.persistVault().catch(() => {});
+    }, 320);
+  }
+
   private async persistVault() {
     if (this.isPcMirrorMode) return;
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     const { key } = await this.ensureVaultKey();
     const blob = await encryptJson(key, { rooms: this.rooms });
     await idbSet(VAULT_IDB_KEY, blob);
@@ -1491,7 +1502,7 @@ class GroundTalkStore {
                 if (!room) continue;
                 for (const item of list) {
                   this.rememberSeenBlob(item.id);
-                  await this.handleIncomingBlob(room.id, item.blob);
+                  this.handleIncomingBlob(room.id, item.blob).catch(() => {});
                 }
               }
             }
@@ -1580,13 +1591,13 @@ class GroundTalkStore {
         expiresAt,
       },
     ];
-    // Re-sort room to top cleanly on new message
+    // Re-sort room to top cleanly on new message — NEVER block render/wait-loop on IndexedDB flush!
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
     this.notifyPeerMessage(room, payload);
     if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
       this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
     }
-    await this.persistVault();
+    this.schedulePersistVault();
   }
 
   async sendMessage(rawText: string, targetRoomId?: string, stickerId?: string) {
@@ -1647,11 +1658,9 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
 
-    // Fire dual-transport (Direct Unpaired BLE + Blind Relay) & encrypted vault persist in PARALLEL!
-    await Promise.all([
-      this.deliverSealedBlob(room, sealed.blob),
-      this.persistVault().catch(() => {}),
-    ]);
+    // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) immediately & persist in background (0ms stall!)
+    this.schedulePersistVault();
+    this.deliverSealedBlob(room, sealed.blob).catch(() => {});
   }
 
   async sendFile(rawFile: File, targetRoomId?: string) {

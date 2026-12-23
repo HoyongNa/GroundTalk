@@ -102,6 +102,7 @@ class GroundTalkBleMesh(
     private val reassembly = ConcurrentHashMap<String, ReassemblySlot>()
     private val warmSessions = ConcurrentHashMap<String, WarmGattSession>()
     private val sendQueue = LinkedBlockingQueue<OutboundMsg>(16)
+    private val prewarmInFlight = ConcurrentHashMap.newKeySet<String>()
     private val msgIdSeq = AtomicInteger(1)
     private val running = AtomicBoolean(false)
     private val senderStarted = AtomicBoolean(false)
@@ -541,7 +542,29 @@ class GroundTalkBleMesh(
                 }
                 pos += TAG_BYTES
             }
-            if (matchedAny) emitNearbyIfChanged()
+            if (matchedAny) {
+                emitNearbyIfChanged()
+                prewarmDeviceAsync(device)
+            }
+        }
+    }
+
+    private fun prewarmDeviceAsync(device: BluetoothDevice) {
+        if (!foregroundMode || !running.get()) return
+        val addr = device.address ?: return
+        val existing = warmSessions[addr]
+        if (existing != null && existing.ready) return
+        if (!prewarmInFlight.add(addr)) return
+        Thread({
+            try {
+                ensureWarmSession(device)
+            } catch (_: Throwable) {
+            } finally {
+                prewarmInFlight.remove(addr)
+            }
+        }, "gt-ble-prewarm").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -688,15 +711,22 @@ class GroundTalkBleMesh(
             frame[7] = (totalChunks and 0xFF).toByte()
             System.arraycopy(msg.payload, start, frame, FRAME_HDR_BYTES, len)
 
+            // Pipelined fast streaming: WRITE_TYPE_NO_RESPONSE for intermediate chunks, ACK on final chunk only!
+            val isLast = idx == totalChunks - 1
+            val writeType = if (isLast) {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            }
             val wl = CountDownLatch(1)
             sess.lastWriteStatus = BluetoothGatt.GATT_FAILURE
             sess.writeLatch = wl
             val issued = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    gatt.writeCharacteristic(ch, frame, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0
+                    gatt.writeCharacteristic(ch, frame, writeType) == 0
                 } else {
                     @Suppress("DEPRECATION")
-                    ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    ch.writeType = writeType
                     @Suppress("DEPRECATION")
                     ch.value = frame
                     @Suppress("DEPRECATION")
@@ -705,8 +735,13 @@ class GroundTalkBleMesh(
             } catch (_: Throwable) {
                 false
             }
-            if (!issued || !wl.await(3, TimeUnit.SECONDS) || sess.lastWriteStatus != BluetoothGatt.GATT_SUCCESS) {
-                return false
+            if (!issued) return false
+            if (isLast) {
+                if (!wl.await(3, TimeUnit.SECONDS) || sess.lastWriteStatus != BluetoothGatt.GATT_SUCCESS) {
+                    return false
+                }
+            } else {
+                wl.await(40, TimeUnit.MILLISECONDS)
             }
         }
         sess.lastUsedMs = System.currentTimeMillis()

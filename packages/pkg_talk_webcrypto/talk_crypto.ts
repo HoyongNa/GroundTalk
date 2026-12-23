@@ -188,6 +188,7 @@ async function inflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
 
 function chooseFixedBucket(rawLen: number): number {
   const needed = rawLen + 5; // 1B flags + 4B uint32 length
+  if (needed <= 192) return 192; // Fits inside 1 single BLE MTU-517 frame & 1 single 0-RTT LAN UDP packet!
   if (needed <= 512) return 512;
   if (needed <= 1024) return 1024;
   if (needed <= 2048) return 2048;
@@ -259,14 +260,11 @@ async function stepSenderRatchetBytes(
   return { mk, nextCk };
 }
 
-async function computeMpcWatermark(
-  roomSecretB64: string,
-  mailboxId: string,
-  senderId: string,
-  seq: number,
-  tb: number,
-  ctB64: string
-): Promise<Uint8Array> {
+const wmHmacKeyCache = new Map<string, CryptoKey>();
+
+async function getCachedWmHmacKey(roomSecretB64: string): Promise<CryptoKey> {
+  const cached = wmHmacKeyCache.get(roomSecretB64);
+  if (cached) return cached;
   const wmKeyBytes = await sha256Bytes(enc.encode(`GT_MPC_WM_KEY_V2:${roomSecretB64}`));
   const hmacKey = await crypto.subtle.importKey(
     'raw',
@@ -276,6 +274,20 @@ async function computeMpcWatermark(
     ['sign']
   );
   zeroizeBytes(wmKeyBytes);
+  if (wmHmacKeyCache.size > 64) wmHmacKeyCache.clear();
+  wmHmacKeyCache.set(roomSecretB64, hmacKey);
+  return hmacKey;
+}
+
+async function computeMpcWatermark(
+  roomSecretB64: string,
+  mailboxId: string,
+  senderId: string,
+  seq: number,
+  tb: number,
+  ctB64: string
+): Promise<Uint8Array> {
+  const hmacKey = await getCachedWmHmacKey(roomSecretB64);
   const ctDigest = await sha256Hex(ctB64);
   const sig = new Uint8Array(
     await crypto.subtle.sign(
