@@ -61,6 +61,7 @@ html, body, #root {
 .gt-hairline-r { box-shadow: inset calc(-1 * var(--gt-px)) 0 0 0 var(--gt-line); }
 
 .gt-msg-text {
+  font-family: var(--gt-font-family);
   font-size: var(--gt-msg-size);
   line-height: var(--gt-line-height);
   letter-spacing: var(--gt-letter-spacing);

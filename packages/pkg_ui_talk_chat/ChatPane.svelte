@@ -1,7 +1,17 @@
 <script lang="ts">
   // 1. IN: GroundTalk v3.0.0 — Flagship Split Chat (Top 50% Media │ Genuine 120Hz Ruckig+acados 0.35kg Bar │ Bottom 50% Text)
   import { onMount, tick } from 'svelte';
-  import { ROOM_BG_PRESETS, TALK_EMOTICONS, formatTtlLabel, talk, type TalkEmoticon } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import {
+    COGNITIVE_FONTS,
+    ROOM_BG_PRESETS,
+    TALK_EMOTICONS,
+    buildTypographyCssVars,
+    formatTtlLabel,
+    talk,
+    type CognitiveFontId,
+    type FontScaleLevel,
+    type TalkEmoticon,
+  } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
@@ -74,6 +84,10 @@
     return '';
   });
   let currentSlotBg = $derived(bgEditSlot === 'top' ? (room?.topBg || null) : (room?.bottomBg || null));
+  let effFontScale = $derived<FontScaleLevel>(room?.fontScale || talk.fontScale);
+  let effFontFamily = $derived<CognitiveFontId>(room?.fontFamily || talk.fontFamily);
+  let hasCustomTypo = $derived(Boolean(room?.fontScale || room?.fontFamily));
+  let roomTypoStyle = $derived(buildTypographyCssVars(effFontScale, effFontFamily));
 
   let multiPeer = $derived(() => {
     if (!room) return false;
@@ -304,6 +318,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="relative flex h-full flex-col bg-white"
+    style={roomTypoStyle}
     ondragover={(e) => { e.preventDefault(); dragFileOver = true; }}
     ondragleave={() => { dragFileOver = false; }}
     ondrop={handleDrop}
@@ -412,7 +427,7 @@
     {#if showRoomMenu}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
       <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
-      <div class="gt-sheet fixed right-3 top-14 z-50 w-[252px] p-2.5">
+      <div class="gt-sheet fixed right-3 top-14 z-50 max-h-[calc(100dvh-76px)] w-[264px] overflow-y-auto p-2.5">
         {#if !talk.isPcMirrorMode}
           <button
             type="button"
@@ -469,6 +484,44 @@
             <TalkIcons name="photo" size={13} />
             <span>{bgEditSlot === 'top' ? '상단 사진 배경' : '하단 사진 배경'}</span>
           </button>
+        </div>
+
+        <!-- Per-Room Typography (Font Size & Cognitive Font — Personal Per-Room Setting) -->
+        <div class="gt-hairline-t mt-1.5 px-2.5 pt-2.5 pb-1">
+          <div class="mb-1.5 flex items-center justify-between">
+            <span class="text-[11px] font-bold text-slate-400">이 방 글자 크기 · 글꼴</span>
+            {#if hasCustomTypo}
+              <button
+                type="button"
+                onclick={() => talk.setRoomTypography(room.id, { fontScale: null, fontFamily: null })}
+                class="cursor-pointer rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-600 hover:bg-blue-50"
+              >기본값</button>
+            {/if}
+          </div>
+          <div class="mb-2 grid grid-cols-3 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+            {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}
+              <button
+                type="button"
+                onclick={() => talk.setRoomTypography(room.id, { fontScale: sz.id as FontScaleLevel })}
+                class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${effFontScale === sz.id ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+              >{sz.lbl}</button>
+            {/each}
+          </div>
+          <div class="space-y-0.5">
+            {#each COGNITIVE_FONTS as f}
+              <button
+                type="button"
+                onclick={() => talk.setRoomTypography(room.id, { fontFamily: f.id })}
+                style={`font-family: ${f.family}; letter-spacing: ${f.letterSpacing};`}
+                class={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${effFontFamily === f.id ? 'bg-[var(--gt-surface)] font-bold text-[#111113]' : 'text-zinc-600 hover:bg-[var(--gt-surface)]/60'}`}
+              >
+                <span>{f.label}</span>
+                {#if effFontFamily === f.id}
+                  <TalkIcons name="check" size={13} class="text-[#111113]" />
+                {/if}
+              </button>
+            {/each}
+          </div>
         </div>
 
         {#if !talk.isPcMirrorMode}

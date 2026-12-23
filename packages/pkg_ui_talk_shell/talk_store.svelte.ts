@@ -171,6 +171,8 @@ export interface TalkRoom {
   unread: number;
   ttlMs?: number;
   biometricLock?: boolean;
+  fontScale?: FontScaleLevel;
+  fontFamily?: CognitiveFontId;
   topBg?: RoomBgConfig | null;
   bottomBg?: RoomBgConfig | null;
   ratchetSend?: SenderRatchetState;
@@ -187,6 +189,8 @@ interface MirrorSnapshot {
     updatedAt: number;
     unread: number;
     ttlMs?: number;
+    fontScale?: FontScaleLevel;
+    fontFamily?: CognitiveFontId;
     topBg?: RoomBgConfig | null;
     bottomBg?: RoomBgConfig | null;
     messages: TalkMessage[];
@@ -357,6 +361,17 @@ export function formatTtlLabel(ttlMs?: number): string {
   return '24시간';
 }
 
+export function buildTypographyCssVars(scale: FontScaleLevel, familyId: CognitiveFontId): string {
+  const sizeMap: Record<FontScaleLevel, { msg: string; ui: string }> = {
+    normal: { msg: '16px', ui: '14.5px' },
+    large: { msg: '19px', ui: '16px' },
+    xlarge: { msg: '22.5px', ui: '18px' },
+  };
+  const sz = sizeMap[scale] || sizeMap.large;
+  const font = COGNITIVE_FONTS.find((f) => f.id === familyId) || COGNITIVE_FONTS[0];
+  return `--gt-msg-size: ${sz.msg}; --gt-ui-size: ${sz.ui}; --gt-font-family: ${font.family}; --gt-letter-spacing: ${font.letterSpacing}; --gt-word-spacing: ${font.wordSpacing}; --gt-line-height: ${font.lineHeight};`;
+}
+
 class GroundTalkStore {
   isNativeApk = typeof window !== 'undefined' && typeof (window as unknown as { GroundTalkNative?: NativeBridge }).GroundTalkNative !== 'undefined';
   isPcMirrorMode = typeof window !== 'undefined' && (window.location.pathname.endsWith('/pc') || new URLSearchParams(window.location.search).get('mode') === 'pc');
@@ -388,7 +403,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.12.1';
+  appVersion = '3.13.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -1246,6 +1261,33 @@ class GroundTalkStore {
     if (!this.isPcMirrorMode) {
       try { localStorage.setItem(FONT_FAMILY_STORAGE, next); } catch {}
     }
+  }
+
+  async setRoomTypography(roomId: string, patch: { fontScale?: FontScaleLevel | null; fontFamily?: CognitiveFontId | null }) {
+    if (this.isPcMirrorMode) {
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
+      this.touchPcActivity();
+      const target = this.pcRooms.find((r) => r.id === roomId);
+      if (target) {
+        if ('fontScale' in patch) target.fontScale = patch.fontScale || undefined;
+        if ('fontFamily' in patch) target.fontFamily = patch.fontFamily || undefined;
+        this.pcRooms = [...this.pcRooms];
+      }
+      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'room_typo', roomId, ...patch });
+      await fetch(this.apiUrl('/api/mirror/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+      }).catch(() => {});
+      return;
+    }
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    if ('fontScale' in patch) room.fontScale = patch.fontScale || undefined;
+    if ('fontFamily' in patch) room.fontFamily = patch.fontFamily || undefined;
+    this.rooms = [...this.rooms];
+    this.schedulePersistVault();
+    if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
   }
 
   applyTypographyCss() {
@@ -3047,6 +3089,8 @@ class GroundTalkStore {
                   file?: TalkFilePayload;
                   slot?: 'top' | 'bottom';
                   bg?: RoomBgConfig | null;
+                  fontScale?: FontScaleLevel | null;
+                  fontFamily?: CognitiveFontId | null;
                 }>(this.mirrorAesKey, f.cipher);
                 if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
                   await this.sendMessage(cmd.text || '', cmd.roomId, cmd.stickerId);
@@ -3059,6 +3103,11 @@ class GroundTalkStore {
                   await this.toggleNoteCheckbox(cmd.roomId, cmd.msgId, cmd.lineIdx);
                 } else if (cmd?.cmd === 'theme' && cmd.roomId && cmd.slot) {
                   await this.applyAndBroadcastRoomBg(cmd.roomId, cmd.slot, cmd.bg || null);
+                } else if (cmd?.cmd === 'room_typo' && cmd.roomId) {
+                  await this.setRoomTypography(cmd.roomId, {
+                    ...('fontScale' in cmd ? { fontScale: cmd.fontScale ?? null } : {}),
+                    ...('fontFamily' in cmd ? { fontFamily: cmd.fontFamily ?? null } : {}),
+                  });
                 }
               }
             }
@@ -3085,6 +3134,8 @@ class GroundTalkStore {
         updatedAt: r.updatedAt,
         unread: r.unread,
         ttlMs: r.ttlMs,
+        fontScale: r.fontScale,
+        fontFamily: r.fontFamily,
         topBg: r.topBg || null,
         bottomBg: r.bottomBg || null,
         messages: r.messages.slice(-80),

@@ -173,6 +173,11 @@ check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off v
   jsTxt.includes('스피커 음성 (라이브)') &&
   cryptoSrc.includes('encodeMuLawChunk') &&
   cryptoSrc.includes('decodeMuLawChunk'));
+check('GT-18', 'Per-Room Font Size & Cognitive Font Override (이 방 글자 크기 · 글꼴, local encrypted vault + PC mirror)',
+  jsTxt.includes('setRoomTypography') &&
+  jsTxt.includes('--gt-msg-size:') &&
+  jsTxt.includes('이 방 글자 크기 · 글꼴') &&
+  chatPaneSrc.includes('buildTypographyCssVars'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
