@@ -431,7 +431,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.14.0';
+  appVersion = '3.15.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);

@@ -19,9 +19,11 @@
     topPx: number;
     containerHeight: number;
     bleLive?: boolean;
+    surfaceColor?: string;
+    isDark?: boolean;
     onChangeRatio: (next: number) => void;
   }
-  let { ratio, topPx, containerHeight, bleLive = false, onChangeRatio }: Props = $props();
+  let { ratio, topPx, containerHeight, bleLive = false, surfaceColor = '#ffffff', isDark = false, onChangeRatio }: Props = $props();
 
   let dragging = $state(false);
   let startY = 0;
@@ -36,7 +38,7 @@
   const euroSlot: OneEuroSlot = { xHat: 0, dxHat: 0, init: false };
 
   const MIN_R = 0.0;
-  const MAX_R = 0.80;
+  const MAX_R = 0.86;
 
   onMount(() => {
     init_acados_talk_stage();
@@ -49,7 +51,7 @@
 
   export function glideTo(targetRatio: number, initVelPx = 0) {
     stopGlide();
-    const totalH = Math.max(100, containerHeight - 22);
+    const totalH = Math.max(100, containerHeight);
     const pMin = totalH * MIN_R;
     const pMax = totalH * MAX_R;
     const targetP = Math.max(pMin, Math.min(pMax, targetRatio * totalH));
@@ -108,7 +110,7 @@
     const filtY = step_one_euro_talk(euroSlot, e.clientY, dt);
     const dy = filtY - startY;
     if (Math.abs(dy) > 4) moved = true;
-    const totalH = Math.max(100, containerHeight - 22);
+    const totalH = Math.max(100, containerHeight);
     onChangeRatio(Math.max(MIN_R, Math.min(MAX_R, startRatio + dy / totalH)));
     ringHead = (ringHead + 1) & 7;
     ringY[ringHead] = filtY;
@@ -120,8 +122,8 @@
     if (!dragging) return;
     dragging = false;
     if (!moved) {
-      // 1-Tap clean 3-detent cycle: 50% -> 76% -> 0% -> 50%
-      const snap = ratio < 0.20 ? 0.50 : ratio < 0.64 ? 0.76 : 0.0;
+      // 1-Tap clean 3-detent cycle: 50% -> 82% (full media/video) -> 0% (full chat) -> 50%
+      const snap = ratio < 0.20 ? 0.50 : ratio < 0.66 ? 0.82 : 0.0;
       glideTo(snap, 0);
       return;
     }
@@ -136,7 +138,7 @@
       const dt = Math.max(0.012, (ringT[ringHead] - ringT[oldestIdx]) / 1000);
       velPx = (ringY[ringHead] - ringY[oldestIdx]) / dt;
     }
-    const totalH = Math.max(100, containerHeight - 22);
+    const totalH = Math.max(100, containerHeight);
     if (Math.abs(velPx) > 220) {
       // Exact Ground Studio physical stopping distance v^2 / (2 * 6400)
       const stopDist = (velPx * velPx) / (2 * 6400);
@@ -150,19 +152,17 @@
   }
 </script>
 
-<!-- 3. OUT: Ground Studio Machined CNC Precision Splitter Rail -->
+<!-- 3. OUT: Seamless Integrated Rising Curtain Top Lip (Zero Splitter Bar, 120Hz Ruckig+acados GPU) -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   role="separator"
-  aria-label="사진·파일과 글 비율 조절"
-  style={`transform: translate3d(0, ${Math.round(topPx)}px, 0);`}
-  class={`gt-cnc-splitter ${bleLive ? 'ble-live' : ''} ${dragging ? 'dragging' : ''}`}
+  aria-label="대화 커튼 높이 조절"
+  style={`transform: translate3d(0, ${Math.round(topPx)}px, 0); background: ${topPx <= 2 ? 'transparent' : surfaceColor};`}
+  class={`gt-curtain-lip ${topPx <= 2 ? 'at-top' : ''} ${bleLive ? 'ble-live' : ''} ${isDark ? 'is-dark' : ''} ${dragging ? 'dragging' : ''}`}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
 >
-  <div class="gt-cnc-grip">
-    <span class="gt-cnc-bar"></span>
-  </div>
+  <span class="gt-curtain-pill"></span>
 </div>

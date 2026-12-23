@@ -68,19 +68,28 @@
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
-  let usableHeight = $derived(Math.max(0, containerHeight - 22));
+  let usableHeight = $derived(Math.max(0, containerHeight));
   let mediaHeightPx = $derived(
-    splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 64), usableHeight * splitRatio))
+    splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 52), usableHeight * splitRatio))
   );
   let bottomBg = $derived(room?.bottomBg || null);
   let isDarkBottom = $derived(bottomBg?.kind === 'color' && bottomBg.value.toLowerCase() === '#18181b');
   let isPhotoBottom = $derived(bottomBg?.kind === 'photo' && Boolean(bottomBg.value));
+  let curtainLipColor = $derived.by(() => {
+    if (bottomBg?.kind === 'color' && bottomBg.value) return bottomBg.value;
+    if (isPhotoBottom) return 'rgba(255, 255, 255, 0.88)';
+    if (isBleLive) return '#eff7ff';
+    return '#ffffff';
+  });
   let bottomBgStyle = $derived(() => {
-    if (bottomBg?.kind === 'color' && bottomBg.value) return `background-color: ${bottomBg.value};`;
+    const topClip = Math.round(mediaHeightPx);
+    const rad = topClip > 2 ? 20 : 0;
+    const clip = `clip-path: inset(${topClip}px 0px 0px 0px round ${rad}px ${rad}px 0px 0px);`;
+    if (bottomBg?.kind === 'color' && bottomBg.value) return `${clip} background-color: ${bottomBg.value};`;
     if (bottomBg?.kind === 'photo' && bottomBg.value) {
-      return `background-image: url(${bottomBg.value}); background-size: cover; background-position: center;`;
+      return `${clip} background-image: url(${bottomBg.value}); background-size: cover; background-position: center;`;
     }
-    return '';
+    return `${clip} background-color: #ffffff;`;
   });
   let currentSlotBg = $derived(bgEditSlot === 'top' ? (room?.topBg || null) : (room?.bottomBg || null));
   let effFontScale = $derived<FontScaleLevel>(room?.fontScale || talk.fontScale);
@@ -794,10 +803,20 @@
       </div>
     {/if}
 
-    <!-- Ground Studio Stationary-Curtain Split Canvas (0.000px Movement of Top & Bottom Content on Splitter Drag!) -->
-    <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-white">
-      <!-- Bottom Layer (z-10): Fixed 100% Full Height — Bubbles Stay 100% Frozen While Dragging Splitter! -->
-      <div class={`absolute inset-0 z-10 flex flex-col overflow-hidden transition-all duration-500 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
+    <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
+    <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
+      <!-- Backdrop Layer (z-10): Photos, Files, 4-Screen Video Conference & GroundBus Map Behind the Curtain -->
+      <PhotoBgStage
+        roomId={room.id}
+        heightPx={mediaHeightPx}
+        {containerHeight}
+        {mediaItems}
+        topBg={room.topBg || null}
+        onPickFile={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
+      />
+
+      <!-- Rising Chat Curtain Layer (z-20): Continuous Curved Sheet Over Backdrop (0.000px Bubble Shift on Drag!) -->
+      <div class={`absolute inset-0 z-20 flex flex-col overflow-hidden transition-colors duration-300 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
         {#if isPhotoBottom}
           <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
         {/if}
@@ -891,23 +910,15 @@
         </div>
       </div>
 
-      <!-- Top Layer (z-20): GPU clip-path Stationary Curtain — Photos/Files & Live Camera/GPS Stay 100% Frozen! -->
-      <PhotoBgStage
-        roomId={room.id}
-        heightPx={mediaHeightPx}
-        {containerHeight}
-        {mediaItems}
-        topBg={room.topBg || null}
-        onPickFile={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
-      />
-
-      <!-- Floating GPU 120Hz Ruckig+acados Splitter Rail (z-30) -->
+      <!-- Seamless Integrated Curtain Top Rim Handle (z-30, Zero Separate Bar!) -->
       <TalkSplitterBar
         bind:this={splitterRef}
         ratio={splitRatio}
         topPx={mediaHeightPx}
         {containerHeight}
         bleLive={isBleLive}
+        surfaceColor={curtainLipColor}
+        isDark={isDarkBottom}
         onChangeRatio={(r) => { splitRatio = r; }}
       />
     </div>

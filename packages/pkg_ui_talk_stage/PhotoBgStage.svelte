@@ -26,8 +26,8 @@
   let scrollEl = $state<HTMLDivElement | null>(null);
   let isDarkBg = $derived(topBg?.kind === 'color' && topBg.value.toLowerCase() === '#18181b');
   let isPhotoBg = $derived(topBg?.kind === 'photo' && Boolean(topBg.value));
-  // Pure GPU clip-path curtain: inner layout stays 100% frozen at containerHeight (0.000px shift!)
-  let clipBottomPx = $derived(Math.max(0, containerHeight - Math.max(0, heightPx)));
+  // Pure GPU clip-path behind the rising bottom chat curtain (z-10, 0.000px reflow)
+  let clipBottomPx = $derived(Math.max(0, containerHeight - Math.max(0, heightPx + 22)));
   let sectionStyle = $derived(() => {
     const clip = `clip-path: inset(0px 0px ${clipBottomPx}px 0px);`;
     const pe = heightPx <= 2 ? ' pointer-events: none;' : '';
@@ -63,20 +63,23 @@
   }
 </script>
 
-<!-- 3. OUT: Stationary-Curtain Airy Top Media & Files Layer (z-20, 0.000px Reflow on Drag) -->
+<!-- 3. OUT: Backdrop Media, Files & Live Conference Stage Behind the Rising Chat Curtain (z-10) -->
 <section
   style={sectionStyle()}
-  class="absolute inset-0 z-20 flex flex-col overflow-hidden bg-[var(--gt-surface)]"
+  class="absolute inset-0 z-10 flex flex-col overflow-hidden bg-[var(--gt-surface)]"
 >
   {#if isPhotoBg}
     <div class="pointer-events-none absolute inset-0 bg-white/38 backdrop-blur-[1px]"></div>
   {/if}
 
   {#if hasLiveOverlay}
-    <LiveTacticalStage {roomId} />
+    <LiveTacticalStage {roomId} heightPx={Math.max(120, Math.round(heightPx + 20))} />
   {:else if mediaItems.length === 0}
-    <!-- Fixed top-half anchor so empty state stays 100% motionless as the curtain glides over it -->
-    <div class="relative z-10 flex h-1/2 flex-col items-center justify-center gap-2.5 px-6 text-center">
+    <!-- Gently centered inside the revealed backdrop area above the rising chat curtain -->
+    <div
+      class="relative z-10 flex flex-col items-center justify-center gap-2.5 px-6 text-center"
+      style={`height: ${Math.max(110, Math.round(heightPx))}px;`}
+    >
       <div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/95 text-slate-400" style="border: var(--gt-px) solid var(--gt-line-strong);">
         <TalkIcons name="photo" size={18} />
       </div>

@@ -6,8 +6,9 @@
 
   interface Props {
     roomId: string;
+    heightPx?: number;
   }
-  let { roomId }: Props = $props();
+  let { roomId, heightPx = 0 }: Props = $props();
 
   interface VideoTile {
     id: string;
@@ -351,6 +352,7 @@
     void selfLoc?.ts;
     void gpsPeers.map((p) => p.lastGpsTs).join(',');
     void showMap;
+    void heightPx;
     if (showMap) {
       if (!userPanned) fitCameraToPositions();
       else scheduleDraw();
@@ -363,8 +365,11 @@
   });
 </script>
 
-<!-- 3. OUT: Top-Half 4-Screen P2P Conference Grid & Multi-Peer GroundBus Navigation Map -->
-<div class="relative z-20 flex h-1/2 w-full flex-col overflow-hidden bg-slate-950 text-white">
+<!-- 3. OUT: Dynamic-Height 4-Screen P2P Conference Grid & Multi-Peer GroundBus Map Above Rising Curtain -->
+<div
+  class="relative z-10 flex w-full shrink-0 flex-col overflow-hidden bg-slate-950 pb-[20px] text-white"
+  style={heightPx > 0 ? `height: ${heightPx}px;` : 'height: 50%;'}
+>
   {#if showMap}
     <div class="relative min-h-0 flex-1 overflow-hidden bg-[#eef3f8]">
       <canvas

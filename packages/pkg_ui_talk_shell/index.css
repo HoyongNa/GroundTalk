@@ -76,8 +76,8 @@ html, body, #root {
   letter-spacing: -0.014em;
 }
 
-/* Featherweight Stationary-Curtain 0.35kg Precision Splitter Rail (GPU translate3d) */
-.gt-cnc-splitter {
+/* Seamless Rising Chat Curtain Top Lip (Zero Splitter Bar — Integrated Apple-Sheet Curve, GPU translate3d) */
+.gt-curtain-lip {
   position: absolute;
   left: 0;
   right: 0;
@@ -91,48 +91,42 @@ html, body, #root {
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  border-top: var(--gt-px) solid var(--gt-line);
-  border-bottom: var(--gt-px) solid var(--gt-line);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.08), inset 0 var(--gt-px) 0 0 rgba(15, 23, 42, 0.06);
   will-change: transform;
-  transition: background-color 120ms ease;
+  transition: border-radius 140ms ease, box-shadow 140ms ease;
 }
 
-.gt-cnc-splitter::before {
+.gt-curtain-lip.at-top {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.gt-curtain-lip::before {
   content: '';
   position: absolute;
-  inset: -10px 0;
+  inset: -12px 0 -10px 0;
 }
 
-.gt-cnc-splitter.dragging {
-  background: rgba(248, 250, 252, 0.98);
-}
-
-.gt-cnc-grip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
+.gt-curtain-pill {
+  width: 36px;
+  height: 3.5px;
   border-radius: 999px;
-  transition: transform 110ms ease, background-color 110ms ease;
+  background: rgba(148, 163, 184, 0.44);
+  transition: background-color 110ms ease, width 110ms ease, transform 110ms ease;
 }
 
-.gt-cnc-splitter.dragging .gt-cnc-grip {
-  transform: scale(1.08);
+.gt-curtain-lip.is-dark .gt-curtain-pill {
+  background: rgba(255, 255, 255, 0.30);
 }
 
-.gt-cnc-bar {
-  width: 34px;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(100, 116, 139, 0.28);
-  transition: background-color 110ms ease, width 110ms ease;
+.gt-curtain-lip.dragging .gt-curtain-pill {
+  width: 46px;
+  background: rgba(51, 65, 85, 0.68);
 }
 
-.gt-cnc-splitter.dragging .gt-cnc-bar {
-  width: 42px;
-  background: rgba(30, 41, 59, 0.65);
+.gt-curtain-lip.is-dark.dragging .gt-curtain-pill {
+  background: rgba(255, 255, 255, 0.72);
 }
 
 /* Flagship Commercial Action Buttons & Popover */
@@ -306,16 +300,16 @@ html, body, #root {
   box-shadow: 0 3px 12px rgba(37, 99, 235, 0.36);
 }
 
-.gt-cnc-splitter.ble-live {
-  background: rgba(242, 248, 255, 0.94);
-  border-top-color: rgba(37, 99, 235, 0.16);
-  border-bottom-color: rgba(37, 99, 235, 0.16);
+.gt-curtain-lip.ble-live {
+  box-shadow: 0 -8px 26px rgba(37, 99, 235, 0.12), inset 0 var(--gt-px) 0 0 rgba(37, 99, 235, 0.16);
 }
-.gt-cnc-splitter.ble-live .gt-cnc-bar {
-  background: linear-gradient(90deg, #2563eb, #38bdf8);
-  box-shadow: 0 0 8px rgba(37, 99, 235, 0.35);
+.gt-curtain-lip.ble-live.at-top {
+  box-shadow: none;
 }
-.gt-cnc-splitter.ble-live.dragging .gt-cnc-bar {
-  width: 44px;
+.gt-curtain-lip.ble-live .gt-curtain-pill {
+  background: rgba(37, 99, 235, 0.42);
+}
+.gt-curtain-lip.ble-live.dragging .gt-curtain-pill {
+  width: 46px;
   background: #2563eb;
 }
