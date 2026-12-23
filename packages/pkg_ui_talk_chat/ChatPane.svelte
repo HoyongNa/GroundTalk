@@ -26,10 +26,11 @@
 
   let room = $derived(talk.activeRoom);
   let isBleLive = $derived(Boolean(room && !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)));
+  let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && room.biometricLock));
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
-  let usableHeight = $derived(Math.max(0, containerHeight - 28));
+  let usableHeight = $derived(Math.max(0, containerHeight - 22));
   let mediaHeightPx = $derived(
     splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 64), usableHeight * splitRatio))
   );
@@ -203,7 +204,7 @@
     {#if isBleLive}
       <div class="gt-ble-top-beam"></div>
     {/if}
-    <div class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[52px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}>
+    <div class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[48px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}>
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
@@ -235,8 +236,11 @@
               type="button"
               onclick={beginRename}
               disabled={talk.isPcMirrorMode}
-              class={`min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16.5px] font-bold tracking-tight transition hover:bg-[var(--gt-surface)] disabled:cursor-default ${isBleLive ? 'text-blue-950' : 'text-[#111113]'}`}
+              class={`min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16px] font-bold tracking-tight transition hover:bg-[var(--gt-surface)] disabled:cursor-default ${isBleLive ? 'text-blue-950' : 'text-slate-800'}`}
             >{room.name}</button>
+            {#if isRoomBioLocked}
+              <TalkIcons name="lock" size={13} class="shrink-0 text-slate-400" />
+            {/if}
             {#if isBleLive}
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100/90 px-2 py-0.5 text-[11px] font-bold text-blue-700 shadow-[0_0_12px_rgba(37,99,235,0.22)]">
                 <TalkIcons name="bluetooth" size={11} />
@@ -330,8 +334,33 @@
         </div>
 
         {#if !talk.isPcMirrorMode}
+          {#if talk.isNativeApk}
+            <div class="gt-hairline-t my-1.5 px-2.5 pt-2 pb-1">
+              <button
+                type="button"
+                onclick={() => { showRoomMenu = false; talk.setRoomBiometricLock(room.id, !isRoomBioLocked); }}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
+                  <TalkIcons name="lock" size={13} />
+                  <span>지문 잠금</span>
+                </span>
+                {#if !talk.hasNativeBiometricBridge}
+                  <span class="text-[11px] font-semibold text-amber-600">업데이트 필요</span>
+                {:else if !talk.canUseBiometric}
+                  <span class="text-[11px] font-semibold text-slate-400">기기잠금 설정</span>
+                {:else}
+                  <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${isRoomBioLocked ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'}`}>
+                    <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
+                  </span>
+                {/if}
+              </button>
+            </div>
+          {/if}
+
           <div class="gt-hairline-t my-1.5 px-2.5 pt-2 pb-1">
-            <div class="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-zinc-400">
+            <div class="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-slate-400">
               <TalkIcons name="timer" size={12} />
               <span>자동 소거</span>
             </div>
@@ -369,54 +398,63 @@
       </div>
     {/if}
 
-    <!-- 50:50 Precision Split Canvas (Media Top │ Genuine Ruckig+acados Center Rail │ Text Bottom) -->
-    <!-- Always stays visible even while typing so users can view photos & chat simultaneously -->
-    <div bind:this={splitContainerEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <!-- Ground Studio Stationary-Curtain Split Canvas (0.000px Movement of Top & Bottom Content on Splitter Drag!) -->
+    <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-white">
+      <!-- Bottom Layer (z-10): Fixed 100% Full Height — Bubbles Stay 100% Frozen While Dragging Splitter! -->
+      <div class={`absolute inset-0 z-10 flex flex-col overflow-hidden transition-all duration-500 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
+        {#if isPhotoBottom}
+          <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
+        {/if}
+        <div bind:this={scrollEl} class="relative z-10 min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
+          <div
+            class="flex min-h-full flex-col justify-end space-y-2.5 pb-4"
+            style={`padding-top: ${Math.max(140, Math.round(containerHeight * 0.56))}px;`}
+          >
+            {#each textItems as m (m.id)}
+              {@const sticker = findEmoticon(m.stickerId)}
+              <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
+                {#if m.sender === 'peer' && multiPeer() && m.senderName}
+                  <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
+                {/if}
+
+                {#if sticker}
+                  <div
+                    class={`flex flex-col items-center rounded-3xl px-5 py-3.5 ${m.sender === 'me' ? (isBleLive ? 'gt-bubble-me-ble' : 'bg-[#eef4ff] text-slate-800') : 'bg-slate-100/80 text-slate-800'}`}
+                    style={isBleLive && m.sender === 'me' ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+                  >
+                    <span class="text-[46px] leading-none">{sticker.glyph}</span>
+                    <span class="mt-1.5 text-[14px] font-semibold tracking-tight">{sticker.caption}</span>
+                  </div>
+                {:else}
+                  <div class={`gt-msg-text max-w-[84%] px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}>
+                    {m.text}
+                  </div>
+                {/if}
+                <span class={`mt-1 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>{fmtTime(m.ts)}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Layer (z-20): GPU clip-path Stationary Curtain — Photos/Files Stay 100% Frozen! -->
       <PhotoBgStage
         heightPx={mediaHeightPx}
+        {containerHeight}
         {mediaItems}
         topBg={room.topBg || null}
         onPickFile={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
       />
+
+      <!-- Floating GPU 120Hz Ruckig+acados Splitter Rail (z-30) -->
       <TalkSplitterBar
         bind:this={splitterRef}
         ratio={splitRatio}
+        topPx={mediaHeightPx}
         {containerHeight}
         bleLive={isBleLive}
         onChangeRatio={(r) => { splitRatio = r; }}
       />
-
-      <!-- Bottom 50%: Pure Text & Emoticons Stream (Per-Room Shared Bottom Background + Luminous BLE Aura) -->
-      <div class={`relative flex min-h-0 flex-1 flex-col overflow-hidden transition-all duration-500 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
-        {#if isPhotoBottom}
-          <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
-        {/if}
-        <div bind:this={scrollEl} class="relative z-10 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
-        {#each textItems as m (m.id)}
-          {@const sticker = findEmoticon(m.stickerId)}
-          <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
-            {#if m.sender === 'peer' && multiPeer() && m.senderName}
-              <span class={`mb-1 px-1.5 text-[11.5px] font-semibold ${isDarkBottom ? 'text-zinc-300' : 'text-zinc-500'}`}>{m.senderName}</span>
-            {/if}
-
-            {#if sticker}
-              <div
-                class={`flex flex-col items-center rounded-3xl px-6 py-4 ${m.sender === 'me' ? (isBleLive ? 'gt-bubble-me-ble' : 'bg-[#111113] text-white') : 'bg-[var(--gt-surface)] text-[#111113]'}`}
-                style={m.sender === 'me' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-              >
-                <span class="text-[50px] leading-none">{sticker.glyph}</span>
-                <span class="mt-2 text-[15px] font-bold tracking-tight">{sticker.caption}</span>
-              </div>
-            {:else}
-              <div class={`gt-msg-text max-w-[84%] px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_5px_18px] bg-white text-[#111113]' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-[0_2px_10px_rgba(37,99,235,0.08)]' : 'gt-bubble-peer')}`}>
-                {m.text}
-              </div>
-            {/if}
-            <span class={`mt-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-zinc-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-zinc-700' : 'text-zinc-400'}`}>{fmtTime(m.ts)}</span>
-          </div>
-        {/each}
-        </div>
-      </div>
     </div>
 
     {#if showEmoticons}
@@ -480,12 +518,12 @@
             }
           }}
           aria-label={hasText ? '전송' : '이모티콘'}
-          class={`flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${
+          class={`flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${
             hasText
-              ? (isBleLive ? 'gt-ble-send-btn hover:brightness-105' : 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] hover:bg-zinc-800')
+              ? (isBleLive ? 'gt-ble-send-btn hover:brightness-105' : 'bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.24)] hover:bg-blue-500')
               : showEmoticons
-                ? 'bg-[#111113] text-white'
-                : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'
+                ? 'bg-slate-800 text-white'
+                : 'bg-[var(--gt-surface)] text-slate-600 hover:bg-[var(--gt-surface-2)]'
           }`}
           style={hasText || showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
         >

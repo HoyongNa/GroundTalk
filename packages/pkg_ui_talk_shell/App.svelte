@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.4.1-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.5.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -241,26 +241,26 @@
   </div>
 {:else}
   <div class="relative flex h-full w-full flex-col overflow-hidden bg-white">
-    <!-- Auto-Update Ready Pill (KakaoTalk-Style 1-Tap Apply!) -->
+    <!-- Auto-Update Ready Pill (Airy Light 1-Tap Apply!) -->
     {#if talk.apkUpdateVersion || talk.otaReadyVersion}
-      <div class="gt-hairline-b flex shrink-0 items-center justify-between bg-[#111113] px-4 py-2 text-[12.5px] font-semibold text-white">
+      <div class="gt-hairline-b flex shrink-0 items-center justify-between bg-blue-50/90 px-4 py-2 text-[12.5px] font-semibold text-blue-950">
         <span class="flex items-center gap-2">
-          <TalkIcons name="update" size={14} class="text-emerald-400" />
+          <TalkIcons name="update" size={14} class="text-blue-600" />
           <span>새 버전({talk.apkUpdateVersion || talk.otaReadyVersion}) 업데이트가 준비되었습니다</span>
         </span>
         <button
           type="button"
           onclick={() => talk.applyAutoUpdate()}
-          class="cursor-pointer rounded-lg bg-white px-2.5 py-1 text-[12px] font-bold text-[#111113] hover:bg-zinc-200"
+          class="cursor-pointer rounded-full bg-blue-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-blue-500"
         >지금 적용</button>
       </div>
     {/if}
 
-    <!-- Single Minimal Brand Header + One ··· Button -->
-    <header class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} gt-hairline-b h-[52px] shrink-0 items-center justify-between px-4`}>
+    <!-- Single Minimal Airy Brand Header + One ··· Button -->
+    <header class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} gt-hairline-b h-[48px] shrink-0 items-center justify-between px-4`}>
       <div class="flex items-center gap-2.5">
-        <TalkIcons name="brand" size={24} />
-        <span class="text-[17px] font-extrabold tracking-tight text-[#111113]">GroundTalk</span>
+        <TalkIcons name="brand" size={23} />
+        <span class="text-[16.5px] font-bold tracking-tight text-slate-800">GroundTalk</span>
       </div>
       <button
         type="button"
@@ -345,48 +345,27 @@
 
           {#if talk.isNativeApk}
             <div class="gt-hairline-t mt-3.5 space-y-2 pt-3.5">
-              <div class="text-[11.5px] font-bold tracking-wide text-zinc-400">보안</div>
+              <div class="text-[11.5px] font-bold tracking-wide text-slate-400">보안 · 연결</div>
               <button
                 type="button"
                 onclick={() => talk.setPrivacyScreen(!talk.privacyScreen)}
                 class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
                 style="border: var(--gt-px) solid var(--gt-line);"
               >
-                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-slate-700">
                   <TalkIcons name="shield" size={15} />
                   <span>화면 보호 (캡처 차단)</span>
                 </span>
-                <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.privacyScreen ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
+                <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.privacyScreen ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'}`}>
                   <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
                 </span>
               </button>
 
               <button
                 type="button"
-                onclick={() => talk.setBiometricLock(!talk.biometricLockEnabled)}
-                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
-                style="border: var(--gt-px) solid var(--gt-line);"
-              >
-                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
-                  <TalkIcons name="lock" size={15} />
-                  <span>대화방 지문 잠금</span>
-                </span>
-                {#if !talk.hasNativeBiometricBridge}
-                  <span class="text-[11.5px] font-bold text-amber-600">업데이트 필요</span>
-                {:else if !talk.canUseBiometric}
-                  <span class="text-[11.5px] font-bold text-zinc-400">기기잠금 설정</span>
-                {:else}
-                  <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.biometricLockEnabled ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
-                    <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
-                  </span>
-                {/if}
-              </button>
-
-              <button
-                type="button"
                 onclick={() => {
                   if (!talk.bleStatus.supported && !talk.bleStatus.permitted) {
-                    talk.showToast('상단 업데이트(v3.4.1)를 적용하면 블루투스 직통을 사용할 수 있습니다', 3600);
+                    talk.showToast('상단 업데이트(v3.5.0)를 적용하면 블루투스 직통을 사용할 수 있습니다', 3600);
                     talk.checkPersistentUpdateStatus().catch(() => {});
                   } else if (!talk.bleStatus.permitted) {
                     talk.requestBlePermission();
@@ -395,16 +374,16 @@
                 class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
                 style="border: var(--gt-px) solid var(--gt-line);"
               >
-                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-slate-700">
                   <TalkIcons name="bluetooth" size={15} class={talk.bleStatus.active ? 'text-blue-600' : ''} />
                   <span>블루투스 직통</span>
                 </span>
-                <span class={`text-[11.5px] font-bold ${talk.bleStatus.active ? 'text-blue-600' : 'text-zinc-400'}`}>
+                <span class={`text-[11.5px] font-bold ${talk.bleStatus.active ? 'text-blue-600' : 'text-slate-400'}`}>
                   {!talk.bleStatus.supported ? '업데이트 필요' : !talk.bleStatus.permitted ? '권한 허용' : talk.bleStatus.active ? '자동 활성' : '블루투스 꺼짐'}
                 </span>
               </button>
 
-              <div class="pt-1 text-right font-mono text-[10.5px] text-zinc-400">
+              <div class="pt-1 text-right font-mono text-[10.5px] text-slate-400">
                 GroundTalk v{talk.appVersion}
               </div>
             </div>
@@ -456,8 +435,9 @@
               {@const isActive = talk.activeRoom?.id === room.id}
               {@const isConfirming = confirmDeleteRoomId === room.id}
               {@const isBleLive = !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)}
+              {@const isLockedRoom = !talk.isPcMirrorMode && Boolean('biometricLock' in room && room.biometricLock)}
               <div
-                class={`mb-1.5 flex min-h-[68px] w-full items-center gap-2 rounded-2xl px-3.5 py-2.5 transition-all duration-300 ${isConfirming ? 'bg-rose-50/80' : isBleLive ? 'gt-ble-room-card' : isActive ? 'bg-[var(--gt-surface-2)]' : 'bg-white hover:bg-[var(--gt-surface)]'}`}
+                class={`mb-1 flex min-h-[64px] w-full items-center gap-2 rounded-2xl px-3 py-2 transition-all duration-300 ${isConfirming ? 'bg-rose-50/80' : isBleLive ? 'gt-ble-room-card' : isActive ? 'bg-slate-100/80' : 'bg-white hover:bg-slate-50/80'}`}
               >
                 <button
                   type="button"
@@ -473,12 +453,11 @@
                     cancelRowPress();
                     confirmDeleteRoomId = room.id;
                   }}
-                  class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-3.5 text-left"
+                  class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-3 text-left"
                   style="-webkit-touch-callout: none;"
                 >
                   <div
-                    class={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[15px] font-extrabold transition-all duration-300 ${isBleLive ? 'gt-ble-avatar' : isActive ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
-                    style={isBleLive || isActive ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                    class={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[14.5px] font-bold transition-all duration-300 ${isBleLive ? 'gt-ble-avatar' : isActive ? 'bg-blue-100/90 text-blue-800' : 'bg-slate-100/90 text-slate-700'}`}
                   >
                     {avatarChar(room.name)}
                     {#if isBleLive}
@@ -489,22 +468,25 @@
                   </div>
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-2">
-                      <span class={`gt-ui-text flex min-w-0 items-center gap-1.5 truncate font-bold ${isBleLive ? 'text-blue-950' : 'text-[#111113]'}`}>
+                      <span class={`gt-ui-text flex min-w-0 items-center gap-1.5 truncate font-semibold ${isBleLive ? 'text-blue-950' : 'text-slate-800'}`}>
                         <span class="truncate">{room.name}</span>
+                        {#if isLockedRoom}
+                          <TalkIcons name="lock" size={12} class="shrink-0 text-slate-400" />
+                        {/if}
                         {#if isBleLive}
                           <TalkIcons name="bluetooth" size={13} class="shrink-0 text-blue-600" />
                         {/if}
                       </span>
                       {#if !isConfirming}
-                        <span class={`shrink-0 text-[11.5px] font-medium ${isBleLive ? 'text-blue-600/80' : 'text-zinc-400'}`}>{formatTime(room.updatedAt)}</span>
+                        <span class={`shrink-0 text-[11px] font-medium ${isBleLive ? 'text-blue-600/80' : 'text-slate-400'}`}>{formatTime(room.updatedAt)}</span>
                       {/if}
                     </div>
                     <div class="mt-0.5 flex items-center justify-between gap-2">
-                      <span class={`truncate text-[13.5px] ${isBleLive ? 'text-blue-800/80' : 'text-zinc-500'}`}>
-                        {!talk.isPcMirrorMode && talk.biometricLockEnabled ? '지문 인증으로 열람' : (last?.text || '새 대화방')}
+                      <span class={`truncate text-[13px] ${isBleLive ? 'text-blue-800/80' : 'text-slate-400'}`}>
+                        {isLockedRoom ? '지문 인증으로 열람' : (last?.text || '새 대화방')}
                       </span>
                       {#if room.unread > 0 && !isConfirming}
-                        <span class={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${isBleLive ? 'bg-blue-600' : 'bg-[#111113]'}`}>{room.unread}</span>
+                        <span class={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${isBleLive ? 'bg-blue-600' : 'bg-sky-500'}`}>{room.unread}</span>
                       {/if}
                     </div>
                   </div>

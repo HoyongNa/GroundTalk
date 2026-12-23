@@ -161,6 +161,7 @@ export interface TalkRoom {
   updatedAt: number;
   unread: number;
   ttlMs?: number;
+  biometricLock?: boolean;
   topBg?: RoomBgConfig | null;
   bottomBg?: RoomBgConfig | null;
   ratchetSend?: SenderRatchetState;
@@ -371,12 +372,11 @@ class GroundTalkStore {
   apkUpdateUrl = $state<string>('');
   chatBackHandler: (() => boolean) | null = null;
 
-  // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Biometric Lock, PC Away Lock, Hardware Vault)
-  appVersion = '3.4.1';
+  // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
+  appVersion = '3.5.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
-  biometricLockEnabled = $state<boolean>(false);
   appLocked = $state<boolean>(false);
   privacyVeil = $state<boolean>(false);
   hardwareVaultBacked = $state<boolean>(false);
@@ -427,7 +427,8 @@ class GroundTalkStore {
   private pcAwayTimer: ReturnType<typeof setTimeout> | null = null;
   private ttlSweepTimer: ReturnType<typeof setInterval> | null = null;
   private lastBackgroundAt = 0;
-  private pendingBioAction: 'none' | 'enable' | 'disable' | 'enter_room' = 'none';
+  private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
+  private pendingBioRoomId: string | null = null;
   private pendingEnterRoomId: string | null = null;
   private pendingEnterCallback: (() => void) | null = null;
   private suppressNextResumeLock = false;
@@ -609,7 +610,7 @@ class GroundTalkStore {
     }
 
     let preview = '새 메시지가 도착했습니다';
-    if (!this.biometricLockEnabled) {
+    if (!room.biometricLock) {
       if (payload.file?.mime?.startsWith('image/')) {
         preview = '사진을 보냈습니다';
       } else if (payload.file) {
@@ -770,15 +771,6 @@ class GroundTalkStore {
       try { this.parseBleStatus(native.getBleStatus?.()); } catch {}
       try { this.parseBleNearby(native.getNearbyBleRooms?.()); } catch {}
     }
-    if (!this.isPcMirrorMode) {
-      try {
-        const stored = localStorage.getItem(BIO_LOCK_STORAGE);
-        // Default ON whenever Android device has fingerprint/screen lock configured!
-        this.biometricLockEnabled = this.canUseBiometric && stored !== '0';
-      } catch {
-        this.biometricLockEnabled = this.canUseBiometric;
-      }
-    }
 
     if (typeof window !== 'undefined') {
       const w = window as unknown as {
@@ -831,23 +823,33 @@ class GroundTalkStore {
       };
       w.__gtOnBiometricResult = (ok: boolean) => {
         const action = this.pendingBioAction;
+        const bioRid = this.pendingBioRoomId;
         this.pendingBioAction = 'none';
-        if (action === 'enable') {
+        this.pendingBioRoomId = null;
+        if (action === 'enable_room' && bioRid) {
           if (ok) {
-            this.biometricLockEnabled = true;
-            try { localStorage.setItem(BIO_LOCK_STORAGE, '1'); } catch {}
-            this.showToast('대화방 지문 잠금이 켜졌습니다');
+            const rm = this.rooms.find((r) => r.id === bioRid);
+            if (rm) {
+              rm.biometricLock = true;
+              this.rooms = [...this.rooms];
+              this.persistVault().catch(() => {});
+              this.showToast(`'${rm.name}' 지문 잠금이 켜졌습니다`);
+            }
           } else {
             this.showToast('본인 인증이 취소되었습니다');
           }
           return;
         }
-        if (action === 'disable') {
+        if (action === 'disable_room' && bioRid) {
           if (ok) {
-            this.biometricLockEnabled = false;
-            this.appLocked = false;
-            try { localStorage.setItem(BIO_LOCK_STORAGE, '0'); } catch {}
-            this.showToast('대화방 지문 잠금이 꺼졌습니다');
+            const rm = this.rooms.find((r) => r.id === bioRid);
+            if (rm) {
+              rm.biometricLock = false;
+              this.rooms = [...this.rooms];
+              this.appLocked = false;
+              this.persistVault().catch(() => {});
+              this.showToast(`'${rm.name}' 지문 잠금이 꺼졌습니다`);
+            }
           } else {
             this.showToast('본인 인증 후 해제할 수 있습니다');
           }
@@ -875,7 +877,14 @@ class GroundTalkStore {
         if (!this.isPcMirrorMode) {
           const skipLock = this.suppressNextResumeLock;
           this.suppressNextResumeLock = false;
-          if (!skipLock && this.biometricLockEnabled && this.isChatViewOpen && this.lastBackgroundAt > 0) {
+          // Re-check device lock capability on resume (e.g. right after user sets fingerprint/PIN in Settings!)
+          const n = this.getNative();
+          if (n && typeof n.canUseBiometric === 'function') {
+            this.hasNativeBiometricBridge = true;
+            try { this.canUseBiometric = Boolean(n.canUseBiometric()); } catch {}
+          }
+          const curRoomLocked = Boolean(this.rooms.find((r) => r.id === this.activeRoomId)?.biometricLock);
+          if (!skipLock && curRoomLocked && this.canUseBiometric && this.isChatViewOpen && this.lastBackgroundAt > 0) {
             this.appLocked = true;
             this.requestBiometricUnlock();
           } else if (this.appLocked) {
@@ -883,22 +892,6 @@ class GroundTalkStore {
           }
           if (this.isChatViewOpen && this.activeRoomId) {
             this.getNative()?.clearRoomNotification?.(this.activeRoomId);
-          }
-          // Re-check device lock capability on resume (e.g. right after user sets fingerprint/PIN in Settings!)
-          const n = this.getNative();
-          if (n && typeof n.canUseBiometric === 'function') {
-            this.hasNativeBiometricBridge = true;
-            try {
-              const nowSecure = Boolean(n.canUseBiometric());
-              const wasSecure = this.canUseBiometric;
-              this.canUseBiometric = nowSecure;
-              if (!wasSecure && nowSecure) {
-                const stored = localStorage.getItem(BIO_LOCK_STORAGE);
-                if (stored !== '0') this.biometricLockEnabled = true;
-              } else if (!nowSecure) {
-                this.biometricLockEnabled = false;
-              }
-            } catch {}
           }
           this.checkPersistentUpdateStatus().catch(() => {});
           this.sweepExpiredMessages();
@@ -1110,7 +1103,8 @@ class GroundTalkStore {
   }
 
   requestEnterRoom(roomId: string, onGranted: () => void) {
-    if (this.isPcMirrorMode || !this.canUseBiometric || !this.biometricLockEnabled) {
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (this.isPcMirrorMode || !this.canUseBiometric || !room?.biometricLock) {
       this.selectRoom(roomId);
       onGranted();
       return;
@@ -1121,10 +1115,10 @@ class GroundTalkStore {
     this.getNative()?.requestBiometricUnlock?.();
   }
 
-  setBiometricLock(enabled: boolean) {
+  setRoomBiometricLock(roomId: string, enabled: boolean) {
     const native = this.getNative();
     if (!native || typeof native.canUseBiometric !== 'function') {
-      this.showToast('상단 업데이트(v3.4.1)를 적용하면 지문 잠금을 사용할 수 있습니다', 3600);
+      this.showToast('상단 업데이트(v3.5.0)를 적용하면 지문 잠금을 사용할 수 있습니다', 3600);
       this.checkPersistentUpdateStatus().catch(() => {});
       return;
     }
@@ -1137,7 +1131,8 @@ class GroundTalkStore {
       }
       return;
     }
-    this.pendingBioAction = enabled ? 'enable' : 'disable';
+    this.pendingBioRoomId = roomId;
+    this.pendingBioAction = enabled ? 'enable_room' : 'disable_room';
     native.requestBiometricUnlock?.();
   }
 

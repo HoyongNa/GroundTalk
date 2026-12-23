@@ -1,27 +1,27 @@
 @import "tailwindcss";
 @source "../";
 
-/* GroundTalk v3.0.0 — Precision Swiss-White Commercial CNC Design System */
+/* GroundTalk v3.5.0 — Airy Featherweight Swiss-White Precision Design System */
 :root {
   color-scheme: light;
   --gt-px: 1px;
   --gt-px2: 2px;
   --gt-vh: 100dvh;
   --gt-bg: #ffffff;
-  --gt-surface: #f7f7f9;
-  --gt-surface-2: #f1f2f5;
-  --gt-ink: #111113;
-  --gt-ink-soft: #3f3f46;
-  --gt-muted: #71717a;
-  --gt-line: rgba(17, 17, 19, 0.085);
-  --gt-line-strong: rgba(17, 17, 19, 0.16);
+  --gt-surface: #f8fafc;
+  --gt-surface-2: #f1f5f9;
+  --gt-ink: #1e293b;
+  --gt-ink-soft: #475569;
+  --gt-muted: #94a3b8;
+  --gt-line: rgba(15, 23, 42, 0.06);
+  --gt-line-strong: rgba(15, 23, 42, 0.105);
   --gt-live: #10b981;
-  --gt-msg-size: 18.5px;
-  --gt-ui-size: 15.5px;
+  --gt-msg-size: 18px;
+  --gt-ui-size: 15px;
   --gt-font-family: 'IBM Plex Sans KR', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --gt-letter-spacing: -0.012em;
   --gt-word-spacing: 0em;
-  --gt-line-height: 1.64;
+  --gt-line-height: 1.62;
 }
 
 @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
@@ -75,62 +75,63 @@ html, body, #root {
   letter-spacing: -0.014em;
 }
 
-/* Signature Ground Studio Machined CNC 0.35kg Splitter Bar */
+/* Featherweight Stationary-Curtain 0.35kg Precision Splitter Rail (GPU translate3d) */
 .gt-cnc-splitter {
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 22px;
   width: 100%;
-  flex-shrink: 0;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
-  background: var(--gt-bg);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
   border-top: var(--gt-px) solid var(--gt-line);
   border-bottom: var(--gt-px) solid var(--gt-line);
+  will-change: transform;
   transition: background-color 120ms ease;
 }
 
 .gt-cnc-splitter::before {
   content: '';
   position: absolute;
-  inset: -7px 0;
+  inset: -10px 0;
 }
 
 .gt-cnc-splitter.dragging {
-  background: var(--gt-surface);
+  background: rgba(248, 250, 252, 0.98);
 }
 
 .gt-cnc-grip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
+  justify-content: center;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: var(--gt-surface);
-  border: var(--gt-px) solid var(--gt-line-strong);
-  box-shadow: 0 1px 2px rgba(17, 17, 19, 0.04);
-  transition: transform 110ms ease, border-color 110ms ease, background-color 110ms ease;
+  transition: transform 110ms ease, background-color 110ms ease;
 }
 
 .gt-cnc-splitter.dragging .gt-cnc-grip {
-  background: var(--gt-ink);
-  border-color: var(--gt-ink);
-  transform: scale(1.03);
+  transform: scale(1.08);
 }
 
 .gt-cnc-bar {
-  width: 30px;
+  width: 34px;
   height: 3px;
   border-radius: 999px;
-  background: rgba(17, 17, 19, 0.28);
-  transition: background-color 110ms ease;
+  background: rgba(100, 116, 139, 0.28);
+  transition: background-color 110ms ease, width 110ms ease;
 }
 
 .gt-cnc-splitter.dragging .gt-cnc-bar {
-  background: rgba(255, 255, 255, 0.85);
+  width: 42px;
+  background: rgba(30, 41, 59, 0.65);
 }
 
 /* Flagship Commercial Action Buttons & Popover */
@@ -206,19 +207,19 @@ html, body, #root {
   box-shadow: 0 1px 3px rgba(17, 17, 19, 0.09);
 }
 
-/* Refined Commercial Chat Bubbles */
+/* Airy Featherweight Chat Bubbles (Zero Heavy Black Blocks!) */
 .gt-bubble-me {
-  background: var(--gt-ink);
-  color: #ffffff;
-  border-radius: 18px 18px 5px 18px;
-  box-shadow: 0 1px 2px rgba(17, 17, 19, 0.08);
+  background: #eaf2ff;
+  color: #1e293b;
+  border: var(--gt-px) solid rgba(59, 130, 246, 0.14);
+  border-radius: 18px 18px 6px 18px;
 }
 
 .gt-bubble-peer {
-  background: var(--gt-surface);
-  color: var(--gt-ink);
-  border: var(--gt-px) solid var(--gt-line);
-  border-radius: 18px 18px 18px 5px;
+  background: #f5f7fa;
+  color: #1e293b;
+  border: var(--gt-px) solid rgba(15, 23, 42, 0.05);
+  border-radius: 18px 18px 18px 6px;
 }
 
 /* Composer Pill — Zero-Latency 120Hz Isolated Input */
@@ -227,7 +228,7 @@ html, body, #root {
 }
 
 .gt-composer-field {
-  background: var(--gt-surface);
+  background: #f6f8fb;
   border: var(--gt-px) solid var(--gt-line-strong);
   border-radius: 20px;
   contain: style;
@@ -235,8 +236,8 @@ html, body, #root {
 }
 .gt-composer-field:focus {
   background: #ffffff;
-  border-color: var(--gt-ink);
-  box-shadow: 0 0 0 2px rgba(17, 17, 19, 0.06);
+  border-color: rgba(59, 130, 246, 0.42);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.08);
 }
 
 /* ── Luminous Sapphire Blue Direct-Bluetooth Room Aesthetic (Pure, Radiant, Zero Clutter) ── */
@@ -305,22 +306,15 @@ html, body, #root {
 }
 
 .gt-cnc-splitter.ble-live {
-  background: #f5faff;
-  border-top-color: rgba(37, 99, 235, 0.18);
-  border-bottom-color: rgba(37, 99, 235, 0.18);
-}
-.gt-cnc-splitter.ble-live .gt-cnc-grip {
-  background: #eff6ff;
-  border-color: rgba(37, 99, 235, 0.36);
-  box-shadow: 0 1px 10px rgba(37, 99, 235, 0.18);
+  background: rgba(242, 248, 255, 0.94);
+  border-top-color: rgba(37, 99, 235, 0.16);
+  border-bottom-color: rgba(37, 99, 235, 0.16);
 }
 .gt-cnc-splitter.ble-live .gt-cnc-bar {
   background: linear-gradient(90deg, #2563eb, #38bdf8);
-}
-.gt-cnc-splitter.ble-live.dragging .gt-cnc-grip {
-  background: #2563eb;
-  border-color: #2563eb;
+  box-shadow: 0 0 8px rgba(37, 99, 235, 0.35);
 }
 .gt-cnc-splitter.ble-live.dragging .gt-cnc-bar {
-  background: rgba(255, 255, 255, 0.92);
+  width: 44px;
+  background: #2563eb;
 }
