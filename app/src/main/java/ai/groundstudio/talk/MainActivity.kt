@@ -16,6 +16,11 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -27,6 +32,7 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -66,6 +72,7 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
@@ -125,7 +132,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 400
+        private const val CURRENT_APK_VERSION_CODE = 410
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -157,6 +164,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private val activeNotifIds = ConcurrentHashMap.newKeySet<Int>()
     private var bleMesh: GroundTalkBleMesh? = null
     private var lanDirect: GroundTalkLanDirect? = null
+
+    // Authentic Handset Call Mode (Earpiece + Proximity Screen-Off) vs Speakerphone + Low-Latency Native AudioTrack
+    private var voiceAudioMode: String = "off" // "off" | "earpiece" | "speaker"
+    private var proximityWakeLock: PowerManager.WakeLock? = null
+    private var voiceTrack: AudioTrack? = null
+    private var voiceTrackSr: Int = 0
+    private val voiceTrackLock = Any()
+    private val voicePlayQueue = LinkedBlockingQueue<Pair<ByteArray, Int>>(8)
+    @Volatile private var voiceWorkerAlive = false
+    private var voiceWorkerThread: Thread? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1312,10 +1329,164 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     override fun onDestroy() {
+        applyVoiceAudioModeInternal("off")
+        stopVoiceTrackInternal()
         stopBgMailboxWatcher()
         bleMesh?.stop()
         lanDirect?.stop()
         super.onDestroy()
+    }
+
+    private fun decodeMuLawToPcm16(ulaw: ByteArray): ShortArray {
+        val out = ShortArray(ulaw.size)
+        for (i in ulaw.indices) {
+            val u = (ulaw[i].toInt().inv()) and 0xFF
+            val sign = u and 0x80
+            val exp = (u shr 4) and 0x07
+            val mantissa = u and 0x0F
+            var sample = (((mantissa shl 3) + 0x84) shl exp) - 0x84
+            if (sign != 0) sample = -sample
+            out[i] = sample.coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun ensureVoiceWorkerStarted() {
+        if (voiceWorkerAlive) return
+        voiceWorkerAlive = true
+        voiceWorkerThread = Thread({
+            while (voiceWorkerAlive) {
+                try {
+                    val item = voicePlayQueue.take()
+                    if (!voiceWorkerAlive) break
+                    val (ulaw, sr) = item
+                    val pcm = decodeMuLawToPcm16(ulaw)
+                    synchronized(voiceTrackLock) {
+                        var tr = voiceTrack
+                        if (tr == null || voiceTrackSr != sr || tr.state != AudioTrack.STATE_INITIALIZED) {
+                            try { tr?.stop(); tr?.release() } catch (_: Throwable) {}
+                            val attrs = AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                            val fmt = AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sr)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                            val minBuf = AudioTrack.getMinBufferSize(
+                                sr,
+                                AudioFormat.CHANNEL_OUT_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT
+                            ).coerceAtLeast(2400)
+                            val b = AudioTrack.Builder()
+                                .setAudioAttributes(attrs)
+                                .setAudioFormat(fmt)
+                                .setTransferMode(AudioTrack.MODE_STREAM)
+                                .setBufferSizeInBytes(minBuf * 2)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                            }
+                            tr = b.build()
+                            tr.play()
+                            voiceTrack = tr
+                            voiceTrackSr = sr
+                        }
+                        if (tr.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                            try { tr.play() } catch (_: Throwable) {}
+                        }
+                        tr.write(pcm, 0, pcm.size)
+                    }
+                } catch (_: InterruptedException) {
+                    break
+                } catch (_: Throwable) {}
+            }
+        }, "gt-voice-play").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun stopVoiceTrackInternal() {
+        voiceWorkerAlive = false
+        voicePlayQueue.clear()
+        try { voiceWorkerThread?.interrupt() } catch (_: Throwable) {}
+        voiceWorkerThread = null
+        synchronized(voiceTrackLock) {
+            try { voiceTrack?.stop() } catch (_: Throwable) {}
+            try { voiceTrack?.release() } catch (_: Throwable) {}
+            voiceTrack = null
+            voiceTrackSr = 0
+        }
+    }
+
+    private fun setProximityScreenOffInternal(enable: Boolean) {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            if (enable) {
+                if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                    if (proximityWakeLock == null) {
+                        proximityWakeLock = pm.newWakeLock(
+                            PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                            "GroundTalk:ProximityCall"
+                        )
+                    }
+                    if (proximityWakeLock?.isHeld != true) {
+                        proximityWakeLock?.acquire(4 * 60 * 60 * 1000L)
+                    }
+                }
+            } else {
+                val wl = proximityWakeLock
+                if (wl != null && wl.isHeld) {
+                    wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun applyVoiceAudioModeInternal(rawMode: String) {
+        val mode = when (rawMode) {
+            "earpiece" -> "earpiece"
+            "speaker" -> "speaker"
+            else -> "off"
+        }
+        voiceAudioMode = mode
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (mode == "off") {
+                setProximityScreenOffInternal(false)
+                stopVoiceTrackInternal()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try { am.clearCommunicationDevice() } catch (_: Throwable) {}
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = false
+                }
+                am.mode = AudioManager.MODE_NORMAL
+                volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
+                return
+            }
+
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            volumeControlStream = AudioManager.STREAM_VOICE_CALL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val devs = am.availableCommunicationDevices
+                val target = if (mode == "speaker") {
+                    devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                } else {
+                    devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                        ?: devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                }
+                if (target != null) {
+                    am.setCommunicationDevice(target)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = (mode == "speaker")
+            }
+            // Hold phone to ear -> screen automatically turns off like a real phone call!
+            setProximityScreenOffInternal(mode == "earpiece")
+        } catch (_: Throwable) {}
     }
 
     private fun handleBackPress() {
@@ -1628,6 +1799,30 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                     startActivity(intent)
                 } catch (_: Throwable) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun setVoiceAudioMode(mode: String?) {
+            val clean = (mode ?: "off").trim()
+            runOnUiThread { applyVoiceAudioModeInternal(clean) }
+        }
+
+        @JavascriptInterface
+        fun playRawVoiceMuLaw(b64u: String?, sampleRate: Int): Boolean {
+            if (b64u.isNullOrBlank()) return false
+            return try {
+                val bytes = Base64.decode(b64u, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                if (bytes.isEmpty()) return false
+                val sr = sampleRate.coerceIn(8000, 24000)
+                ensureVoiceWorkerStarted()
+                while (voicePlayQueue.size >= 6) {
+                    voicePlayQueue.poll()
+                }
+                voicePlayQueue.offer(Pair(bytes, sr))
+                true
+            } catch (_: Throwable) {
+                false
             }
         }
 

@@ -223,6 +223,8 @@ interface NativeBridge {
   canUseBiometric?: () => boolean;
   openSecuritySettings?: () => void;
   requestBiometricUnlock?: () => void;
+  setVoiceAudioMode?: (mode: string) => void;
+  playRawVoiceMuLaw?: (b64u: string, sampleRate: number) => boolean;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
@@ -386,7 +388,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.11.0';
+  appVersion = '3.12.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -417,7 +419,9 @@ class GroundTalkStore {
   liveCamFacing = $state<'environment' | 'user'>('environment');
   liveGpsSending = $state<boolean>(false);
   liveAudioSending = $state<boolean>(false);
+  liveAudioMode = $state<'earpiece' | 'speaker'>('speaker');
   liveAudioMuted = $state<boolean>(false);
+  liveAudioStartedAt = $state<number>(0);
   liveSelfMicLevel = $state<number>(0);
   livePeerAudio = $state<{ roomId: string; senderName: string; level: number; ts: number } | null>(null);
   liveSelfFrame = $state<string>('');
@@ -729,12 +733,26 @@ class GroundTalkStore {
     return this.liveAudPlayCtx;
   }
 
-  private playPeerRawAudio(ulawBytes: Uint8Array, sampleRate: number) {
-    if (this.liveAudioMuted || ulawBytes.length === 0) return;
+  setLiveAudioMode(mode: 'earpiece' | 'speaker') {
+    this.liveAudioMode = mode;
+    this.getNative()?.setVoiceAudioMode?.(mode);
+    this.showToast(mode === 'earpiece' ? '수화기(전화) 모드 · 귀에 대면 화면이 꺼집니다' : '스피커 모드');
+  }
+
+  private playPeerRawAudio(audB64: string, sampleRate: number) {
+    if (this.liveAudioMuted || !audB64) return;
+    const sr = Math.max(8000, Math.min(24000, sampleRate || 12000));
+    // Native Android APK: route straight into USAGE_VOICE_COMMUNICATION AudioTrack
+    // (100% authentic earpiece vs speakerphone switching + plays cleanly even when proximity turns screen off!)
+    const native = this.getNative();
+    if (native?.playRawVoiceMuLaw) {
+      if (native.playRawVoiceMuLaw(audB64, sr)) return;
+    }
+    const ulawBytes = b64uToBytes(audB64);
+    if (ulawBytes.length === 0) return;
     const ctx = this.ensureAudioPlayCtx();
     if (!ctx) return;
     try {
-      const sr = Math.max(8000, Math.min(24000, sampleRate || 12000));
       const pcm = decodeMuLawChunk(ulawBytes);
       const buf = ctx.createBuffer(1, pcm.length, sr);
       buf.getChannelData(0).set(pcm);
@@ -742,25 +760,28 @@ class GroundTalkStore {
       src.buffer = buf;
       src.connect(ctx.destination);
       const now = ctx.currentTime;
-      // Smooth 35ms jitter buffer; auto-snap back if network hiccup > 320ms so voice latency never drifts!
-      if (this.liveAudPlayCursor < now + 0.01 || this.liveAudPlayCursor > now + 0.35) {
-        this.liveAudPlayCursor = now + 0.035;
+      // Crisp 25ms jitter buffer; auto-snap back if network hiccup > 280ms so voice latency never drifts!
+      if (this.liveAudPlayCursor < now + 0.008 || this.liveAudPlayCursor > now + 0.30) {
+        this.liveAudPlayCursor = now + 0.025;
       }
       src.start(this.liveAudPlayCursor);
       this.liveAudPlayCursor += buf.duration;
     } catch {}
   }
 
-  async startLiveAudio(roomId: string) {
+  async startLiveAudio(roomId: string, mode?: 'earpiece' | 'speaker') {
     if (this.isPcMirrorMode) return;
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.isSelf) return;
     if (this.liveRoomId && this.liveRoomId !== roomId) {
       this.stopAllLive(true);
     }
+    const nextMode: 'earpiece' | 'speaker' = mode || this.liveAudioMode || 'speaker';
     this.stopLiveAudio(false);
     this.liveRoomId = roomId;
+    this.liveAudioMode = nextMode;
     this.pendingLiveOffer = null;
+    this.getNative()?.setVoiceAudioMode?.(nextMode);
     this.ensureAudioPlayCtx();
 
     try {
@@ -783,7 +804,8 @@ class GroundTalkStore {
       this.liveAudCapSrc = src;
 
       const TARGET_SR = 12000;
-      const CHUNK_SAMPLES = 1200; // 100ms raw voice packets (~1.2 KB μ-law -> ultra-low latency!)
+      // 60ms chunks on same-router LAN Wi-Fi (~85ms E2E call latency!), 80ms over remote 5G/relay
+      const CHUNK_SAMPLES = this.isRoomLanNearby(roomId) ? 720 : 960;
       const ratio = capCtx.sampleRate / TARGET_SR;
       const accum = new Float32Array(CHUNK_SAMPLES);
       let accumIdx = 0;
@@ -792,7 +814,7 @@ class GroundTalkStore {
       // Silent sink keeps ScriptProcessor ticking with zero local mic loopback echo
       const zeroGain = capCtx.createGain();
       zeroGain.gain.value = 0;
-      const proc = capCtx.createScriptProcessor(2048, 1, 1);
+      const proc = capCtx.createScriptProcessor(1024, 1, 1);
       this.liveAudCapProc = proc;
 
       proc.onaudioprocess = (ev) => {
@@ -813,7 +835,7 @@ class GroundTalkStore {
             const lvl = Math.min(1, rms * 7.5);
             this.liveSelfMicLevel = lvl;
             const now = Date.now();
-            if (rms >= 0.0045) this.liveAudVoiceTailUntil = now + 380;
+            if (rms >= 0.004) this.liveAudVoiceTailUntil = now + 420;
             if (now <= this.liveAudVoiceTailUntil) {
               const ulaw = encodeMuLawChunk(chunk);
               const audB64 = bytesToB64u(ulaw);
@@ -843,11 +865,29 @@ class GroundTalkStore {
       proc.connect(zeroGain);
       zeroGain.connect(capCtx.destination);
       this.liveAudioSending = true;
-      this.liveAudVoiceTailUntil = Date.now() + 500;
-      this.showToast('실시간 음성 전송 시작');
+      if (!this.liveAudioStartedAt) this.liveAudioStartedAt = Date.now();
+      this.liveAudVoiceTailUntil = Date.now() + 600;
+      this.showToast(nextMode === 'earpiece' ? '수화기 통화 시작 · 귀에 대고 말씀하세요' : '스피커 실시간 음성 시작');
     } catch {
       this.stopLiveAudio(false);
       this.showToast('마이크 권한을 허용해 주세요');
+    }
+  }
+
+  async acceptLiveVoiceCall(roomId: string, mode: 'earpiece' | 'speaker') {
+    if (this.liveRoomId && this.liveRoomId !== roomId) {
+      this.stopAllLive(true);
+    }
+    this.liveRoomId = roomId;
+    this.liveAudioMode = mode;
+    this.pendingLiveOffer = null;
+    if (!this.liveAudioStartedAt) this.liveAudioStartedAt = Date.now();
+    this.getNative()?.setVoiceAudioMode?.(mode);
+    this.ensureAudioPlayCtx();
+    if (mode === 'earpiece') {
+      await this.startLiveAudio(roomId, 'earpiece');
+    } else {
+      this.showToast('스피커 음성 수신 시작');
     }
   }
 
@@ -874,6 +914,10 @@ class GroundTalkStore {
         try { tr.stop(); } catch {}
       }
       this.liveAudStream = null;
+    }
+    if (!this.livePeerAudio) {
+      this.liveAudioStartedAt = 0;
+      this.getNative()?.setVoiceAudioMode?.('off');
     }
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'aud').catch(() => {});
@@ -1108,6 +1152,8 @@ class GroundTalkStore {
     this.stopLiveAudio(false);
     if (this.liveAudPeerIdleTimer) { clearTimeout(this.liveAudPeerIdleTimer); this.liveAudPeerIdleTimer = null; }
     this.livePeerAudio = null;
+    this.liveAudioStartedAt = 0;
+    this.getNative()?.setVoiceAudioMode?.('off');
     this.livePeerFrame = null;
     this.livePeerLoc = null;
     this.pendingLiveOffer = null;
@@ -2133,6 +2179,10 @@ class GroundTalkStore {
         }
         if (this.livePeerAudio?.roomId === roomId && (live.media === 'aud' || live.media === 'all')) {
           this.livePeerAudio = null;
+          if (!this.liveAudioSending) {
+            this.liveAudioStartedAt = 0;
+            this.getNative()?.setVoiceAudioMode?.('off');
+          }
         }
         if (this.pendingLiveOffer?.roomId === roomId) this.pendingLiveOffer = null;
         return;
@@ -2165,6 +2215,10 @@ class GroundTalkStore {
           ts: live.ts || Date.now(),
         };
       } else if (live.kind === 'live_aud' && live.audB64) {
+        if (!this.liveAudioStartedAt) {
+          this.liveAudioStartedAt = Date.now();
+          this.getNative()?.setVoiceAudioMode?.(this.liveAudioMode || 'speaker');
+        }
         this.livePeerAudio = {
           roomId,
           senderName: live.senderName || room.name,
@@ -2177,7 +2231,7 @@ class GroundTalkStore {
             this.livePeerAudio = { ...this.livePeerAudio, level: 0 };
           }
         }, 3000);
-        this.playPeerRawAudio(b64uToBytes(live.audB64), live.sr || 12000);
+        this.playPeerRawAudio(live.audB64, live.sr || 12000);
       }
       return;
     }

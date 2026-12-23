@@ -30,7 +30,8 @@
     | 'flip'
     | 'mic'
     | 'mic_off'
-    | 'volume';
+    | 'volume'
+    | 'phone';
 
   interface Props {
     name: IconName;
@@ -190,5 +191,9 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M11 5L6 9H3v6h3l5 4V5z" />
     <path d="M15.5 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" />
+  </svg>
+{:else if name === 'phone'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M6.6 3.5h3.1l1.4 4.1-2 1.7a12.8 12.8 0 005.6 5.6l1.7-2 4.1 1.4v3.1a2 2 0 01-2.1 2A16.5 16.5 0 014.6 5.6a2 2 0 012-2.1z" />
   </svg>
 {/if}

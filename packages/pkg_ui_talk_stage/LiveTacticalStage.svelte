@@ -347,11 +347,11 @@
       <div class="absolute right-2.5 top-2.5 flex items-center gap-1.5">
         <button
           type="button"
-          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId))}
+          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId, 'speaker'))}
           class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold shadow-sm backdrop-blur-md ${selfAudActive ? 'bg-emerald-600/95 text-white' : 'bg-white/92 text-slate-700'}`}
         >
           <TalkIcons name={selfAudActive ? 'mic' : 'mic_off'} size={12} />
-          <span>{selfAudActive ? '음성' : '음성'}</span>
+          <span>음성</span>
         </button>
         {#if hasCam}
           <button
@@ -420,7 +420,7 @@
       <div class="absolute right-3 top-2.5 flex items-center gap-1.5">
         <button
           type="button"
-          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId))}
+          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId, 'speaker'))}
           class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold backdrop-blur-md ${selfAudActive ? 'bg-emerald-600/92 text-white' : 'bg-black/55 text-white'}`}
         >
           <TalkIcons name={selfAudActive ? 'mic' : 'mic_off'} size={12} />
