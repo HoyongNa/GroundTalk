@@ -25,9 +25,11 @@
   let bgEditSlot = $state<'top' | 'bottom'>('top');
 
   let room = $derived(talk.activeRoom);
-  let directMode = $derived(room && !talk.isPcMirrorMode ? talk.getRoomDirectMode(room.id) : 'none');
+  let isSelfRoom = $derived(Boolean(room && room.isSelf));
+  let directMode = $derived(room && !talk.isPcMirrorMode && !isSelfRoom ? talk.getRoomDirectMode(room.id) : 'none');
   let isBleLive = $derived(directMode !== 'none');
-  let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && room.biometricLock));
+  let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && 'biometricLock' in room && room.biometricLock));
+  let dragFileOver = $state(false);
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
@@ -187,6 +189,57 @@
     }
   }
 
+  function handlePaste(e: ClipboardEvent) {
+    if (!room) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.kind === 'file') {
+        const f = it.getAsFile();
+        if (f) {
+          e.preventDefault();
+          if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
+          talk.sendFile(f, room.id);
+          return;
+        }
+      }
+    }
+  }
+
+  function handleDrop(e: DragEvent) {
+    e.preventDefault();
+    dragFileOver = false;
+    if (!room) return;
+    const f = e.dataTransfer?.files?.[0];
+    if (f) {
+      if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
+      talk.sendFile(f, room.id);
+    }
+  }
+
+  function copyNoteText(txt: string) {
+    try {
+      navigator.clipboard?.writeText(txt);
+      talk.showToast('복사되었습니다');
+    } catch {
+      talk.showToast('복사 실패');
+    }
+  }
+
+  function parseNoteLine(line: string): { kind: 'todo' | 'done' | 'h1' | 'text'; body: string } {
+    if (/^\s*[-*]\s*\[\s\]\s*/.test(line)) {
+      return { kind: 'todo', body: line.replace(/^\s*[-*]\s*\[\s\]\s*/, '') };
+    }
+    if (/^\s*[-*]\s*\[[xX]\]\s*/.test(line)) {
+      return { kind: 'done', body: line.replace(/^\s*[-*]\s*\[[xX]\]\s*/, '') };
+    }
+    if (/^#\s+/.test(line)) {
+      return { kind: 'h1', body: line.replace(/^#\s+/, '') };
+    }
+    return { kind: 'text', body: line };
+  }
+
   function fmtTime(ts: number): string {
     const d = new Date(ts);
     const h = d.getHours();
@@ -201,7 +254,18 @@
 
 <!-- 3. OUT: Flagship Commercial Split Conversation Interface -->
 {#if room}
-  <div class="relative flex h-full flex-col bg-white">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="relative flex h-full flex-col bg-white"
+    ondragover={(e) => { e.preventDefault(); dragFileOver = true; }}
+    ondragleave={() => { dragFileOver = false; }}
+    ondrop={handleDrop}
+  >
+    {#if dragFileOver}
+      <div class="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-sky-400 bg-sky-50/85 text-[15px] font-bold text-sky-700 backdrop-blur-xs">
+        여기에 놓으면 암호화되어 바로 전송됩니다
+      </div>
+    {/if}
     {#if isBleLive}
       <div class="gt-ble-top-beam"></div>
     {/if}
@@ -265,7 +329,7 @@
 
       {#if !editingName}
         <div class="flex shrink-0 items-center gap-1.5">
-          {#if !talk.isPcMirrorMode}
+          {#if !talk.isPcMirrorMode && !isSelfRoom}
             <button
               type="button"
               onclick={() => talk.startRoomInviteNfc(room.id)}
@@ -383,9 +447,9 @@
 
           <button
             type="button"
-            onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); onBack(); }}
+            onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); if (!isSelfRoom) onBack(); }}
             class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
-          >대화방 나가기</button>
+          >{isSelfRoom ? '메모 전체 비우기' : '대화방 나가기'}</button>
         {/if}
       </div>
     {/if}
@@ -418,6 +482,63 @@
           >
             {#each textItems as m (m.id)}
               {@const sticker = findEmoticon(m.stickerId)}
+              {#if isSelfRoom && !sticker}
+                <!-- Notion-Style Personal Memo Block (1-Tap Copy, Interactive Checkboxes, Delete, Phone<->PC Sync) -->
+                <div
+                  class={`group w-full rounded-2xl px-4 py-3 transition ${isDarkBottom ? 'bg-white/10 text-white' : 'bg-white/95 text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.04)]'}`}
+                  style={isDarkBottom ? 'border: var(--gt-px) solid rgba(255,255,255,0.12);' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                >
+                  <div class="space-y-1">
+                    {#each m.text.split('\n') as rawLine, li}
+                      {@const parsed = parseNoteLine(rawLine)}
+                      {#if parsed.kind === 'todo' || parsed.kind === 'done'}
+                        <button
+                          type="button"
+                          onclick={() => talk.toggleNoteCheckbox(room.id, m.id, li)}
+                          class="gt-msg-text flex w-full cursor-pointer items-start gap-2.5 text-left"
+                        >
+                          <span class={`mt-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition ${parsed.kind === 'done' ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 bg-white'}`}>
+                            {#if parsed.kind === 'done'}✓{/if}
+                          </span>
+                          <span class={`break-words ${parsed.kind === 'done' ? 'text-slate-400 line-through' : ''}`}>{parsed.body}</span>
+                        </button>
+                      {:else if parsed.kind === 'h1'}
+                        <div class="gt-msg-text font-bold tracking-tight">{parsed.body}</div>
+                      {:else if /^https?:\/\/\S+$/.test(parsed.body.trim())}
+                        <a
+                          href={parsed.body.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="gt-msg-text block break-all text-blue-600 underline decoration-blue-300 underline-offset-2"
+                        >{parsed.body.trim()}</a>
+                      {:else}
+                        <div class="gt-msg-text whitespace-pre-wrap break-words">{parsed.body || '\u00A0'}</div>
+                      {/if}
+                    {/each}
+                  </div>
+                  <div class="mt-2 flex items-center justify-between pt-1.5" style="border-top: var(--gt-px) solid var(--gt-line);">
+                    <span class="text-[10.5px] font-medium text-slate-400">{fmtTime(m.ts)}</span>
+                    <div class="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onclick={() => copyNoteText(m.text)}
+                        class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        <TalkIcons name="copy" size={11} />
+                        <span>복사</span>
+                      </button>
+                      <button
+                        type="button"
+                        onclick={() => talk.deleteMessage(room.id, m.id)}
+                        class="inline-flex h-6 cursor-pointer items-center rounded-lg px-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        aria-label="메모 삭제"
+                      >
+                        <TalkIcons name="close" size={11} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              {:else}
               <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
                 {#if m.sender === 'peer' && multiPeer() && m.senderName}
                   <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
@@ -438,6 +559,7 @@
                 {/if}
                 <span class={`mt-1 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>{fmtTime(m.ts)}</span>
               </div>
+              {/if}
             {/each}
           </div>
         </div>
@@ -484,30 +606,29 @@
     <!-- Commercial One-Hand Composer: Zero Bottom Gap + 0ms Isolated Input -->
     <div class={`${talk.isNativeApk ? '' : 'gt-safe-bottom'} gt-composer-bar gt-hairline-t shrink-0 bg-white px-2.5 py-1.5 sm:px-5`}>
       <div class="flex items-end gap-1.5">
-        {#if !talk.isPcMirrorMode}
-          <button
-            type="button"
-            disabled={talk.fileSending}
-            onclick={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
-            aria-label="사진·파일 보내기"
-            class="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-[#111113] transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
-            style="border: var(--gt-px) solid var(--gt-line-strong);"
-          >
-            <TalkIcons name="attach" size={18} />
-          </button>
-        {/if}
+        <button
+          type="button"
+          disabled={talk.fileSending}
+          onclick={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
+          aria-label="사진·파일 보내기"
+          class="flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-slate-700 transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
+          style="border: var(--gt-px) solid var(--gt-line-strong);"
+        >
+          <TalkIcons name="attach" size={18} />
+        </button>
 
         <textarea
           bind:this={inputEl}
           rows="1"
           bind:value={draft}
           onkeydown={handleKey}
+          onpaste={handlePaste}
           spellcheck={false}
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder="메시지"
-          class="gt-composer-field gt-msg-text max-h-28 min-h-[40px] flex-1 resize-none px-3.5 py-1.5 !leading-[1.42] text-[#111113] outline-none"
+          placeholder={isSelfRoom ? '메모, 할 일(- [ ]), 링크 또는 파일...' : '메시지'}
+          class="gt-composer-field gt-msg-text max-h-28 min-h-[38px] flex-1 resize-none px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 
         <button

@@ -153,6 +153,7 @@ export interface BgPhotoState {
 export interface TalkRoom {
   id: string;
   name: string;
+  isSelf?: boolean;
   secretB64: string;
   mailboxId: string;
   safetyCode: string;
@@ -174,6 +175,7 @@ interface MirrorSnapshot {
   rooms: Array<{
     id: string;
     name: string;
+    isSelf?: boolean;
     updatedAt: number;
     unread: number;
     ttlMs?: number;
@@ -376,7 +378,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.7.0';
+  appVersion = '3.8.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -808,6 +810,15 @@ class GroundTalkStore {
 
   leaveRoom(roomId: string) {
     if (this.isPcMirrorMode) return;
+    const target = this.rooms.find((r) => r.id === roomId);
+    if (target?.isSelf) {
+      target.messages = [];
+      target.updatedAt = Date.now();
+      this.rooms = [...this.rooms];
+      this.persistVault().catch(() => {});
+      this.showToast('메모를 비웠습니다');
+      return;
+    }
     this.rooms = this.rooms.filter((r) => r.id !== roomId);
     if (this.activeRoomId === roomId) this.activeRoomId = '';
     if (this.inviteTargetRoomId === roomId) this.inviteTargetRoomId = null;
@@ -815,6 +826,71 @@ class GroundTalkStore {
     this.syncNativeMailboxWatch();
     this.connectAllMailboxes();
     this.persistVault().catch(() => {});
+  }
+
+  async deleteMessage(roomId: string, msgId: string) {
+    if (!roomId || !msgId) return;
+    if (this.isPcMirrorMode) {
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
+      this.touchPcActivity();
+      const target = this.pcRooms.find((r) => r.id === roomId);
+      if (target) {
+        target.messages = target.messages.filter((m) => m.id !== msgId);
+        this.pcRooms = [...this.pcRooms];
+      }
+      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'del_msg', roomId, msgId });
+      await fetch(this.apiUrl('/api/mirror/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+      }).catch(() => {});
+      return;
+    }
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    room.messages = room.messages.filter((m) => m.id !== msgId);
+    this.rooms = [...this.rooms];
+    this.schedulePersistVault();
+    if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+  }
+
+  async toggleNoteCheckbox(roomId: string, msgId: string, lineIdx: number) {
+    const applyToggle = (txt: string): string => {
+      const lines = txt.split('\n');
+      if (lineIdx < 0 || lineIdx >= lines.length) return txt;
+      const ln = lines[lineIdx];
+      if (/^\s*[-*]\s*\[\s\]\s*/.test(ln)) {
+        lines[lineIdx] = ln.replace(/^(\s*[-*]\s*)\[\s\]/, '$1[x]');
+      } else if (/^\s*[-*]\s*\[[xX]\]\s*/.test(ln)) {
+        lines[lineIdx] = ln.replace(/^(\s*[-*]\s*)\[[xX]\]/, '$1[ ]');
+      }
+      return lines.join('\n');
+    };
+    if (this.isPcMirrorMode) {
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) return;
+      this.touchPcActivity();
+      const target = this.pcRooms.find((r) => r.id === roomId);
+      const m = target?.messages.find((x) => x.id === msgId);
+      if (m) {
+        m.text = applyToggle(m.text);
+        this.pcRooms = [...this.pcRooms];
+      }
+      const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'toggle_check', roomId, msgId, lineIdx });
+      await fetch(this.apiUrl('/api/mirror/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+      }).catch(() => {});
+      return;
+    }
+    const room = this.rooms.find((r) => r.id === roomId);
+    const m = room?.messages.find((x) => x.id === msgId);
+    if (!room || !m) return;
+    m.text = applyToggle(m.text);
+    room.updatedAt = Date.now();
+    this.rooms = [...this.rooms];
+    this.schedulePersistVault();
+    if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
   }
 
   async boot() {
@@ -1116,7 +1192,7 @@ class GroundTalkStore {
       if (dec && Array.isArray(dec.rooms)) {
         const now = Date.now();
         loaded = dec.rooms
-          .filter((r) => r && r.id && r.mailboxId && r.secretB64)
+          .filter((r) => r && r.id && (r.isSelf || (r.mailboxId && r.secretB64)))
           .map((r) => ({
             ...r,
             messages: (r.messages || []).filter((m) => !m.expiresAt || m.expiresAt > now),
@@ -1127,8 +1203,33 @@ class GroundTalkStore {
         try { localStorage.removeItem(VAULT_BLOB_STORAGE); } catch {}
       }
     }
+    let addedSelf = false;
+    if (!loaded.some((r) => r.isSelf || r.id === 'rm_self_note')) {
+      const selfRoom: TalkRoom = {
+        id: 'rm_self_note',
+        name: '내 메모',
+        isSelf: true,
+        secretB64: '',
+        mailboxId: '',
+        safetyCode: 'LOCAL',
+        sendSeq: 0,
+        lastHash: 'SELF_GENESIS',
+        updatedAt: Date.now(),
+        unread: 0,
+        ttlMs: 0,
+        biometricLock: false,
+        messages: [],
+      };
+      loaded = [selfRoom, ...loaded];
+      addedSelf = true;
+    } else {
+      loaded = loaded.map((r) => (r.id === 'rm_self_note' ? { ...r, isSelf: true } : r));
+    }
     this.rooms = loaded;
     this.activeRoomId = '';
+    if (addedSelf) {
+      this.schedulePersistVault();
+    }
 
     const bgBlob = await idbGet(BG_PHOTO_IDB_KEY);
     if (bgBlob) {
@@ -1278,6 +1379,10 @@ class GroundTalkStore {
     room.ttlMs = cleanTtl;
     this.rooms = [...this.rooms];
     this.showToast(cleanTtl > 0 ? `자동 소거: ${formatTtlLabel(cleanTtl)} 후 삭제` : '자동 소거 꺼짐');
+    if (room.isSelf) {
+      await this.persistVault();
+      return;
+    }
 
     const nextSeq = room.sendSeq + 1;
     const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `ttl:${cleanTtl}`, 'ttl', {
@@ -1334,6 +1439,10 @@ class GroundTalkStore {
     this.rooms = [...this.rooms];
     const slotLabel = slot === 'top' ? '상단 배경' : '하단 배경';
     this.showToast(bg ? `${slotLabel}이 적용되었습니다` : `${slotLabel}이 초기화되었습니다`);
+    if (room.isSelf) {
+      await this.persistVault();
+      return;
+    }
 
     const nextSeq = room.sendSeq + 1;
     const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `theme:${slot}`, 'theme', {
@@ -1645,6 +1754,13 @@ class GroundTalkStore {
     room.messages = [...room.messages, optimisticMsg];
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
 
+    // Self Note Room: 100% local StrongBox-encrypted vault + E2E PC Mirror (0 bytes on network/BLE/LAN!)
+    if (room.isSelf) {
+      this.schedulePersistVault();
+      if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+      return;
+    }
+
     const payload = await buildHashChainedPayload(nextSeq, prevHash, text, kind, {
       senderId: this.myDeviceId,
       senderName: this.myAlias || '나',
@@ -1665,15 +1781,58 @@ class GroundTalkStore {
 
   async sendFile(rawFile: File, targetRoomId?: string) {
     if (this.isPcMirrorMode) {
-      this.showToast('파일 전송은 휴대폰에서 가능합니다');
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) {
+        this.showToast('PC가 연결되어 있지 않습니다');
+        return;
+      }
+      if (rawFile.size > MAX_SEND_FILE_BYTES && !rawFile.type.startsWith('image/')) {
+        this.showToast('PC에서는 최대 8MB 이하 파일만 보낼 수 있습니다');
+        return;
+      }
+      this.touchPcActivity();
+      this.fileSending = true;
+      try {
+        let filePayload: TalkFilePayload;
+        if (rawFile.type.startsWith('image/')) {
+          const comp = await compressImageToDataUrl(rawFile, 1600, 0.82);
+          const ext = comp.mime === 'image/webp' ? '.webp' : '.jpg';
+          filePayload = {
+            name: (rawFile.name || 'clipboard_image').replace(/\.[^.]+$/, '') + ext,
+            mime: comp.mime,
+            size: comp.size,
+            dataB64: comp.dataB64,
+          };
+        } else {
+          const dataB64 = await readFileAsBase64(rawFile);
+          filePayload = {
+            name: rawFile.name.slice(0, 80) || 'file',
+            mime: rawFile.type || 'application/octet-stream',
+            size: rawFile.size,
+            dataB64,
+          };
+        }
+        const rid = targetRoomId || this.pcActiveRoomId;
+        const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'file', roomId: rid, file: filePayload });
+        const r = await fetch(this.apiUrl('/api/mirror/send'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+        });
+        if (!r.ok) throw new Error('전송 용량 초과');
+        this.showToast('휴대폰으로 안전하게 전송했습니다');
+      } catch (e) {
+        this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
+      } finally {
+        this.fileSending = false;
+      }
       return;
     }
     const room = this.rooms.find((r) => r.id === (targetRoomId || this.activeRoomId));
     if (!room) return;
-    const isLanDirect = this.isRoomLanNearby(room.id);
-    const maxFileBytes = isLanDirect ? 48 * 1024 * 1024 : MAX_SEND_FILE_BYTES;
+    const isLanDirect = !room.isSelf && this.isRoomLanNearby(room.id);
+    const maxFileBytes = room.isSelf ? 24 * 1024 * 1024 : (isLanDirect ? 48 * 1024 * 1024 : MAX_SEND_FILE_BYTES);
     if (rawFile.size > maxFileBytes && !rawFile.type.startsWith('image/')) {
-      this.showToast(isLanDirect ? 'Wi-Fi 직통 최대 48MB 이하 파일만 보낼 수 있습니다' : '최대 8MB 이하 파일만 보낼 수 있습니다 (같은 Wi-Fi 직통 시 48MB)');
+      this.showToast(room.isSelf ? '내 메모는 최대 24MB 이하 파일을 저장할 수 있습니다' : isLanDirect ? 'Wi-Fi 직통 최대 48MB 이하 파일만 보낼 수 있습니다' : '최대 8MB 이하 파일만 보낼 수 있습니다 (같은 Wi-Fi 직통 시 48MB)');
       return;
     }
     this.fileSending = true;
@@ -1683,12 +1842,11 @@ class GroundTalkStore {
         const comp = await compressImageToDataUrl(rawFile, 1600, 0.82);
         const ext = comp.mime === 'image/webp' ? '.webp' : '.jpg';
         filePayload = {
-          name: rawFile.name.replace(/\.[^.]+$/, '') + ext,
+          name: (rawFile.name || 'photo').replace(/\.[^.]+$/, '') + ext,
           mime: comp.mime,
           size: comp.size,
           dataB64: comp.dataB64,
         };
-        // Automatically float the uploaded photo up to the top 50% stage!
         await this.setBackgroundPhotoFromDataUrl(comp.dataUrl);
       } else {
         const dataB64 = await readFileAsBase64(rawFile);
@@ -1699,45 +1857,75 @@ class GroundTalkStore {
           dataB64,
         };
       }
-      const label = filePayload.mime.startsWith('image/') ? '사진' : `파일: ${filePayload.name}`;
-      const nextSeq = room.sendSeq + 1;
-      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, label, 'file', {
-        senderId: this.myDeviceId,
-        senderName: this.myAlias || '나',
-        file: filePayload,
-      });
-      const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
-      room.sendSeq = nextSeq;
-      room.lastHash = payload.msgHash;
-      room.updatedAt = payload.ts;
-      room.messages = [
-        ...room.messages,
-        {
-          id: payload.id,
-          sender: 'me',
-          senderId: this.myDeviceId,
-          senderName: this.myAlias || '나',
-          text: payload.text,
-          file: filePayload,
-          ts: payload.ts,
-          seq: payload.seq,
-          msgHash: payload.msgHash,
-          prevHash: payload.prevHash,
-          expiresAt,
-        },
-      ];
-      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-      room.ratchetSend = sealed.nextState;
-      this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
-      await this.persistVault();
-
-      const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
-      if (!lanSent && !bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
+      await this.commitPreparedFile(room, filePayload);
     } catch (e) {
       this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
     } finally {
       this.fileSending = false;
     }
+  }
+
+  private async commitPreparedFile(room: TalkRoom, filePayload: TalkFilePayload) {
+    const label = filePayload.mime.startsWith('image/') ? '사진' : `파일: ${filePayload.name}`;
+    const nextSeq = room.sendSeq + 1;
+    const nowTs = Date.now();
+    const expiresAt = room.ttlMs && room.ttlMs > 0 ? nowTs + room.ttlMs : undefined;
+
+    if (room.isSelf) {
+      room.sendSeq = nextSeq;
+      room.updatedAt = nowTs;
+      room.messages = [
+        ...room.messages,
+        {
+          id: bytesToB64u(crypto.getRandomValues(new Uint8Array(8))),
+          sender: 'me',
+          senderId: this.myDeviceId,
+          senderName: this.myAlias || '나',
+          text: label,
+          file: filePayload,
+          ts: nowTs,
+          seq: nextSeq,
+          msgHash: '',
+          prevHash: room.lastHash,
+          expiresAt,
+        },
+      ];
+      this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+      await this.persistVault();
+      return;
+    }
+
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, label, 'file', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      file: filePayload,
+    });
+    room.sendSeq = nextSeq;
+    room.lastHash = payload.msgHash;
+    room.updatedAt = payload.ts;
+    room.messages = [
+      ...room.messages,
+      {
+        id: payload.id,
+        sender: 'me',
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        text: payload.text,
+        file: filePayload,
+        ts: payload.ts,
+        seq: payload.seq,
+        msgHash: payload.msgHash,
+        prevHash: payload.prevHash,
+        expiresAt,
+      },
+    ];
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+    this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+    await this.persistVault();
+
+    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
+    if (!lanSent && !bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
   }
 
   saveReceivedFile(file: TalkFilePayload) {
@@ -2181,13 +2369,23 @@ class GroundTalkStore {
                 const cmd = await decryptJson<{
                   cmd: string;
                   roomId?: string;
+                  msgId?: string;
+                  lineIdx?: number;
                   text?: string;
                   stickerId?: string;
+                  file?: TalkFilePayload;
                   slot?: 'top' | 'bottom';
                   bg?: RoomBgConfig | null;
                 }>(this.mirrorAesKey, f.cipher);
                 if (cmd?.cmd === 'send' && (cmd.text || cmd.stickerId)) {
                   await this.sendMessage(cmd.text || '', cmd.roomId, cmd.stickerId);
+                } else if (cmd?.cmd === 'file' && cmd.file && cmd.roomId) {
+                  const rm = this.rooms.find((x) => x.id === cmd.roomId);
+                  if (rm) await this.commitPreparedFile(rm, cmd.file).catch(() => {});
+                } else if (cmd?.cmd === 'del_msg' && cmd.roomId && cmd.msgId) {
+                  await this.deleteMessage(cmd.roomId, cmd.msgId);
+                } else if (cmd?.cmd === 'toggle_check' && cmd.roomId && cmd.msgId && typeof cmd.lineIdx === 'number') {
+                  await this.toggleNoteCheckbox(cmd.roomId, cmd.msgId, cmd.lineIdx);
                 } else if (cmd?.cmd === 'theme' && cmd.roomId && cmd.slot) {
                   await this.applyAndBroadcastRoomBg(cmd.roomId, cmd.slot, cmd.bg || null);
                 }
@@ -2212,6 +2410,7 @@ class GroundTalkStore {
       rooms: this.rooms.map((r) => ({
         id: r.id,
         name: r.name,
+        isSelf: Boolean(r.isSelf),
         updatedAt: r.updatedAt,
         unread: r.unread,
         ttlMs: r.ttlMs,

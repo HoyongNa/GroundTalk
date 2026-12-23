@@ -447,7 +447,8 @@
               {@const last = room.messages[room.messages.length - 1]}
               {@const isActive = talk.activeRoom?.id === room.id}
               {@const isConfirming = confirmDeleteRoomId === room.id}
-              {@const directMode = talk.isPcMirrorMode ? 'none' : talk.getRoomDirectMode(room.id)}
+              {@const isSelfRoom = Boolean(room.isSelf)}
+              {@const directMode = talk.isPcMirrorMode || isSelfRoom ? 'none' : talk.getRoomDirectMode(room.id)}
               {@const isBleLive = directMode !== 'none'}
               {@const isLockedRoom = !talk.isPcMirrorMode && Boolean('biometricLock' in room && room.biometricLock)}
               <div
@@ -456,13 +457,13 @@
                 <button
                   type="button"
                   onclick={() => openRoom(room.id)}
-                  onpointerdown={(e) => startRowPress(room.id, e)}
+                  onpointerdown={(e) => { if (!isSelfRoom) startRowPress(room.id, e); }}
                   onpointermove={moveRowPress}
                   onpointerup={cancelRowPress}
                   onpointerleave={cancelRowPress}
                   onpointercancel={cancelRowPress}
                   oncontextmenu={(e) => {
-                    if (talk.isPcMirrorMode) return;
+                    if (talk.isPcMirrorMode || isSelfRoom) return;
                     e.preventDefault();
                     cancelRowPress();
                     confirmDeleteRoomId = room.id;
@@ -471,9 +472,14 @@
                   style="-webkit-touch-callout: none;"
                 >
                   <div
-                    class={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[14.5px] font-bold transition-all duration-300 ${isBleLive ? 'gt-ble-avatar' : isActive ? 'bg-blue-100/90 text-blue-800' : 'bg-slate-100/90 text-slate-700'}`}
+                    class={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[14.5px] font-bold transition-all duration-300 ${isBleLive ? 'gt-ble-avatar' : isSelfRoom ? 'bg-sky-50 text-sky-600' : isActive ? 'bg-blue-100/90 text-blue-800' : 'bg-slate-100/90 text-slate-700'}`}
+                    style={isSelfRoom ? 'border: var(--gt-px) solid rgba(14,165,233,0.18);' : ''}
                   >
-                    {avatarChar(room.name)}
+                    {#if isSelfRoom}
+                      <TalkIcons name="note" size={18} />
+                    {:else}
+                      {avatarChar(room.name)}
+                    {/if}
                     {#if isBleLive}
                       <span class="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white shadow-sm">
                         <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-sky-400"></span>
@@ -484,6 +490,9 @@
                     <div class="flex items-center justify-between gap-2">
                       <span class={`gt-ui-text flex min-w-0 items-center gap-1.5 truncate font-semibold ${isBleLive ? 'text-blue-950' : 'text-slate-800'}`}>
                         <span class="truncate">{room.name}</span>
+                        {#if isSelfRoom}
+                          <span class="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">나</span>
+                        {/if}
                         {#if isLockedRoom}
                           <TalkIcons name="lock" size={12} class="shrink-0 text-slate-400" />
                         {/if}
@@ -500,7 +509,7 @@
                     </div>
                     <div class="mt-0.5 flex items-center justify-between gap-2">
                       <span class={`truncate text-[13px] ${isBleLive ? 'text-blue-800/80' : 'text-slate-400'}`}>
-                        {isLockedRoom ? '지문 인증으로 열람' : (last?.text || '새 대화방')}
+                        {isLockedRoom ? '지문 인증으로 열람' : (last?.text || (isSelfRoom ? '메모 · PC 파일 전송' : '새 대화방'))}
                       </span>
                       {#if room.unread > 0 && !isConfirming}
                         <span class={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${isBleLive ? 'bg-blue-600' : 'bg-sky-500'}`}>{room.unread}</span>

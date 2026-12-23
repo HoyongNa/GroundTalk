@@ -22,7 +22,9 @@
     | 'shield'
     | 'timer'
     | 'bluetooth'
-    | 'wifi';
+    | 'wifi'
+    | 'note'
+    | 'copy';
 
   interface Props {
     name: IconName;
@@ -144,5 +146,15 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M4.5 9.5a11 11 0 0115 0M7.8 13a6.5 6.5 0 018.4 0M11.2 16.5a1.5 1.5 0 011.6 0" />
     <circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" />
+  </svg>
+{:else if name === 'note'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M6 4h9l4 4v11a1.5 1.5 0 01-1.5 1.5H6A1.5 1.5 0 014.5 19V5.5A1.5 1.5 0 016 4z" />
+    <path d="M14.5 4v4.5H19M8.5 12h7M8.5 15.5h5" />
+  </svg>
+{:else if name === 'copy'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M6 15H5a2 2 0 01-2-2V5a2 2 0 012-2h8a2 2 0 012 2v1" />
   </svg>
 {/if}

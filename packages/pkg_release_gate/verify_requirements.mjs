@@ -135,6 +135,13 @@ check('GT-13', 'Same-Router LAN Wi-Fi Phone-to-Phone High-Speed Direct Transport
   ktTxt.includes('__gtOnLanNearby') &&
   jsTxt.includes('sendLanBlob') &&
   jsTxt.includes('Wi-Fi 직통'));
+check('GT-14', 'Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone File Transfer (0B server)',
+  jsTxt.includes('rm_self_note') &&
+  jsTxt.includes('내 메모') &&
+  jsTxt.includes('toggleNoteCheckbox') &&
+  jsTxt.includes('commitPreparedFile') &&
+  chatPaneSrc.includes('onpaste={handlePaste}') &&
+  chatPaneSrc.includes('ondrop={handleDrop}'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

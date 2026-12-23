@@ -71,17 +71,15 @@
       <div class={`text-[13px] font-medium tracking-tight ${isDarkBg ? 'text-slate-300' : isPhotoBg ? 'rounded-full bg-white/80 px-3 py-1 text-slate-700' : 'text-slate-400'}`}>
         보낸 사진과 파일이 여기에 정리됩니다
       </div>
-      {#if !talk.isPcMirrorMode}
-        <button
-          type="button"
-          onclick={onPickFile}
-          class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 text-[12.5px] font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-95"
-          style="border: var(--gt-px) solid var(--gt-line-strong);"
-        >
-          <TalkIcons name="attach" size={13} />
-          <span>사진 · 파일 올리기</span>
-        </button>
-      {/if}
+      <button
+        type="button"
+        onclick={onPickFile}
+        class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 text-[12.5px] font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-95"
+        style="border: var(--gt-px) solid var(--gt-line-strong);"
+      >
+        <TalkIcons name="attach" size={13} />
+        <span>사진 · 파일 올리기</span>
+      </button>
     </div>
   {:else}
     <!-- Airy Top Count Bar -->
@@ -89,16 +87,14 @@
       <span class={`text-[11.5px] font-medium tracking-tight ${isDarkBg ? 'text-slate-400' : 'text-slate-400'}`}>
         사진 · 파일 <span class={`font-mono font-semibold ${isDarkBg ? 'text-white' : 'text-slate-700'}`}>{mediaItems.length}</span>
       </span>
-      {#if !talk.isPcMirrorMode}
-        <button
-          type="button"
-          onclick={onPickFile}
-          class={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-semibold transition ${isDarkBg ? 'text-slate-200 hover:bg-white/10' : 'text-slate-500 hover:bg-white hover:text-slate-800'}`}
-        >
-          <TalkIcons name="attach" size={13} />
-          <span>추가</span>
-        </button>
-      {/if}
+      <button
+        type="button"
+        onclick={onPickFile}
+        class={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-semibold transition ${isDarkBg ? 'text-slate-200 hover:bg-white/10' : 'text-slate-500 hover:bg-white hover:text-slate-800'}`}
+      >
+        <TalkIcons name="attach" size={13} />
+        <span>추가</span>
+      </button>
     </div>
 
     <!-- Fixed Full-Height Media Stream (Constant Bottom Padding Allows Reaching Last Item at 50% Split) -->
