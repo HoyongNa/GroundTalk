@@ -132,7 +132,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 410
+        private const val CURRENT_APK_VERSION_CODE = 411
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -683,12 +683,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     private fun deliverIncomingBleBlob(mailboxId: String, blob: String) {
-        if (!isActivityForeground) {
-            val meta = bgRoomMeta[mailboxId]
-            val rid = meta?.first ?: ""
-            val rname = meta?.second ?: "GroundTalk"
-            showIncomingMessageNotification(rid, rname, "새 메시지가 도착했습니다")
-        }
+        // Delegate straight to JS decryption so silent control packets (theme/ttl) and live frames (GTL.)
+        // NEVER trigger false "새 메시지가 도착했습니다" notifications, while real messages notify cleanly once!
         val qMb = JSONObject.quote(mailboxId)
         val qBlob = JSONObject.quote(blob)
         runOnUiThread {
@@ -829,7 +825,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 var conn: HttpURLConnection? = null
                 try {
                     val seenCsv = synchronized(bgSeenLock) { bgSeenBlobIds.takeLast(96).joinToString(",") }
-                    val qs = "ids=${URLEncoder.encode(curIds, "UTF-8")}" +
+                    val qs = "ids=${URLEncoder.encode(curIds, "UTF-8")}&bg=1" +
                         (if (seenCsv.isNotEmpty()) "&seen=${URLEncoder.encode(seenCsv, "UTF-8")}" else "")
                     conn = (URL("$curBase/api/mailbox/wait?$qs").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
@@ -848,7 +844,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                                 val arr = itemsObj.optJSONArray(mbId) ?: continue
                                 var freshCount = 0
                                 for (i in 0 until arr.length()) {
-                                    val blobId = arr.optJSONObject(i)?.optString("id", "") ?: ""
+                                    val entry = arr.optJSONObject(i) ?: continue
+                                    val blobId = entry.optString("id", "")
+                                    val isSilent = entry.optBoolean("silent", false)
+                                    val blobStr = entry.optString("blob", "")
+                                    if (isSilent || blobStr.startsWith("GTL.")) continue
                                     if (blobId.isNotEmpty()) {
                                         val isNew = synchronized(bgSeenLock) {
                                             if (bgSeenBlobIds.contains(blobId)) false

@@ -388,7 +388,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.12.0';
+  appVersion = '3.12.1';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -649,17 +649,26 @@ class GroundTalkStore {
     } catch {}
   }
 
-  private async deliverSealedBlob(room: TalkRoom, blob: string): Promise<{ lanSent: boolean; bleSent: boolean; relayOk: boolean }> {
+  private async deliverSealedBlob(
+    room: TalkRoom,
+    blob: string,
+    opts?: { silent?: boolean }
+  ): Promise<{ lanSent: boolean; bleSent: boolean; relayOk: boolean }> {
     let lanSent = false;
     let bleSent = false;
+    const isSilent = Boolean(opts?.silent);
     const native = this.getNative();
-    // Happy-Eyeballs Multi-Path Racing: fire LAN Wi-Fi + BLE + Blind Relay simultaneously!
-    // Fastest transport delivers in milliseconds; synchronous blob-signature dedup drops slower copies in 0.001ms.
-    if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
-      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
-    }
-    if (!this.isPcMirrorMode && blob.length <= 245_000 && this.isRoomBleNearby(room.id)) {
-      try { bleSent = Boolean(native?.sendBleBlob?.(room.mailboxId, blob)); } catch {}
+    // Silent room-state updates (theme/ttl) prefer silent relay when online so background watchers never trigger "새 메시지" alerts;
+    // still fall back to LAN/BLE when fully offline!
+    if (!isSilent || !this.relayOnline) {
+      // Happy-Eyeballs Multi-Path Racing: fire LAN Wi-Fi + BLE + Blind Relay simultaneously!
+      // Fastest transport delivers in milliseconds; synchronous blob-signature dedup drops slower copies in 0.001ms.
+      if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
+        try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
+      }
+      if (!this.isPcMirrorMode && blob.length <= 245_000 && this.isRoomBleNearby(room.id)) {
+        try { bleSent = Boolean(native?.sendBleBlob?.(room.mailboxId, blob)); } catch {}
+      }
     }
     let relayOk = false;
     // Only send to blind relay when within server RAM limit (12MB); huge LAN-direct files stay 100% phone-to-phone!
@@ -668,7 +677,7 @@ class GroundTalkStore {
         const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+          body: JSON.stringify({ mailboxId: room.mailboxId, blob, ...(isSilent ? { silent: true } : {}) }),
         });
         if (r.ok) {
           relayOk = true;
@@ -1917,7 +1926,7 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
-    await this.deliverSealedBlob(room, sealed.blob);
+    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
   }
 
   async setRoomBackgroundColor(roomId: string, slot: 'top' | 'bottom', colorHex: string) {
@@ -1978,7 +1987,7 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
-    await this.deliverSealedBlob(room, sealed.blob);
+    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
   }
 
   async setBackgroundPhoto(file: File) {
@@ -2119,7 +2128,7 @@ class GroundTalkStore {
         this.mailboxWaitAbort = ac;
         try {
           const seenParam = this.seenBlobIds.slice(-96).join(',');
-          const qs = `ids=${encodeURIComponent(ids.join(','))}${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
+          const qs = `ids=${encodeURIComponent(ids.join(','))}&fg=1${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
           const res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
             cache: 'no-store',
             signal: ac.signal,
