@@ -15,6 +15,7 @@ import {
   deriveUnifiedRoomFromEcdh,
   encryptJson,
   generateEcdhPair,
+  generateFreshRoomKeys,
   importAesKeyFromSecret,
   isLiveTelemetryBlob,
   openLiveFrame,
@@ -382,7 +383,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.9.0';
+  appVersion = '3.10.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -2011,6 +2012,37 @@ class GroundTalkStore {
       return;
     }
 
+    if (payload.kind === 'room_fork' && payload.forkSecretB64 && payload.forkMailboxId) {
+      room.lastHash = payload.msgHash;
+      const forkName = (payload.forkRoomName || `${room.name} 그룹`).slice(0, 24);
+      const genesisHash = await sha256Hex(`GT_ROOM_GEN:${payload.forkSecretB64}`);
+      const existing = this.rooms.find((r) => r.mailboxId === payload.forkMailboxId);
+      if (!existing) {
+        const id = `rm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const cloned: TalkRoom = {
+          id,
+          name: forkName,
+          secretB64: payload.forkSecretB64,
+          mailboxId: payload.forkMailboxId,
+          safetyCode: payload.forkSafetyCode || '000 000',
+          sendSeq: 0,
+          lastHash: genesisHash,
+          updatedAt: Date.now(),
+          unread: 1,
+          ttlMs: 0,
+          biometricLock: false,
+          messages: [],
+        };
+        this.rooms = [cloned, ...this.rooms];
+        this.syncNativeMailboxWatch();
+        this.connectAllMailboxes();
+        this.schedulePersistVault();
+        this.showToast(`'${forkName}' 단체방이 생성되었습니다`, 3600);
+        this.notifyPeerMessage(cloned, { ...payload, text: `${payload.senderName || room.name}님이 새 단체방을 복제했습니다` });
+      }
+      return;
+    }
+
     if (room.messages.some((m) => m.id === payload.id)) return;
 
     const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
@@ -2433,6 +2465,40 @@ class GroundTalkStore {
     await this.openNewRoom(name, derived);
     this.showToast(`'${name}' 대화방이 열렸습니다`);
     this.scheduleAmbientRestart(2400);
+  }
+
+  async cloneRoomForGroup(roomId: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf || !room.secretB64 || !room.mailboxId) return;
+
+    const fresh = await generateFreshRoomKeys();
+    const baseName = room.name.replace(/\s*그룹(\s*\d+)?$/, '').trim() || room.name;
+    const dupCount = this.rooms.filter((r) => r.name.startsWith(`${baseName} 그룹`)).length;
+    const forkName = (dupCount === 0 ? `${baseName} 그룹` : `${baseName} 그룹 ${dupCount + 1}`).slice(0, 24);
+
+    // Send E2E encrypted room_fork over the existing room so current peer(s) join the new isolated room automatically!
+    const nextSeq = room.sendSeq + 1;
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `fork:${forkName}`, 'room_fork', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      forkRoomName: forkName,
+      forkSecretB64: fresh.secretB64,
+      forkMailboxId: fresh.mailboxId,
+      forkSafetyCode: fresh.safetyCode,
+    });
+    room.sendSeq = nextSeq;
+    room.lastHash = payload.msgHash;
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+
+    await this.openNewRoom(forkName, fresh);
+    this.deliverSealedBlob(room, sealed.blob).catch(() => {});
+    this.showToast(`'${forkName}' 복제 완료 · 초대할 지인과 NFC 터치하세요`, 4200);
+    // Immediately arm NFC room invite on the newly cloned group room for 1-touch friend introduction!
+    if (this.activeRoomId) {
+      this.startRoomInviteNfc(this.activeRoomId).catch(() => {});
+    }
   }
 
   cancelRoomInvite() {

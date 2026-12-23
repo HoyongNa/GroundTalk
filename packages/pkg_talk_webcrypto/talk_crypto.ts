@@ -90,6 +90,10 @@ export async function deriveUnifiedRoomFromEcdh(
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPub }, myPrivKey, 256));
   const secretB64 = bytesToB64u(bits);
   zeroizeBytes(bits);
+  return deriveRoomKeysFromSecret(secretB64);
+}
+
+export async function deriveRoomKeysFromSecret(secretB64: string): Promise<UnifiedRoomKeys> {
   const mailboxId = bytesToB64u((await sha256Bytes(enc.encode(`GT_ROOM_MB:${secretB64}`))).slice(0, 20));
   const fpBytes = await sha256Bytes(enc.encode(`GT_ROOM_FP:${secretB64}`));
   const fpNum = (((fpBytes[0] << 16) | (fpBytes[1] << 8) | fpBytes[2]) % 900000) + 100000;
@@ -100,6 +104,13 @@ export async function deriveUnifiedRoomFromEcdh(
     safetyCode: `${String(fpNum).slice(0, 3)} ${String(fpNum).slice(3)}`,
     genesisHash,
   };
+}
+
+export async function generateFreshRoomKeys(): Promise<UnifiedRoomKeys> {
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const secretB64 = bytesToB64u(raw);
+  zeroizeBytes(raw);
+  return deriveRoomKeysFromSecret(secretB64);
 }
 
 export async function importAesKeyFromSecret(secretB64: string, purpose: string): Promise<CryptoKey> {
@@ -568,13 +579,17 @@ export async function openLiveFrame(
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork';
   id: string;
   seq: number;
   text: string;
   ttlMs?: number;
   bgSlot?: 'top' | 'bottom';
   bg?: RoomBgConfig | null;
+  forkRoomName?: string;
+  forkSecretB64?: string;
+  forkMailboxId?: string;
+  forkSafetyCode?: string;
   stickerId?: string;
   file?: TalkFilePayload;
   senderId?: string;
@@ -588,7 +603,7 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' = 'msg',
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' = 'msg',
   extra?: {
     senderId?: string;
     senderName?: string;
@@ -597,6 +612,10 @@ export async function buildHashChainedPayload(
     ttlMs?: number;
     bgSlot?: 'top' | 'bottom';
     bg?: RoomBgConfig | null;
+    forkRoomName?: string;
+    forkSecretB64?: string;
+    forkMailboxId?: string;
+    forkSafetyCode?: string;
   }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
@@ -604,7 +623,8 @@ export async function buildHashChainedPayload(
   const fileTag = extra?.file ? `|${extra.file.name}|${extra.file.size}` : '';
   const ttlTag = typeof extra?.ttlMs === 'number' ? `|ttl:${extra.ttlMs}` : '';
   const bgTag = extra?.bgSlot ? `|bg:${extra.bgSlot}:${extra.bg ? `${extra.bg.kind}:${extra.bg.value.length}` : 'none'}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}`);
+  const forkTag = extra?.forkMailboxId ? `|fork:${extra.forkMailboxId}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}`);
   return {
     kind,
     id,
@@ -613,6 +633,10 @@ export async function buildHashChainedPayload(
     ttlMs: extra?.ttlMs,
     bgSlot: extra?.bgSlot,
     bg: extra?.bg,
+    forkRoomName: extra?.forkRoomName,
+    forkSecretB64: extra?.forkSecretB64,
+    forkMailboxId: extra?.forkMailboxId,
+    forkSafetyCode: extra?.forkSafetyCode,
     stickerId: extra?.stickerId,
     file: extra?.file,
     senderId: extra?.senderId,

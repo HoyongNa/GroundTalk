@@ -385,8 +385,18 @@
           <button
             type="button"
             onclick={beginRename}
-            class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface)]"
+            class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
           >방 이름 변경</button>
+          {#if !isSelfRoom}
+            <button
+              type="button"
+              onclick={() => { showRoomMenu = false; talk.cloneRoomForGroup(room.id); }}
+              class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-blue-700 transition hover:bg-blue-50/70"
+            >
+              <span>방 복제 (단체방 만들기)</span>
+              <TalkIcons name="copy" size={14} class="text-blue-600" />
+            </button>
+          {/if}
         {/if}
 
         <!-- Per-Room Shared Top & Bottom Background Picker (Anyone in Room Can Change!) -->

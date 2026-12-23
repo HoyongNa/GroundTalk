@@ -1,5 +1,6 @@
 <script lang="ts">
-  // 1. IN: 1:1 Single-Room E2E Live Video Talk + 100% Offline Tactical GPS Radar (Top 50% Curtain)
+  // 1. IN: GroundBus-Grade Dual-Tile Interactive Map (Korea VWorld + Global OSM + Offline Grid) + 1:1 Live Video Talk
+  import { onMount } from 'svelte';
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
 
@@ -13,24 +14,77 @@
   let selfCamActive = $derived(talk.liveCamSending && talk.liveRoomId === roomId);
   let selfGpsActive = $derived(talk.liveGpsSending && talk.liveRoomId === roomId);
   let selfLoc = $derived(selfGpsActive ? talk.liveSelfLoc : null);
+  let hasCam = $derived(Boolean(peerFrame || selfCamActive));
+  let hasGps = $derived(Boolean(peerLoc || selfLoc));
+
+  // Auto-select view when only one is active; allow 1-tap Video <-> Map switch when BOTH are active!
+  let viewPref = $state<'cam' | 'map'>('map');
+  let showMap = $derived(hasGps && (!hasCam || viewPref === 'map'));
+
+  // GroundBus-Style 2D Mercator Dual-Tile Map Camera State (Korea VWorld Street/Bus-Stop Level + Global OSM)
+  let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let camLat = $state(37.5665);
+  let camLon = $state(126.978);
+  let camZoom = $state(16.0);
+  let userPanned = $state(false);
+  const tileCache = new Map<string, { img: HTMLImageElement; loaded: boolean }>();
+  let drawRaf = 0;
+
+  // Pointer pan / pinch state
+  const pointers = new Map<number, { x: number; y: number }>();
+  let lastPinchDist = 0;
+  let lastPanX = 0;
+  let lastPanY = 0;
+
+  function isInsideKorea(lat: number, lon: number): boolean {
+    return lat >= 33.0 && lat <= 38.9 && lon >= 124.5 && lon <= 131.2;
+  }
+
+  function mercatorProject(lat: number, lon: number, zoom: number): [number, number] {
+    const scale = 256 * Math.pow(2, zoom);
+    const x = ((lon + 180) / 360) * scale;
+    const rad = (Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 180;
+    const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * scale;
+    return [x, y];
+  }
+
+  function mercatorUnproject(wx: number, wy: number, zoom: number): [number, number] {
+    const scale = 256 * Math.pow(2, zoom);
+    const lon = (wx / scale) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * wy) / scale;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return [lat, lon];
+  }
+
+  function isKoreaTile(z: number, tx: number, ty: number): boolean {
+    const n = 1 << z;
+    const lon = ((tx + 0.5) / n) * 360 - 180;
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (ty + 0.5)) / n))) * 180) / Math.PI;
+    return isInsideKorea(lat, lon);
+  }
+
+  function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
 
   function haversineAndBearing(lat1: number, lon1: number, lat2: number, lon2: number): { distM: number; bearingDeg: number; cardinal: string } {
     const R = 6371000;
     const toRad = (d: number) => (d * Math.PI) / 180;
     const dLat = toRad(lat2 - lat1);
     const dLon = toRad(lon2 - lon1);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
     const distM = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     const y = Math.sin(dLon) * Math.cos(toRad(lat2));
-    const x =
-      Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
-      Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+    const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
     const bearingDeg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
     const dirs = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
-    const cardinal = dirs[Math.round(bearingDeg / 45) % 8];
-    return { distM, bearingDeg, cardinal };
+    return { distM, bearingDeg, cardinal: dirs[Math.round(bearingDeg / 45) % 8] };
   }
 
   let vectorInfo = $derived.by(() => {
@@ -38,51 +92,333 @@
     return haversineAndBearing(selfLoc.lat, selfLoc.lon, peerLoc.lat, peerLoc.lon);
   });
 
-  let radarDot = $derived.by(() => {
-    if (!vectorInfo) return { x: 50, y: 24 };
-    const r = Math.min(34, Math.max(8, (Math.log10(Math.max(10, vectorInfo.distM)) - 1) * 12));
-    const rad = ((vectorInfo.bearingDeg - 90) * Math.PI) / 180;
-    return { x: 50 + r * Math.cos(rad), y: 50 + r * Math.sin(rad) };
+  function fitCameraToPositions() {
+    userPanned = false;
+    if (selfLoc && peerLoc) {
+      camLat = (selfLoc.lat + peerLoc.lat) / 2;
+      camLon = (selfLoc.lon + peerLoc.lon) / 2;
+      const d = haversineAndBearing(selfLoc.lat, selfLoc.lon, peerLoc.lat, peerLoc.lon).distM;
+      if (d < 120) camZoom = 17.0;
+      else if (d < 350) camZoom = 16.2;
+      else if (d < 900) camZoom = 15.2;
+      else if (d < 2500) camZoom = 14.0;
+      else if (d < 8000) camZoom = 12.6;
+      else camZoom = 11.2;
+    } else if (peerLoc) {
+      camLat = peerLoc.lat;
+      camLon = peerLoc.lon;
+      camZoom = 16.4;
+    } else if (selfLoc) {
+      camLat = selfLoc.lat;
+      camLon = selfLoc.lon;
+      camZoom = 16.4;
+    }
+    scheduleDraw();
+  }
+
+  function scheduleDraw() {
+    if (drawRaf) return;
+    drawRaf = requestAnimationFrame(() => {
+      drawRaf = 0;
+      drawMap();
+    });
+  }
+
+  function drawMap() {
+    const canvas = canvasEl;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 2, 3);
+    const tileScale = Math.min(2.0, Math.max(1.0, dpr / 1.45));
+    const rect = canvas.getBoundingClientRect();
+    const twPx = Math.max(1, Math.round(rect.width * dpr));
+    const thPx = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== twPx || canvas.height !== thPx) {
+      canvas.width = twPx;
+      canvas.height = thPx;
+    }
+    if (canvas.width < 2 || canvas.height < 2) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    const cssW = canvas.width / dpr;
+    const cssH = canvas.height / dpr;
+    const halfW = cssW * 0.5;
+    const halfH = cssH * 0.5;
+
+    // Crisp Swiss light map background + subtle offline tactical grid fallback
+    ctx.fillStyle = '#eef3f8';
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.05)';
+    ctx.lineWidth = 1;
+    for (let gx = (halfW % 32); gx < cssW; gx += 32) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke();
+    }
+    for (let gy = (halfH % 32); gy < cssH; gy += 32) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
+    }
+
+    const [cwx, cwy] = mercatorProject(camLat, camLon, camZoom);
+    const tz = Math.max(3, Math.min(18, Math.floor(camZoom)));
+    const tpx = Math.pow(2, camZoom - tz) * 256 * tileScale;
+    const maxTile = (1 << tz) - 1;
+    const zf = Math.pow(2, tz - camZoom);
+    const ctxIdx = (cwx * zf) / 256;
+    const ctyIdx = (cwy * zf) / 256;
+    const hx = Math.ceil(halfW / tpx) + 1;
+    const hy = Math.ceil(halfH / tpx) + 1;
+
+    const getTile = (z: number, tx: number, ty: number): HTMLImageElement | null => {
+      const inKr = z >= 9 && isKoreaTile(z, tx, ty);
+      const key = `${inKr ? 'kr' : 'gl'}_${z}_${tx}_${ty}`;
+      let entry = tileCache.get(key);
+      if (!entry) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        entry = { img, loaded: false };
+        tileCache.set(key, entry);
+        if (tileCache.size > 120) {
+          const first = tileCache.keys().next().value;
+          if (first) tileCache.delete(first);
+        }
+        img.onload = () => { entry!.loaded = true; scheduleDraw(); };
+        img.src = inKr
+          ? `https://xdworld.vworld.kr/2d/Base/service/${z}/${tx}/${ty}.png`
+          : `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
+      }
+      return entry.loaded ? entry.img : null;
+    };
+
+    for (let ty = Math.max(0, Math.floor(ctyIdx) - hy); ty <= Math.min(maxTile, Math.floor(ctyIdx) + hy); ty++) {
+      for (let txRaw = Math.floor(ctxIdx) - hx; txRaw <= Math.floor(ctxIdx) + hx; txRaw++) {
+        const tx = ((txRaw % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1);
+        const sx = halfW + (txRaw - ctxIdx) * tpx;
+        const sy = halfH + (ty - ctyIdx) * tpx;
+        const img = getTile(tz, tx, ty);
+        if (img) ctx.drawImage(img, sx, sy, tpx + 0.6, tpx + 0.6);
+      }
+    }
+
+    const toScreen = (lat: number, lon: number): [number, number] => {
+      const [wx, wy] = mercatorProject(lat, lon, camZoom);
+      return [halfW + (wx - cwx) * tileScale, halfH + (wy - cwy) * tileScale];
+    };
+
+    // Dashed vector line between self & peer
+    if (selfLoc && peerLoc) {
+      const [x1, y1] = toScreen(selfLoc.lat, selfLoc.lon);
+      const [x2, y2] = toScreen(peerLoc.lat, peerLoc.lon);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 5; ctx.setLineDash([]); ctx.stroke();
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2.6; ctx.setLineDash([7, 5]); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Self GPS Blue Dot (GroundBus-style precision ego dot)
+    if (selfLoc) {
+      const [ux, uy] = toScreen(selfLoc.lat, selfLoc.lon);
+      ctx.fillStyle = 'rgba(37,99,235,0.20)'; ctx.beginPath(); ctx.arc(ux, uy, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(ux, uy, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2563EB'; ctx.beginPath(); ctx.arc(ux, uy, 5.4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Peer GPS Glowing Pin + Name Label
+    if (peerLoc) {
+      const [px, py] = toScreen(peerLoc.lat, peerLoc.lon);
+      ctx.fillStyle = 'rgba(234,88,12,0.22)'; ctx.beginPath(); ctx.arc(px, py, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#EA580C'; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const lbl = (peerLoc.senderName || '상대').slice(0, 10);
+      ctx.font = '700 11px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      const lw = ctx.measureText(lbl).width + 14;
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, px - lw / 2, py - 34, lw, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(lbl, px, py - 20);
+    }
+
+    ctx.restore();
+  }
+
+  function onMapPointerDown(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      lastPanX = e.clientX;
+      lastPanY = e.clientY;
+    } else if (pointers.size === 2) {
+      const pts = Array.from(pointers.values());
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  }
+
+  function onMapPointerMove(e: PointerEvent) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const dpr = Math.min(window.devicePixelRatio || 2, 3);
+    const tileScale = Math.min(2.0, Math.max(1.0, dpr / 1.45));
+    if (pointers.size === 1) {
+      const dx = e.clientX - lastPanX;
+      const dy = e.clientY - lastPanY;
+      lastPanX = e.clientX;
+      lastPanY = e.clientY;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        userPanned = true;
+        const [cwx, cwy] = mercatorProject(camLat, camLon, camZoom);
+        const [nLat, nLon] = mercatorUnproject(cwx - dx / tileScale, cwy - dy / tileScale, camZoom);
+        camLat = nLat;
+        camLon = nLon;
+        scheduleDraw();
+      }
+    } else if (pointers.size === 2) {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist > 10 && dist > 10) {
+        userPanned = true;
+        camZoom = Math.max(9, Math.min(18, camZoom + Math.log2(dist / lastPinchDist)));
+        scheduleDraw();
+      }
+      lastPinchDist = dist;
+    }
+  }
+
+  function onMapPointerUp(e: PointerEvent) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const only = Array.from(pointers.values())[0];
+      lastPanX = only.x;
+      lastPanY = only.y;
+    }
+    lastPinchDist = 0;
+  }
+
+  $effect(() => {
+    void selfLoc?.ts;
+    void peerLoc?.ts;
+    void showMap;
+    if (showMap) {
+      if (!userPanned) fitCameraToPositions();
+      else scheduleDraw();
+    }
+  });
+
+  onMount(() => {
+    if (showMap) fitCameraToPositions();
+    return () => { if (drawRaf) cancelAnimationFrame(drawRaf); };
   });
 
   function fmtDist(m: number): string {
     return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
   }
-
-  function fmtCoord(v: number): string {
-    return v.toFixed(5);
-  }
 </script>
 
-<!-- 3. OUT: Top-Half Live E2E Video Talk + Offline GPS Tactical Radar -->
-<div class="relative z-20 flex h-1/2 w-full flex-col overflow-hidden bg-slate-950/95 text-white">
-  {#if peerFrame || selfCamActive}
-    <!-- Primary Live Video Canvas (Peer Full Bleed, or Own Camera Preview When Only Sending) -->
+<!-- 3. OUT: Top-Half Live Navigation Map (GroundBus VWorld/OSM) + Live E2E Video Talk -->
+<div class="relative z-20 flex h-1/2 w-full flex-col overflow-hidden bg-slate-950 text-white">
+  {#if showMap}
+    <!-- GroundBus-Grade Interactive Street/Bus-Stop Level Map Canvas -->
+    <div class="relative min-h-0 flex-1 overflow-hidden bg-[#eef3f8]">
+      <canvas
+        bind:this={canvasEl}
+        onpointerdown={onMapPointerDown}
+        onpointermove={onMapPointerMove}
+        onpointerup={onMapPointerUp}
+        onpointercancel={onMapPointerUp}
+        class="h-full w-full touch-none"
+      ></canvas>
+
+      <!-- Top-Left Live Distance & GPS Pill -->
+      <div class="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-white/92 px-2.5 py-1 text-[11.5px] font-bold text-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.12)] backdrop-blur-md">
+        <span class="h-2 w-2 animate-pulse rounded-full bg-blue-600"></span>
+        {#if vectorInfo}
+          <span>{vectorInfo.cardinal} {fmtDist(vectorInfo.distM)}</span>
+        {:else if peerLoc}
+          <span>{peerLoc.senderName} 위치</span>
+        {:else}
+          <span>내 위치 공유 중</span>
+        {/if}
+      </div>
+
+      <!-- Top-Right Mode Switch (Video <-> Map) + Stop -->
+      <div class="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+        {#if hasCam}
+          <button
+            type="button"
+            onclick={() => { viewPref = 'cam'; }}
+            class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-slate-900/85 px-2.5 text-[11px] font-bold text-white shadow-sm backdrop-blur-md"
+          >
+            <TalkIcons name="video" size={12} />
+            <span>영상</span>
+          </button>
+        {/if}
+        <button
+          type="button"
+          onclick={() => talk.stopAllLive(true)}
+          class="h-7 cursor-pointer rounded-full bg-rose-600/92 px-2.5 text-[11px] font-bold text-white shadow-sm hover:bg-rose-500"
+        >종료</button>
+      </div>
+
+      <!-- Bottom-Left Floating Map Zoom & Recenter Controls -->
+      <div class="absolute bottom-2.5 left-2.5 flex items-center gap-1">
+        <button
+          type="button"
+          onclick={() => { camZoom = Math.min(18, camZoom + 0.8); userPanned = true; scheduleDraw(); }}
+          class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/92 text-[14px] font-bold text-slate-700 shadow-sm"
+        >+</button>
+        <button
+          type="button"
+          onclick={() => { camZoom = Math.max(9, camZoom - 0.8); userPanned = true; scheduleDraw(); }}
+          class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/92 text-[14px] font-bold text-slate-700 shadow-sm"
+        >−</button>
+        <button
+          type="button"
+          onclick={fitCameraToPositions}
+          class="h-7 cursor-pointer rounded-lg bg-white/92 px-2 text-[11px] font-semibold text-slate-700 shadow-sm"
+        >맞춤</button>
+      </div>
+
+      <!-- Bottom-Right Floating Live Video PiP Over Map When Both Are Active -->
+      {#if hasCam && (peerFrame?.dataUrl || talk.liveSelfFrame)}
+        <button
+          type="button"
+          onclick={() => { viewPref = 'cam'; }}
+          class="absolute bottom-2.5 right-2.5 h-20 w-28 cursor-pointer overflow-hidden rounded-xl border-2 border-white bg-black shadow-lg"
+          title="영상 크게 보기"
+        >
+          <img src={peerFrame?.dataUrl || talk.liveSelfFrame} alt="실시간 영상" class="h-full w-full object-cover" />
+        </button>
+      {/if}
+    </div>
+  {:else}
+    <!-- Primary Live Video Canvas -->
     <div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-950">
       {#if peerFrame}
-        <img
-          src={peerFrame.dataUrl}
-          alt="실시간 카메라"
-          class="h-full w-full object-contain"
-        />
+        <img src={peerFrame.dataUrl} alt="실시간 카메라" class="h-full w-full object-contain" />
       {:else if talk.liveSelfFrame}
-        <img
-          src={talk.liveSelfFrame}
-          alt="내 카메라 송출 중"
-          class="h-full w-full object-contain opacity-90"
-        />
+        <img src={talk.liveSelfFrame} alt="내 카메라 송출 중" class="h-full w-full object-contain opacity-90" />
       {:else}
         <div class="text-[12.5px] font-medium text-slate-400">카메라 연결 중...</div>
       {/if}
 
-      <!-- Top-Left Live Status Pill -->
       <div class="absolute left-3 top-2.5 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
         <span class="h-2 w-2 animate-pulse rounded-full bg-rose-500"></span>
         <span>{peerFrame ? `${peerFrame.senderName} 실시간 영상` : '내 카메라 송출 중'}</span>
       </div>
 
-      <!-- Top-Right Compact Controls (Flip Camera / Stop) -->
       <div class="absolute right-3 top-2.5 flex items-center gap-1.5">
+        {#if hasGps}
+          <button
+            type="button"
+            onclick={() => { viewPref = 'map'; }}
+            class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-sky-600/90 px-2.5 text-[11px] font-bold text-white backdrop-blur-md"
+          >
+            <TalkIcons name="pin" size={12} />
+            <span>지도</span>
+          </button>
+        {/if}
         {#if selfCamActive}
           <button
             type="button"
@@ -100,95 +436,10 @@
         >종료</button>
       </div>
 
-      <!-- Corner PiP Self Preview When Receiving Peer Video + Sending Simultaneously -->
       {#if peerFrame && selfCamActive && talk.liveSelfFrame}
         <div class="absolute bottom-2.5 right-3 h-20 w-28 overflow-hidden rounded-xl border border-white/25 bg-black shadow-lg">
           <img src={talk.liveSelfFrame} alt="내 화면" class="h-full w-full object-cover" />
         </div>
-      {/if}
-    </div>
-  {:else}
-    <!-- Pure Offline Tactical GPS Radar View (When GPS-Only Without Camera) -->
-    <div class="relative flex min-h-0 flex-1 items-center justify-center gap-5 bg-gradient-to-b from-[#0b1526] to-[#10203a] px-5 py-3">
-      <div class="relative h-28 w-28 shrink-0">
-        <svg viewBox="0 0 100 100" class="h-full w-full">
-          <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="1" />
-          <circle cx="50" cy="50" r="28" fill="none" stroke="rgba(56,189,248,0.16)" stroke-width="1" />
-          <circle cx="50" cy="50" r="12" fill="none" stroke="rgba(56,189,248,0.16)" stroke-width="1" />
-          <line x1="50" y1="6" x2="50" y2="94" stroke="rgba(56,189,248,0.12)" stroke-width="0.8" />
-          <line x1="6" y1="50" x2="94" y2="50" stroke="rgba(56,189,248,0.12)" stroke-width="0.8" />
-          <circle cx="50" cy="50" r="3.2" fill="#ffffff" />
-          {#if peerLoc}
-            <line x1="50" y1="50" x2={radarDot.x} y2={radarDot.y} stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="2 2" />
-            <circle cx={radarDot.x} cy={radarDot.y} r="6.5" fill="rgba(56,189,248,0.28)" />
-            <circle cx={radarDot.x} cy={radarDot.y} r="3.4" fill="#38bdf8" />
-          {/if}
-        </svg>
-        <span class="absolute left-1/2 top-0.5 -translate-x-1/2 font-mono text-[9px] font-bold text-sky-300/80">N</span>
-      </div>
-
-      <div class="min-w-0 flex-1 space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1.5 text-[12px] font-bold text-sky-300">
-            <span class="h-2 w-2 animate-pulse rounded-full bg-sky-400"></span>
-            <span>실시간 위치 공유</span>
-          </span>
-          <button
-            type="button"
-            onclick={() => talk.stopAllLive(true)}
-            class="h-6 cursor-pointer rounded-full bg-white/10 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-600/90"
-          >종료</button>
-        </div>
-
-        {#if vectorInfo}
-          <div class="text-[20px] font-extrabold tracking-tight text-white">
-            {vectorInfo.cardinal} {fmtDist(vectorInfo.distM)}
-          </div>
-        {:else if peerLoc}
-          <div class="text-[15px] font-bold text-white">{peerLoc.senderName} 위치 수신 중</div>
-        {:else}
-          <div class="text-[14px] font-bold text-white">내 위치 송출 중</div>
-        {/if}
-
-        {#if peerLoc}
-          <div class="font-mono text-[11px] text-sky-200/85">
-            {fmtCoord(peerLoc.lat)}, {fmtCoord(peerLoc.lon)} (±{Math.round(peerLoc.acc)}m)
-          </div>
-          <a
-            href={`geo:${peerLoc.lat},${peerLoc.lon}?q=${peerLoc.lat},${peerLoc.lon}`}
-            class="inline-flex h-6 items-center gap-1 rounded-lg bg-sky-500/20 px-2 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/35"
-          >
-            <TalkIcons name="pin" size={11} />
-            <span>지도에서 보기</span>
-          </a>
-        {:else if selfLoc}
-          <div class="font-mono text-[11px] text-slate-300">
-            내 좌표: {fmtCoord(selfLoc.lat)}, {fmtCoord(selfLoc.lon)} (±{Math.round(selfLoc.acc)}m)
-          </div>
-        {/if}
-      </div>
-    </div>
-  {/if}
-
-  <!-- Compact Bottom GPS Telemetry Strip When Both Camera AND GPS Are Active -->
-  {#if (peerFrame || selfCamActive) && (peerLoc || selfLoc)}
-    <div class="flex shrink-0 items-center justify-between gap-2 bg-slate-900/95 px-3 py-1.5 text-[11px] text-sky-200" style="border-top: 1px solid rgba(255,255,255,0.08);">
-      <span class="flex min-w-0 items-center gap-1.5 truncate font-mono">
-        <TalkIcons name="pin" size={12} class="shrink-0 text-sky-400" />
-        {#if vectorInfo}
-          <span class="font-sans font-bold text-white">{vectorInfo.cardinal} {fmtDist(vectorInfo.distM)}</span>
-        {/if}
-        {#if peerLoc}
-          <span class="truncate">{fmtCoord(peerLoc.lat)}, {fmtCoord(peerLoc.lon)}</span>
-        {:else if selfLoc}
-          <span class="truncate">내 GPS {fmtCoord(selfLoc.lat)}, {fmtCoord(selfLoc.lon)}</span>
-        {/if}
-      </span>
-      {#if peerLoc}
-        <a
-          href={`geo:${peerLoc.lat},${peerLoc.lon}?q=${peerLoc.lat},${peerLoc.lon}`}
-          class="shrink-0 rounded-md bg-sky-500/25 px-2 py-0.5 font-sans text-[10.5px] font-semibold text-sky-200"
-        >지도</a>
       {/if}
     </div>
   {/if}

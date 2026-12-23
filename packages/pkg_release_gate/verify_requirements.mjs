@@ -142,7 +142,7 @@ check('GT-14', 'Default Self Memo Room (내 메모, Notion-style checkboxes/copy
   jsTxt.includes('commitPreparedFile') &&
   chatPaneSrc.includes('onpaste={handlePaste}') &&
   chatPaneSrc.includes('ondrop={handleDrop}'));
-check('GT-15', '1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. Ephemeral 0B Disk)',
+check('GT-15', '1:1 Single-Room Exclusive E2E Live Video Talk & GroundBus-Grade Navigation Map (GTL. Ephemeral 0B Disk)',
   ktTxt.includes('onGeolocationPermissionsShowPrompt') &&
   ktTxt.includes('setGeolocationEnabled(true)') &&
   manifestTxt.includes('ACCESS_COARSE_LOCATION') &&
@@ -150,7 +150,12 @@ check('GT-15', '1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical
   jsTxt.includes('GTL.') &&
   jsTxt.includes('실시간 카메라 (영상 톡)') &&
   jsTxt.includes('실시간 위치 (GPS)') &&
-  jsTxt.includes('실시간 위치 공유'));
+  jsTxt.includes('xdworld.vworld.kr') &&
+  jsTxt.includes('tile.openstreetmap.org'));
+check('GT-16', 'Room Clone for NFC Friend-Intro Group Creation (방 복제, isolated fresh 256-bit key, 0 old history leak)',
+  jsTxt.includes('cloneRoomForGroup') &&
+  jsTxt.includes('room_fork') &&
+  jsTxt.includes('방 복제 (단체방 만들기)'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
