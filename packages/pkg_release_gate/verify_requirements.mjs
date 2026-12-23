@@ -98,6 +98,22 @@ check('GT-11', 'SMS-style vibration-only heads-up notifications + Zero-Knowledge
   ktTxt.includes('startBgMailboxWatcher') &&
   jsTxt.includes('notifyIncomingMessage') &&
   jsTxt.includes('syncMailboxWatch'));
+const bleKtPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkBleMesh.kt');
+const bleKtTxt = fs.existsSync(bleKtPath) ? fs.readFileSync(bleKtPath, 'utf8') : '';
+check('GT-12', 'Unpaired Direct BLE GATT Mesh (Zero OS Pairing) + Luminous Blue Room UI',
+  fs.existsSync(path.join(ROOT, 'packages/pkg_talk_ble_direct/package.toml')) &&
+  manifestTxt.includes('BLUETOOTH_SCAN') &&
+  manifestTxt.includes('neverForLocation') &&
+  manifestTxt.includes('BLUETOOTH_ADVERTISE') &&
+  manifestTxt.includes('BLUETOOTH_CONNECT') &&
+  bleKtTxt.includes('BluetoothGattServer') &&
+  bleKtTxt.includes('connectGatt') &&
+  bleKtTxt.includes('GT_BLE_V1:') &&
+  ktTxt.includes('sendBleBlob') &&
+  ktTxt.includes('__gtOnBleNearby') &&
+  jsTxt.includes('sendBleBlob') &&
+  jsTxt.includes('gt-ble-room-card') &&
+  cssTxt.includes('gt-ble-room-aura'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

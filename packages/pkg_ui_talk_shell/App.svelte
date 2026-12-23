@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.3.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.4.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -377,6 +377,23 @@
                   </span>
                 </button>
               {/if}
+
+              {#if talk.bleStatus.supported}
+                <button
+                  type="button"
+                  onclick={() => { if (!talk.bleStatus.permitted) talk.requestBlePermission(); }}
+                  class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                  style="border: var(--gt-px) solid var(--gt-line);"
+                >
+                  <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                    <TalkIcons name="bluetooth" size={15} class={talk.bleStatus.active ? 'text-blue-600' : ''} />
+                    <span>블루투스 직통</span>
+                  </span>
+                  <span class={`text-[11.5px] font-bold ${talk.bleStatus.active ? 'text-blue-600' : 'text-zinc-400'}`}>
+                    {!talk.bleStatus.permitted ? '권한 허용' : talk.bleStatus.active ? '자동 활성' : '블루투스 꺼짐'}
+                  </span>
+                </button>
+              {/if}
             </div>
           {/if}
         {:else}
@@ -425,8 +442,9 @@
               {@const last = room.messages[room.messages.length - 1]}
               {@const isActive = talk.activeRoom?.id === room.id}
               {@const isConfirming = confirmDeleteRoomId === room.id}
+              {@const isBleLive = !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)}
               <div
-                class={`mb-1 flex min-h-[68px] w-full items-center gap-2 rounded-2xl px-3.5 py-2.5 transition ${isConfirming ? 'bg-rose-50/80' : isActive ? 'bg-[var(--gt-surface-2)]' : 'bg-white hover:bg-[var(--gt-surface)]'}`}
+                class={`mb-1.5 flex min-h-[68px] w-full items-center gap-2 rounded-2xl px-3.5 py-2.5 transition-all duration-300 ${isConfirming ? 'bg-rose-50/80' : isBleLive ? 'gt-ble-room-card' : isActive ? 'bg-[var(--gt-surface-2)]' : 'bg-white hover:bg-[var(--gt-surface)]'}`}
               >
                 <button
                   type="button"
@@ -446,24 +464,34 @@
                   style="-webkit-touch-callout: none;"
                 >
                   <div
-                    class={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[15px] font-extrabold ${isActive ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
-                    style={isActive ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                    class={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-[15px] font-extrabold transition-all duration-300 ${isBleLive ? 'gt-ble-avatar' : isActive ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
+                    style={isBleLive || isActive ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
                   >
                     {avatarChar(room.name)}
+                    {#if isBleLive}
+                      <span class="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white shadow-sm">
+                        <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-sky-400"></span>
+                      </span>
+                    {/if}
                   </div>
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-2">
-                      <span class="gt-ui-text truncate font-bold text-[#111113]">{room.name}</span>
+                      <span class={`gt-ui-text flex min-w-0 items-center gap-1.5 truncate font-bold ${isBleLive ? 'text-blue-950' : 'text-[#111113]'}`}>
+                        <span class="truncate">{room.name}</span>
+                        {#if isBleLive}
+                          <TalkIcons name="bluetooth" size={13} class="shrink-0 text-blue-600" />
+                        {/if}
+                      </span>
                       {#if !isConfirming}
-                        <span class="shrink-0 text-[11.5px] font-medium text-zinc-400">{formatTime(room.updatedAt)}</span>
+                        <span class={`shrink-0 text-[11.5px] font-medium ${isBleLive ? 'text-blue-600/80' : 'text-zinc-400'}`}>{formatTime(room.updatedAt)}</span>
                       {/if}
                     </div>
                     <div class="mt-0.5 flex items-center justify-between gap-2">
-                      <span class="truncate text-[13.5px] text-zinc-500">
+                      <span class={`truncate text-[13.5px] ${isBleLive ? 'text-blue-800/80' : 'text-zinc-500'}`}>
                         {!talk.isPcMirrorMode && talk.biometricLockEnabled ? '지문 인증으로 열람' : (last?.text || '새 대화방')}
                       </span>
                       {#if room.unread > 0 && !isConfirming}
-                        <span class="shrink-0 rounded-full bg-[#111113] px-2 py-0.5 text-[11px] font-bold text-white">{room.unread}</span>
+                        <span class={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${isBleLive ? 'bg-blue-600' : 'bg-[#111113]'}`}>{room.unread}</span>
                       {/if}
                     </div>
                   </div>

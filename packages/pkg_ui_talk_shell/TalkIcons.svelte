@@ -20,7 +20,8 @@
     | 'trash'
     | 'lock'
     | 'shield'
-    | 'timer';
+    | 'timer'
+    | 'bluetooth';
 
   interface Props {
     name: IconName;
@@ -133,5 +134,9 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <circle cx="12" cy="13" r="7.5" />
     <path d="M12 9.5V13l2.4 1.6M9.5 3h5" />
+  </svg>
+{:else if name === 'bluetooth'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9" />
   </svg>
 {/if}

@@ -1,0 +1,10 @@
+[package]
+name = "pkg_talk_ble_direct"
+version = "1.0.0"
+layer = "source"
+description = "Unpaired BLE GATT Direct Mesh (Zero OS Pairing, Rotating 5-Min Privacy Beacons, Chunked E2E Frame Transfer, Offline Messaging)"
+
+[[function]]
+name = "sync_ble_direct_mesh"
+file = "../../app/src/main/java/ai/groundstudio/talk/GroundTalkBleMesh.kt"
+role = "core"

@@ -238,3 +238,89 @@ html, body, #root {
   border-color: var(--gt-ink);
   box-shadow: 0 0 0 2px rgba(17, 17, 19, 0.06);
 }
+
+/* ── Luminous Sapphire Blue Direct-Bluetooth Room Aesthetic (Pure, Radiant, Zero Clutter) ── */
+@keyframes gt-ble-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 var(--gt-px) rgba(37, 99, 235, 0.34),
+      0 6px 20px -4px rgba(37, 99, 235, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+  50% {
+    box-shadow:
+      0 0 0 var(--gt-px) rgba(56, 189, 248, 0.56),
+      0 8px 28px -3px rgba(14, 165, 233, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  }
+}
+
+@keyframes gt-ble-beam-shift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.gt-ble-room-card {
+  background: linear-gradient(135deg, #edf6ff 0%, #dbeeff 52%, #e8f5ff 100%);
+  animation: gt-ble-glow 3.4s ease-in-out infinite;
+}
+
+.gt-ble-avatar {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 52%, #38bdf8 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.gt-ble-top-beam {
+  height: 2.5px;
+  width: 100%;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #2563eb 0%, #38bdf8 35%, #60a5fa 55%, #0284c7 80%, #2563eb 100%);
+  background-size: 200% 100%;
+  animation: gt-ble-beam-shift 3.6s linear infinite;
+  box-shadow: 0 1px 12px rgba(37, 99, 235, 0.48);
+}
+
+.gt-ble-header {
+  background: linear-gradient(180deg, #eff7ff 0%, #f8fbff 100%);
+  box-shadow: inset 0 calc(-1 * var(--gt-px)) 0 0 rgba(37, 99, 235, 0.18);
+}
+
+.gt-ble-room-aura {
+  background: radial-gradient(ellipse 110% 72% at 50% 0%, rgba(56, 189, 248, 0.19) 0%, rgba(37, 99, 235, 0.07) 48%, #f8fbff 100%);
+  box-shadow: inset 0 0 32px rgba(37, 99, 235, 0.11);
+}
+
+.gt-bubble-me-ble {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 54%, #0ea5e9 100%);
+  color: #ffffff;
+  border-radius: 18px 18px 5px 18px;
+  box-shadow: 0 3px 14px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.gt-ble-send-btn {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0ea5e9 100%);
+  color: #ffffff;
+  box-shadow: 0 3px 12px rgba(37, 99, 235, 0.36);
+}
+
+.gt-cnc-splitter.ble-live {
+  background: #f5faff;
+  border-top-color: rgba(37, 99, 235, 0.18);
+  border-bottom-color: rgba(37, 99, 235, 0.18);
+}
+.gt-cnc-splitter.ble-live .gt-cnc-grip {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.36);
+  box-shadow: 0 1px 10px rgba(37, 99, 235, 0.18);
+}
+.gt-cnc-splitter.ble-live .gt-cnc-bar {
+  background: linear-gradient(90deg, #2563eb, #38bdf8);
+}
+.gt-cnc-splitter.ble-live.dragging .gt-cnc-grip {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+.gt-cnc-splitter.ble-live.dragging .gt-cnc-bar {
+  background: rgba(255, 255, 255, 0.92);
+}

@@ -199,6 +199,10 @@ interface NativeBridge {
   notifyIncomingMessage?: (roomId: string, title: string, body: string) => void;
   clearRoomNotification?: (roomId: string) => void;
   syncMailboxWatch?: (relayUrl: string, idsCsv: string, seenCsv: string, roomMetaJson: string) => void;
+  getBleStatus?: () => string;
+  requestBlePermission?: () => void;
+  sendBleBlob?: (mailboxId: string, blob: string) => boolean;
+  getNearbyBleRooms?: () => string;
   getHardwareVaultSecret?: () => string;
   getPrivacyScreen?: () => boolean;
   setPrivacyScreen?: (enabled: boolean) => void;
@@ -376,6 +380,15 @@ class GroundTalkStore {
   pcAwayLocked = $state<boolean>(false);
   pcAutoLockSec = $state<number>(60);
 
+  // Unpaired Direct Bluetooth (BLE GATT Mesh — Zero OS Pairing / Offline Messaging)
+  bleNearbyRoomIds = $state<string[]>([]);
+  bleStatus = $state<{ supported: boolean; enabled: boolean; permitted: boolean; active: boolean }>({
+    supported: false,
+    enabled: false,
+    permitted: false,
+    active: false,
+  });
+
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
   mirrorLinked = $state<boolean>(false);
@@ -502,6 +515,64 @@ class GroundTalkStore {
         JSON.stringify(meta)
       );
     } catch {}
+  }
+
+  isRoomBleNearby(roomId?: string): boolean {
+    if (!roomId || this.isPcMirrorMode) return false;
+    return this.bleNearbyRoomIds.includes(roomId);
+  }
+
+  requestBlePermission() {
+    this.markExternalPicker();
+    this.getNative()?.requestBlePermission?.();
+  }
+
+  private parseBleStatus(raw?: string) {
+    if (!raw) return;
+    try {
+      const s = JSON.parse(raw) as Partial<typeof this.bleStatus>;
+      this.bleStatus = {
+        supported: Boolean(s.supported),
+        enabled: Boolean(s.enabled),
+        permitted: Boolean(s.permitted),
+        active: Boolean(s.active),
+      };
+    } catch {}
+  }
+
+  private parseBleNearby(raw?: string) {
+    if (!raw) return;
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        this.bleNearbyRoomIds = arr.filter((x): x is string => typeof x === 'string' && x.length > 0);
+      }
+    } catch {}
+  }
+
+  private async deliverSealedBlob(room: TalkRoom, blob: string): Promise<{ bleSent: boolean; relayOk: boolean }> {
+    let bleSent = false;
+    if (!this.isPcMirrorMode && this.isRoomBleNearby(room.id)) {
+      try {
+        bleSent = Boolean(this.getNative()?.sendBleBlob?.(room.mailboxId, blob));
+      } catch {}
+    }
+    let relayOk = false;
+    try {
+      const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+      });
+      if (r.ok) {
+        relayOk = true;
+        try {
+          const d = await r.json() as { id?: string };
+          if (d?.id) this.rememberSeenBlob(d.id);
+        } catch {}
+      }
+    } catch {}
+    return { bleSent, relayOk };
   }
 
   private openRoomFromNotification(roomId: string) {
@@ -692,6 +763,8 @@ class GroundTalkStore {
     if (native) {
       try { this.privacyScreen = native.getPrivacyScreen ? Boolean(native.getPrivacyScreen()) : true; } catch {}
       try { this.canUseBiometric = Boolean(native.canUseBiometric?.()); } catch {}
+      try { this.parseBleStatus(native.getBleStatus?.()); } catch {}
+      try { this.parseBleNearby(native.getNearbyBleRooms?.()); } catch {}
     }
     if (!this.isPcMirrorMode) {
       try {
@@ -713,6 +786,9 @@ class GroundTalkStore {
         __gtOnBiometricResult?: (ok: boolean) => void;
         __gtOnDeepLinkPcCode?: (code: string) => void;
         __gtOnOpenRoomFromNotification?: (roomId: string) => void;
+        __gtOnBleNearby?: (idsJson: string) => void;
+        __gtOnBleStatus?: (statusJson: string) => void;
+        __gtOnBleBlob?: (mailboxId: string, blob: string) => void;
         __gtOnImeState?: (open: boolean) => void;
         __gtOnOtaUpdated?: (ver: string) => void;
         __gtOnApkUpdateReady?: (ver: string) => void;
@@ -821,6 +897,19 @@ class GroundTalkStore {
       w.__gtOnOpenRoomFromNotification = (roomId: string) => {
         if (roomId && !this.isPcMirrorMode) {
           this.openRoomFromNotification(roomId);
+        }
+      };
+      w.__gtOnBleNearby = (idsJson: string) => {
+        if (!this.isPcMirrorMode) this.parseBleNearby(idsJson);
+      };
+      w.__gtOnBleStatus = (statusJson: string) => {
+        if (!this.isPcMirrorMode) this.parseBleStatus(statusJson);
+      };
+      w.__gtOnBleBlob = (mailboxId: string, blob: string) => {
+        if (this.isPcMirrorMode || !mailboxId || !blob) return;
+        const room = this.rooms.find((r) => r.mailboxId === mailboxId);
+        if (room) {
+          this.handleIncomingBlob(room.id, blob).catch(() => {});
         }
       };
 
@@ -1095,18 +1184,7 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
-
-    const rTtl = await fetch(this.apiUrl('/api/mailbox/drop'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-    }).catch(() => null);
-    if (rTtl?.ok) {
-      try {
-        const d = await rTtl.json() as { id?: string };
-        if (d?.id) this.rememberSeenBlob(d.id);
-      } catch {}
-    }
+    await this.deliverSealedBlob(room, sealed.blob);
   }
 
   async setRoomBackgroundColor(roomId: string, slot: 'top' | 'bottom', colorHex: string) {
@@ -1163,18 +1241,7 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
-
-    const rTtl = await fetch(this.apiUrl('/api/mailbox/drop'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-    }).catch(() => null);
-    if (rTtl?.ok) {
-      try {
-        const d = await rTtl.json() as { id?: string };
-        if (d?.id) this.rememberSeenBlob(d.id);
-      } catch {}
-    }
+    await this.deliverSealedBlob(room, sealed.blob);
   }
 
   async setBackgroundPhoto(file: File) {
@@ -1474,21 +1541,11 @@ class GroundTalkStore {
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
 
-    // Fire network drop & encrypted vault persist in PARALLEL (zero disk wait before send!)
-    const [dropRes] = await Promise.all([
-      fetch(this.apiUrl('/api/mailbox/drop'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-      }).catch(() => null),
+    // Fire dual-transport (Direct Unpaired BLE + Blind Relay) & encrypted vault persist in PARALLEL!
+    await Promise.all([
+      this.deliverSealedBlob(room, sealed.blob),
       this.persistVault().catch(() => {}),
     ]);
-    if (dropRes?.ok) {
-      try {
-        const d = await dropRes.json() as { ok?: boolean; id?: string };
-        if (d?.id) this.rememberSeenBlob(d.id);
-      } catch {}
-    }
   }
 
   async sendFile(rawFile: File, targetRoomId?: string) {
@@ -1557,16 +1614,8 @@ class GroundTalkStore {
       this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
       await this.persistVault();
 
-      const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-      });
-      if (!r.ok) throw new Error('전송 용량 초과');
-      try {
-        const d = await r.json() as { ok?: boolean; id?: string };
-        if (d?.id) this.rememberSeenBlob(d.id);
-      } catch {}
+      const { bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
+      if (!bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
     } catch (e) {
       this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
     } finally {

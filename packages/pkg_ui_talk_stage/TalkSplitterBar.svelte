@@ -17,9 +17,10 @@
   interface Props {
     ratio: number;
     containerHeight: number;
+    bleLive?: boolean;
     onChangeRatio: (next: number) => void;
   }
-  let { ratio, containerHeight, onChangeRatio }: Props = $props();
+  let { ratio, containerHeight, bleLive = false, onChangeRatio }: Props = $props();
 
   let dragging = $state(false);
   let startY = 0;
@@ -153,7 +154,7 @@
 <div
   role="separator"
   aria-label="사진·파일과 글 비율 조절"
-  class={`gt-cnc-splitter ${dragging ? 'dragging' : ''}`}
+  class={`gt-cnc-splitter ${bleLive ? 'ble-live' : ''} ${dragging ? 'dragging' : ''}`}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}

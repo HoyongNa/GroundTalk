@@ -51,6 +51,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -121,13 +122,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 330
+        private const val CURRENT_APK_VERSION_CODE = 340
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
         private const val REQ_KEYGUARD_UNLOCK = 9403
         private const val REQ_NOTIF = 9404
+        private const val REQ_BLE = 9405
     }
 
     @Volatile private var lastUpdateCheckMs = 0L
@@ -149,6 +151,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private val bgWatcherGen = AtomicInteger(0)
     @Volatile private var bgWatcherConn: HttpURLConnection? = null
     private val activeNotifIds = ConcurrentHashMap.newKeySet<Int>()
+    private var bleMesh: GroundTalkBleMesh? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,7 +181,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         extractDeepLinkPcCode(intent)
         extractOpenRoomIntent(intent)
         ensureMessageNotificationChannel()
-        requestNotificationPermissionIfNeeded()
+        bleMesh = GroundTalkBleMesh(
+            context = applicationContext,
+            onNearbyChanged = { roomIds -> emitBleNearbyToJs(roomIds) },
+            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
+        )
+        requestStartupPermissionsIfNeeded()
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
@@ -250,6 +258,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     deliverPendingPcCode()
                     deliverPendingOpenRoom()
                     emitPendingUpdateBannerIfNeeded()
+                    bleMesh?.let { m ->
+                        emitBleNearbyToJs(m.getNearbyRoomIds())
+                        emitBleStatusToJs()
+                    }
                 }
             }
         }
@@ -504,13 +516,64 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         } catch (_: Throwable) {}
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try {
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+    private fun requestStartupPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            val needed = ArrayList<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            bleMesh?.let { m ->
+                if (m.isSupported() && !m.hasPermissions()) {
+                    for (perm in m.requiredPermissions()) {
+                        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+                            needed.add(perm)
+                        }
+                    }
                 }
-            } catch (_: Throwable) {}
+            }
+            if (needed.isNotEmpty()) {
+                requestPermissions(needed.toTypedArray(), REQ_NOTIF)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun emitBleNearbyToJs(roomIds: List<String>) {
+        val arr = JSONArray()
+        for (id in roomIds) arr.put(id)
+        val quoted = JSONObject.quote(arr.toString())
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnBleNearby && window.__gtOnBleNearby($quoted)", null)
+            }
+        }
+    }
+
+    private fun emitBleStatusToJs() {
+        val st = bleMesh?.getStatusJson() ?: "{\"supported\":false,\"enabled\":false,\"permitted\":false,\"active\":false}"
+        val quoted = JSONObject.quote(st)
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnBleStatus && window.__gtOnBleStatus($quoted)", null)
+            }
+        }
+    }
+
+    private fun deliverIncomingBleBlob(mailboxId: String, blob: String) {
+        if (!isActivityForeground) {
+            val meta = bgRoomMeta[mailboxId]
+            val rid = meta?.first ?: ""
+            val rname = meta?.second ?: "GroundTalk"
+            showIncomingMessageNotification(rid, rname, "새 메시지가 도착했습니다")
+        }
+        val qMb = JSONObject.quote(mailboxId)
+        val qBlob = JSONObject.quote(blob)
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnBleBlob && window.__gtOnBleBlob($qMb, $qBlob)", null)
+            }
         }
     }
 
@@ -755,6 +818,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     req.deny()
                 }
             }
+        } else if (requestCode == REQ_NOTIF || requestCode == REQ_BLE) {
+            bleMesh?.let { m ->
+                if (m.hasPermissions()) m.start(foreground = isActivityForeground)
+                emitBleStatusToJs()
+            }
         }
     }
 
@@ -919,6 +987,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         super.onResume()
         isActivityForeground = true
         stopBgMailboxWatcher()
+        bleMesh?.let { m ->
+            m.start(foreground = true)
+            emitBleStatusToJs()
+            emitBleNearbyToJs(m.getNearbyRoomIds())
+        }
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
@@ -1086,6 +1159,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         super.onPause()
         isActivityForeground = false
         stopAllNfcModes()
+        bleMesh?.setForegroundMode(false)
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppBackground && window.__gtOnAppBackground()", null)
         }
@@ -1094,6 +1168,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     override fun onDestroy() {
         stopBgMailboxWatcher()
+        bleMesh?.stop()
         super.onDestroy()
     }
 
@@ -1318,8 +1393,44 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                     bgRoomMeta.clear()
                     bgRoomMeta.putAll(nextMap)
+                    val mbToRid = HashMap<String, String>(nextMap.size)
+                    for ((mb, pair) in nextMap) {
+                        if (pair.first.isNotEmpty()) mbToRid[mb] = pair.first
+                    }
+                    bleMesh?.updateRooms(mbToRid)
                 } catch (_: Throwable) {}
             }
+        }
+
+        @JavascriptInterface
+        fun getBleStatus(): String = bleMesh?.getStatusJson() ?: "{\"supported\":false,\"enabled\":false,\"permitted\":false,\"active\":false}"
+
+        @JavascriptInterface
+        fun requestBlePermission() {
+            runOnUiThread {
+                val m = bleMesh ?: return@runOnUiThread
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && m.isSupported() && !m.hasPermissions()) {
+                    try {
+                        requestPermissions(m.requiredPermissions(), REQ_BLE)
+                    } catch (_: Throwable) {}
+                } else {
+                    m.start(foreground = isActivityForeground)
+                    emitBleStatusToJs()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sendBleBlob(mailboxId: String?, blob: String?): Boolean {
+            if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
+            return bleMesh?.sendBlob(mailboxId, blob) == true
+        }
+
+        @JavascriptInterface
+        fun getNearbyBleRooms(): String {
+            val arr = JSONArray()
+            bleMesh?.getNearbyRoomIds()?.forEach { arr.put(it) }
+            return arr.toString()
         }
 
         @JavascriptInterface

@@ -25,6 +25,7 @@
   let bgEditSlot = $state<'top' | 'bottom'>('top');
 
   let room = $derived(talk.activeRoom);
+  let isBleLive = $derived(Boolean(room && !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)));
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
   let hasText = $derived(draft.trim().length > 0);
@@ -199,7 +200,10 @@
 <!-- 3. OUT: Flagship Commercial Split Conversation Interface -->
 {#if room}
   <div class="relative flex h-full flex-col bg-white">
-    <div class="gt-hairline-b flex h-[52px] shrink-0 items-center justify-between gap-2 px-3 sm:px-5">
+    {#if isBleLive}
+      <div class="gt-ble-top-beam"></div>
+    {/if}
+    <div class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[52px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}>
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
@@ -231,8 +235,14 @@
               type="button"
               onclick={beginRename}
               disabled={talk.isPcMirrorMode}
-              class="min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16.5px] font-bold tracking-tight text-[#111113] transition hover:bg-[var(--gt-surface)] disabled:cursor-default"
+              class={`min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16.5px] font-bold tracking-tight transition hover:bg-[var(--gt-surface)] disabled:cursor-default ${isBleLive ? 'text-blue-950' : 'text-[#111113]'}`}
             >{room.name}</button>
+            {#if isBleLive}
+              <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100/90 px-2 py-0.5 text-[11px] font-bold text-blue-700 shadow-[0_0_12px_rgba(37,99,235,0.22)]">
+                <TalkIcons name="bluetooth" size={11} />
+                <span>직통</span>
+              </span>
+            {/if}
             {#if room.ttlMs && room.ttlMs > 0}
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--gt-surface)] px-2 py-0.5 text-[11px] font-semibold text-zinc-600" style="border: var(--gt-px) solid var(--gt-line-strong);">
                 <TalkIcons name="timer" size={11} />
@@ -372,11 +382,12 @@
         bind:this={splitterRef}
         ratio={splitRatio}
         {containerHeight}
+        bleLive={isBleLive}
         onChangeRatio={(r) => { splitRatio = r; }}
       />
 
-      <!-- Bottom 50%: Pure Text & Emoticons Stream (Per-Room Shared Bottom Background) -->
-      <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden" style={bottomBgStyle()}>
+      <!-- Bottom 50%: Pure Text & Emoticons Stream (Per-Room Shared Bottom Background + Luminous BLE Aura) -->
+      <div class={`relative flex min-h-0 flex-1 flex-col overflow-hidden transition-all duration-500 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
         {#if isPhotoBottom}
           <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
         {/if}
@@ -390,14 +401,14 @@
 
             {#if sticker}
               <div
-                class={`flex flex-col items-center rounded-3xl px-6 py-4 ${m.sender === 'me' ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-[#111113]'}`}
+                class={`flex flex-col items-center rounded-3xl px-6 py-4 ${m.sender === 'me' ? (isBleLive ? 'gt-bubble-me-ble' : 'bg-[#111113] text-white') : 'bg-[var(--gt-surface)] text-[#111113]'}`}
                 style={m.sender === 'me' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
               >
                 <span class="text-[50px] leading-none">{sticker.glyph}</span>
                 <span class="mt-2 text-[15px] font-bold tracking-tight">{sticker.caption}</span>
               </div>
             {:else}
-              <div class={`gt-msg-text max-w-[84%] px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_5px_18px] bg-white text-[#111113]' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-sm' : 'gt-bubble-peer')}`}>
+              <div class={`gt-msg-text max-w-[84%] px-4 py-2.5 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_5px_18px] bg-white text-[#111113]' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_5px] bg-white/95 text-[#111113] shadow-[0_2px_10px_rgba(37,99,235,0.08)]' : 'gt-bubble-peer')}`}>
                 {m.text}
               </div>
             {/if}
@@ -471,7 +482,7 @@
           aria-label={hasText ? '전송' : '이모티콘'}
           class={`flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${
             hasText
-              ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] hover:bg-zinc-800'
+              ? (isBleLive ? 'gt-ble-send-btn hover:brightness-105' : 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.2)] hover:bg-zinc-800')
               : showEmoticons
                 ? 'bg-[#111113] text-white'
                 : 'bg-[var(--gt-surface)] text-[#111113] hover:bg-[var(--gt-surface-2)]'
