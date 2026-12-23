@@ -158,6 +158,33 @@ export interface BgPhotoState {
   scale: number;
 }
 
+export interface LivePeerLoc {
+  lat: number;
+  lon: number;
+  acc: number;
+  speed: number | null;
+  heading: number | null;
+  ts: number;
+}
+
+export interface LivePeerState {
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  pubCam: boolean;
+  pubAud: boolean;
+  pubGps: boolean;
+  lastCamTs: number;
+  lastAudTs: number;
+  lastGpsTs: number;
+  subCam: boolean;
+  subAud: boolean;
+  subGps: boolean;
+  frameDataUrl: string;
+  voiceLevel: number;
+  loc: LivePeerLoc | null;
+}
+
 export interface TalkRoom {
   id: string;
   name: string;
@@ -229,6 +256,7 @@ interface NativeBridge {
   requestBiometricUnlock?: () => void;
   setVoiceAudioMode?: (mode: string) => void;
   playRawVoiceMuLaw?: (b64u: string, sampleRate: number) => boolean;
+  playPeerRawVoiceMuLaw?: (senderId: string, b64u: string, sampleRate: number) => boolean;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
@@ -403,7 +431,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.13.0';
+  appVersion = '3.14.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -428,22 +456,19 @@ class GroundTalkStore {
     nearbyCount: 0,
   });
 
-  // 1:1 Single-Room Exclusive Live Voice, Video Talk & Navigation GPS Sharing (Strictly Volatile RAM, 0B Disk)
+  // Multi-Party Direct P2P Conference & Per-Person Signal-Enable Matrix (Strictly Volatile RAM, 0B Disk)
   liveRoomId = $state<string>('');
   liveCamSending = $state<boolean>(false);
-  liveCamFacing = $state<'environment' | 'user'>('environment');
+  liveCamFacing = $state<'environment' | 'user'>('user');
   liveGpsSending = $state<boolean>(false);
   liveAudioSending = $state<boolean>(false);
   liveAudioMode = $state<'earpiece' | 'speaker'>('speaker');
   liveAudioMuted = $state<boolean>(false);
   liveAudioStartedAt = $state<number>(0);
   liveSelfMicLevel = $state<number>(0);
-  livePeerAudio = $state<{ roomId: string; senderName: string; level: number; ts: number } | null>(null);
   liveSelfFrame = $state<string>('');
-  livePeerFrame = $state<{ roomId: string; dataUrl: string; senderName: string; ts: number } | null>(null);
-  liveSelfLoc = $state<{ lat: number; lon: number; acc: number; speed: number | null; heading: number | null; ts: number } | null>(null);
-  livePeerLoc = $state<{ roomId: string; lat: number; lon: number; acc: number; speed: number | null; heading: number | null; senderName: string; ts: number } | null>(null);
-  pendingLiveOffer = $state<{ roomId: string; senderName: string; kind: 'cam' | 'gps' | 'aud'; ts: number } | null>(null);
+  liveSelfLoc = $state<LivePeerLoc | null>(null);
+  livePeers = $state<Record<string, LivePeerState>>({});
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -493,8 +518,7 @@ class GroundTalkStore {
   private liveAudCapSrc: MediaStreamAudioSourceNode | null = null;
   private liveAudCapProc: ScriptProcessorNode | null = null;
   private liveAudPlayCtx: AudioContext | null = null;
-  private liveAudPlayCursor = 0;
-  private liveAudPeerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveAudPlayCursors = new Map<string, number>();
   private liveAudVoiceTailUntil = 0;
   private lastBackgroundAt = 0;
   private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
@@ -749,7 +773,7 @@ class GroundTalkStore {
     if (!Ctx) return null;
     if (!this.liveAudPlayCtx || this.liveAudPlayCtx.state === 'closed') {
       this.liveAudPlayCtx = new Ctx();
-      this.liveAudPlayCursor = 0;
+      this.liveAudPlayCursors.clear();
     }
     if (this.liveAudPlayCtx.state === 'suspended') {
       this.liveAudPlayCtx.resume().catch(() => {});
@@ -757,19 +781,102 @@ class GroundTalkStore {
     return this.liveAudPlayCtx;
   }
 
+  private hasAnyEnabledAudioInAnyRoom(): boolean {
+    if (this.liveAudioSending) return true;
+    for (const p of Object.values(this.livePeers)) {
+      if (p.subAud && p.pubAud) return true;
+    }
+    return false;
+  }
+
+  getRoomLivePeers(roomId: string): LivePeerState[] {
+    return Object.values(this.livePeers)
+      .filter((p) => p.roomId === roomId && (p.pubCam || p.pubAud || p.pubGps || p.subCam || p.subAud || p.subGps))
+      .sort((a, b) => a.senderName.localeCompare(b.senderName));
+  }
+
+  getRoomEnabledCamPeers(roomId: string): LivePeerState[] {
+    return Object.values(this.livePeers)
+      .filter((p) => p.roomId === roomId && p.subCam && Boolean(p.frameDataUrl))
+      .slice(0, 4);
+  }
+
+  getRoomEnabledGpsPeers(roomId: string): LivePeerState[] {
+    return Object.values(this.livePeers)
+      .filter((p) => p.roomId === roomId && p.subGps && Boolean(p.loc));
+  }
+
+  getRoomEnabledAudPeers(roomId: string): LivePeerState[] {
+    return Object.values(this.livePeers)
+      .filter((p) => p.roomId === roomId && p.subAud && p.pubAud);
+  }
+
+  togglePeerSignal(roomId: string, senderId: string, kind: 'cam' | 'aud' | 'gps') {
+    const key = `${roomId}:${senderId}`;
+    const peer = this.livePeers[key];
+    if (!peer) return;
+    const next: LivePeerState = { ...peer };
+    if (kind === 'cam') next.subCam = !next.subCam;
+    else if (kind === 'gps') next.subGps = !next.subGps;
+    else if (kind === 'aud') {
+      next.subAud = !next.subAud;
+      if (next.subAud) {
+        this.ensureAudioPlayCtx();
+        if (!this.liveAudioStartedAt) this.liveAudioStartedAt = Date.now();
+        this.getNative()?.setVoiceAudioMode?.(this.liveAudioMode || 'speaker');
+      }
+    }
+    this.livePeers = { ...this.livePeers, [key]: next };
+    if (kind === 'aud' && !next.subAud && !this.hasAnyEnabledAudioInAnyRoom()) {
+      this.liveAudioStartedAt = 0;
+      this.getNative()?.setVoiceAudioMode?.('off');
+    }
+  }
+
+  setAllPeersSignal(roomId: string, enabled: boolean) {
+    let changed = false;
+    const copy = { ...this.livePeers };
+    for (const [k, p] of Object.entries(copy)) {
+      if (p.roomId !== roomId) continue;
+      if (enabled) {
+        copy[k] = {
+          ...p,
+          subCam: p.pubCam ? true : p.subCam,
+          subAud: p.pubAud ? true : p.subAud,
+          subGps: p.pubGps ? true : p.subGps,
+        };
+      } else {
+        copy[k] = { ...p, subCam: false, subAud: false, subGps: false };
+      }
+      changed = true;
+    }
+    if (!changed) return;
+    this.livePeers = copy;
+    if (enabled && this.hasAnyEnabledAudioInAnyRoom()) {
+      this.ensureAudioPlayCtx();
+      if (!this.liveAudioStartedAt) this.liveAudioStartedAt = Date.now();
+      this.getNative()?.setVoiceAudioMode?.(this.liveAudioMode || 'speaker');
+    } else if (!enabled && !this.hasAnyEnabledAudioInAnyRoom()) {
+      this.liveAudioStartedAt = 0;
+      this.getNative()?.setVoiceAudioMode?.('off');
+    }
+  }
+
   setLiveAudioMode(mode: 'earpiece' | 'speaker') {
     this.liveAudioMode = mode;
-    this.getNative()?.setVoiceAudioMode?.(mode);
+    if (this.hasAnyEnabledAudioInAnyRoom()) {
+      this.getNative()?.setVoiceAudioMode?.(mode);
+    }
     this.showToast(mode === 'earpiece' ? '수화기(전화) 모드 · 귀에 대면 화면이 꺼집니다' : '스피커 모드');
   }
 
-  private playPeerRawAudio(audB64: string, sampleRate: number) {
+  private playPeerRawAudio(senderId: string, audB64: string, sampleRate: number) {
     if (this.liveAudioMuted || !audB64) return;
     const sr = Math.max(8000, Math.min(24000, sampleRate || 12000));
-    // Native Android APK: route straight into USAGE_VOICE_COMMUNICATION AudioTrack
-    // (100% authentic earpiece vs speakerphone switching + plays cleanly even when proximity turns screen off!)
     const native = this.getNative();
-    if (native?.playRawVoiceMuLaw) {
+    if (native?.playPeerRawVoiceMuLaw) {
+      if (native.playPeerRawVoiceMuLaw(senderId, audB64, sr)) return;
+    } else if (native?.playRawVoiceMuLaw) {
       if (native.playRawVoiceMuLaw(audB64, sr)) return;
     }
     const ulawBytes = b64uToBytes(audB64);
@@ -784,12 +891,12 @@ class GroundTalkStore {
       src.buffer = buf;
       src.connect(ctx.destination);
       const now = ctx.currentTime;
-      // Crisp 25ms jitter buffer; auto-snap back if network hiccup > 280ms so voice latency never drifts!
-      if (this.liveAudPlayCursor < now + 0.008 || this.liveAudPlayCursor > now + 0.30) {
-        this.liveAudPlayCursor = now + 0.025;
+      let cursor = this.liveAudPlayCursors.get(senderId) ?? 0;
+      if (cursor < now + 0.008 || cursor > now + 0.30) {
+        cursor = now + 0.025;
       }
-      src.start(this.liveAudPlayCursor);
-      this.liveAudPlayCursor += buf.duration;
+      src.start(cursor);
+      this.liveAudPlayCursors.set(senderId, cursor + buf.duration);
     } catch {}
   }
 
@@ -798,13 +905,12 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.isSelf) return;
     if (this.liveRoomId && this.liveRoomId !== roomId) {
-      this.stopAllLive(true);
+      this.stopMyOutgoingLive(true);
     }
     const nextMode: 'earpiece' | 'speaker' = mode || this.liveAudioMode || 'speaker';
     this.stopLiveAudio(false);
     this.liveRoomId = roomId;
     this.liveAudioMode = nextMode;
-    this.pendingLiveOffer = null;
     this.getNative()?.setVoiceAudioMode?.(nextMode);
     this.ensureAudioPlayCtx();
 
@@ -898,23 +1004,6 @@ class GroundTalkStore {
     }
   }
 
-  async acceptLiveVoiceCall(roomId: string, mode: 'earpiece' | 'speaker') {
-    if (this.liveRoomId && this.liveRoomId !== roomId) {
-      this.stopAllLive(true);
-    }
-    this.liveRoomId = roomId;
-    this.liveAudioMode = mode;
-    this.pendingLiveOffer = null;
-    if (!this.liveAudioStartedAt) this.liveAudioStartedAt = Date.now();
-    this.getNative()?.setVoiceAudioMode?.(mode);
-    this.ensureAudioPlayCtx();
-    if (mode === 'earpiece') {
-      await this.startLiveAudio(roomId, 'earpiece');
-    } else {
-      this.showToast('스피커 음성 수신 시작');
-    }
-  }
-
   toggleLiveAudioMute() {
     this.liveAudioMuted = !this.liveAudioMuted;
     this.showToast(this.liveAudioMuted ? '상대 음성 음소거' : '상대 음성 켜짐');
@@ -939,14 +1028,14 @@ class GroundTalkStore {
       }
       this.liveAudStream = null;
     }
-    if (!this.livePeerAudio) {
+    if (!this.hasAnyEnabledAudioInAnyRoom()) {
       this.liveAudioStartedAt = 0;
       this.getNative()?.setVoiceAudioMode?.('off');
     }
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'aud').catch(() => {});
     }
-    if (!this.liveCamSending && !this.liveGpsSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
+    if (!this.liveCamSending && !this.liveGpsSending) {
       this.liveRoomId = '';
     }
   }
@@ -955,13 +1044,11 @@ class GroundTalkStore {
     if (this.isPcMirrorMode) return;
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.isSelf) return;
-    // Strictly single-room exclusivity: switching rooms stops previous live room first!
     if (this.liveRoomId && this.liveRoomId !== roomId) {
-      this.stopAllLive(true);
+      this.stopMyOutgoingLive(true);
     }
     this.stopLiveCamera(false);
     this.liveRoomId = roomId;
-    this.pendingLiveOffer = null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -997,9 +1084,10 @@ class GroundTalkStore {
 
     const isLan = this.isRoomLanNearby(roomId);
     const isBleOnly = !isLan && this.isRoomBleNearby(roomId) && !this.relayOnline;
-    const targetW = isBleOnly ? 240 : isLan ? 560 : 420;
-    const quality = isBleOnly ? 0.36 : isLan ? 0.56 : 0.46;
-    const intervalMs = isBleOnly ? 1100 : isLan ? 150 : 320;
+    const multiPeers = this.getRoomLivePeers(roomId).length >= 2;
+    const targetW = isBleOnly ? 220 : multiPeers ? (isLan ? 380 : 320) : isLan ? 540 : 400;
+    const quality = isBleOnly ? 0.36 : multiPeers ? 0.44 : isLan ? 0.54 : 0.45;
+    const intervalMs = isBleOnly ? 1100 : multiPeers ? (isLan ? 200 : 380) : isLan ? 150 : 320;
 
     const runStep = async () => {
       if (!this.liveCamSending || this.liveRoomId !== roomId) return;
@@ -1067,7 +1155,7 @@ class GroundTalkStore {
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'cam').catch(() => {});
     }
-    if (!this.liveGpsSending && !this.liveAudioSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
+    if (!this.liveGpsSending && !this.liveAudioSending) {
       this.liveRoomId = '';
     }
   }
@@ -1081,11 +1169,10 @@ class GroundTalkStore {
       return;
     }
     if (this.liveRoomId && this.liveRoomId !== roomId) {
-      this.stopAllLive(true);
+      this.stopMyOutgoingLive(true);
     }
     this.stopLiveGps(false);
     this.liveRoomId = roomId;
-    this.pendingLiveOffer = null;
     this.liveGpsSending = true;
     this.lastGpsSentAt = 0;
     this.showToast('실시간 위치 공유 시작');
@@ -1149,42 +1236,29 @@ class GroundTalkStore {
     if (sendSignal && wasSending && rid) {
       this.sendLiveStopSignal(rid, 'gps').catch(() => {});
     }
-    if (!this.liveCamSending && !this.liveAudioSending && !this.livePeerFrame && !this.livePeerLoc && !this.livePeerAudio) {
+    if (!this.liveCamSending && !this.liveAudioSending) {
       this.liveRoomId = '';
     }
   }
 
-  acceptLiveReceive(roomId: string) {
-    if (this.liveRoomId && this.liveRoomId !== roomId) {
-      this.stopAllLive(true);
-    }
-    this.liveRoomId = roomId;
-    this.pendingLiveOffer = null;
-    this.ensureAudioPlayCtx();
-    this.showToast('실시간 수신이 허용되었습니다');
-  }
-
-  declineLiveReceive() {
-    this.pendingLiveOffer = null;
-  }
-
-  stopAllLive(sendSignal = true) {
+  stopMyOutgoingLive(sendSignal = true) {
     const rid = this.liveRoomId;
     const hadAny = this.liveCamSending || this.liveGpsSending || this.liveAudioSending;
     this.stopLiveCamera(false);
     this.stopLiveGps(false);
     this.stopLiveAudio(false);
-    if (this.liveAudPeerIdleTimer) { clearTimeout(this.liveAudPeerIdleTimer); this.liveAudPeerIdleTimer = null; }
-    this.livePeerAudio = null;
-    this.liveAudioStartedAt = 0;
-    this.getNative()?.setVoiceAudioMode?.('off');
-    this.livePeerFrame = null;
-    this.livePeerLoc = null;
-    this.pendingLiveOffer = null;
     this.liveRoomId = '';
     if (sendSignal && hadAny && rid) {
       this.sendLiveStopSignal(rid, 'all').catch(() => {});
     }
+  }
+
+  stopAllLive(sendSignal = true) {
+    const rid = this.liveRoomId || this.activeRoomId;
+    this.stopMyOutgoingLive(sendSignal);
+    if (rid) this.setAllPeersSignal(rid, false);
+    this.liveAudioStartedAt = 0;
+    this.getNative()?.setVoiceAudioMode?.('off');
   }
 
   private openRoomFromNotification(roomId: string) {
@@ -1928,6 +2002,28 @@ class GroundTalkStore {
 
   private sweepExpiredMessages() {
     const now = Date.now();
+    // Sweep stale live peer sensor flags (no frame for >6.5s -> dim pub flag, keep user sub* enable intact!)
+    let liveChanged = false;
+    const nextPeers = { ...this.livePeers };
+    for (const [k, p] of Object.entries(nextPeers)) {
+      let dirty = false;
+      const np = { ...p };
+      if (np.pubCam && now - np.lastCamTs > 6500) { np.pubCam = false; np.frameDataUrl = ''; dirty = true; }
+      if (np.pubAud && now - np.lastAudTs > 6500) { np.pubAud = false; np.voiceLevel = 0; dirty = true; }
+      if (np.pubGps && now - np.lastGpsTs > 12000) { np.pubGps = false; dirty = true; }
+      if (dirty) {
+        nextPeers[k] = np;
+        liveChanged = true;
+      }
+    }
+    if (liveChanged) {
+      this.livePeers = nextPeers;
+      if (!this.hasAnyEnabledAudioInAnyRoom()) {
+        this.liveAudioStartedAt = 0;
+        this.getNative()?.setVoiceAudioMode?.('off');
+      }
+    }
+
     let changed = false;
     for (const r of this.rooms) {
       const before = r.messages.length;
@@ -2217,72 +2313,71 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || !room.secretB64) return;
 
-    // Fast-path: Ephemeral Live Camera / GPS Telemetry (GTL., 0B Disk, 0 Ratchet Drift, Single-Room Only!)
+    // Fast-path: Direct Multi-Peer Live Conference & Sensor Telemetry (GTL., Pure Enable Matrix, 0B Disk!)
     if (isLiveTelemetryBlob(blob)) {
       const live = await openLiveFrame(room.secretB64, room.mailboxId, blob);
       if (!live || live.senderId === this.myDeviceId) return;
+      const key = `${roomId}:${live.senderId}`;
+      const now = live.ts || Date.now();
+      const prev: LivePeerState = this.livePeers[key] || {
+        roomId,
+        senderId: live.senderId,
+        senderName: live.senderName || room.name,
+        pubCam: false,
+        pubAud: false,
+        pubGps: false,
+        lastCamTs: 0,
+        lastAudTs: 0,
+        lastGpsTs: 0,
+        subCam: false,
+        subAud: false,
+        subGps: false,
+        frameDataUrl: '',
+        voiceLevel: 0,
+        loc: null,
+      };
+      const next: LivePeerState = { ...prev, senderName: live.senderName || prev.senderName };
       if (live.kind === 'live_stop') {
-        if (this.livePeerFrame?.roomId === roomId && (live.media === 'cam' || live.media === 'all')) {
-          this.livePeerFrame = null;
+        if (live.media === 'cam' || live.media === 'all') { next.pubCam = false; next.frameDataUrl = ''; }
+        if (live.media === 'gps' || live.media === 'all') { next.pubGps = false; next.loc = null; }
+        if (live.media === 'aud' || live.media === 'all') { next.pubAud = false; next.voiceLevel = 0; }
+        this.livePeers = { ...this.livePeers, [key]: next };
+        if (!this.hasAnyEnabledAudioInAnyRoom()) {
+          this.liveAudioStartedAt = 0;
+          this.getNative()?.setVoiceAudioMode?.('off');
         }
-        if (this.livePeerLoc?.roomId === roomId && (live.media === 'gps' || live.media === 'all')) {
-          this.livePeerLoc = null;
-        }
-        if (this.livePeerAudio?.roomId === roomId && (live.media === 'aud' || live.media === 'all')) {
-          this.livePeerAudio = null;
-          if (!this.liveAudioSending) {
-            this.liveAudioStartedAt = 0;
-            this.getNative()?.setVoiceAudioMode?.('off');
-          }
-        }
-        if (this.pendingLiveOffer?.roomId === roomId) this.pendingLiveOffer = null;
-        return;
-      }
-      if (this.liveRoomId !== roomId) {
-        this.pendingLiveOffer = {
-          roomId,
-          senderName: live.senderName || room.name,
-          kind: live.kind === 'live_cam' ? 'cam' : live.kind === 'live_aud' ? 'aud' : 'gps',
-          ts: live.ts || Date.now(),
-        };
         return;
       }
       if (live.kind === 'live_cam' && live.frameB64) {
-        this.livePeerFrame = {
-          roomId,
-          dataUrl: `data:${live.mime || 'image/jpeg'};base64,${live.frameB64}`,
-          senderName: live.senderName || room.name,
-          ts: live.ts || Date.now(),
-        };
+        next.pubCam = true;
+        next.lastCamTs = now;
+        next.frameDataUrl = `data:${live.mime || 'image/jpeg'};base64,${live.frameB64}`;
+        this.livePeers = { ...this.livePeers, [key]: next };
       } else if (live.kind === 'live_loc' && typeof live.lat === 'number' && typeof live.lon === 'number') {
-        this.livePeerLoc = {
-          roomId,
+        next.pubGps = true;
+        next.lastGpsTs = now;
+        next.loc = {
           lat: live.lat,
           lon: live.lon,
           acc: live.acc || 0,
           speed: live.speed ?? null,
           heading: live.heading ?? null,
-          senderName: live.senderName || room.name,
-          ts: live.ts || Date.now(),
+          ts: now,
         };
+        this.livePeers = { ...this.livePeers, [key]: next };
       } else if (live.kind === 'live_aud' && live.audB64) {
-        if (!this.liveAudioStartedAt) {
-          this.liveAudioStartedAt = Date.now();
-          this.getNative()?.setVoiceAudioMode?.(this.liveAudioMode || 'speaker');
-        }
-        this.livePeerAudio = {
-          roomId,
-          senderName: live.senderName || room.name,
-          level: typeof live.rms === 'number' ? live.rms : 0.4,
-          ts: live.ts || Date.now(),
-        };
-        if (this.liveAudPeerIdleTimer) clearTimeout(this.liveAudPeerIdleTimer);
-        this.liveAudPeerIdleTimer = setTimeout(() => {
-          if (this.livePeerAudio && Date.now() - this.livePeerAudio.ts > 2800) {
-            this.livePeerAudio = { ...this.livePeerAudio, level: 0 };
+        next.pubAud = true;
+        next.lastAudTs = now;
+        next.voiceLevel = typeof live.rms === 'number' ? live.rms : 0.4;
+        this.livePeers = { ...this.livePeers, [key]: next };
+        // Pure Enable Signal: ONLY play audio for peers whose subAud enable toggle is ON!
+        if (next.subAud) {
+          if (!this.liveAudioStartedAt) {
+            this.liveAudioStartedAt = Date.now();
+            this.getNative()?.setVoiceAudioMode?.(this.liveAudioMode || 'speaker');
           }
-        }, 3000);
-        this.playPeerRawAudio(live.audB64, live.sr || 12000);
+          this.playPeerRawAudio(live.senderId, live.audB64, live.sr || 12000);
+        }
       }
       return;
     }

@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.13.0';
+const VERSION = '3.14.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
@@ -430,11 +430,11 @@ const server = http.createServer(async (req, res) => {
         silent: Boolean(b.silent),
       };
       if (b.ephemeral) {
-        // Ephemeral live voice/camera/GPS stream: strictly volatile latest-16 ring (3.5s TTL), NEVER evicts chat messages!
+        // Ephemeral 4-party video/voice/GPS conference ring: strictly volatile latest-32 ring (3s TTL), NEVER evicts chat messages!
         const now = item.ts;
-        mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3500);
+        mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3000);
         mb.ephemeral.push(item);
-        if (mb.ephemeral.length > 16) mb.ephemeral.shift();
+        if (mb.ephemeral.length > 32) mb.ephemeral.shift();
         pushSseEvent(mb.clients, 'blob', item);
         wakeWaiters(mb.waiters);
         return sendJson(res, 200, { ok: true, id: item.id, ephemeral: true, livePushed: mb.clients.size }, req);
@@ -464,7 +464,7 @@ const server = http.createServer(async (req, res) => {
           const mb = mailboxes.get(id);
           if (!mb) continue;
           mb.lastAccess = now;
-          mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3500);
+          mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3000);
           const freshBlobs = mb.blobs.filter((b) => !seenSet.has(b.id) && (isForeground || !b.silent));
           const freshEph = isForeground ? mb.ephemeral.filter((e) => !seenSet.has(e.id)) : [];
           const fresh = [...freshBlobs, ...freshEph];

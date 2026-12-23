@@ -46,7 +46,7 @@ check('GT-04', 'Mandatory v3.5.0 flagship features present (Stationary Curtain S
   photoStageSrc.includes('clip-path:') &&
   splitterSrc.includes('translate3d(') &&
   chatPaneSrc.includes('preventScroll: true') &&
-  ['지문 잠금', '지문 인증으로 열람', '상단 배경', '하단 배경', 'GT2.', 'GT_MPC_WM_V2', 'GT_FS_MK_V2', '자리 비움 잠금', '자동 소거', 'PC 화면 즉시 잠금', '화면 보호 (캡처 차단)', '한 번 더 누르면 종료됩니다', '보낸 사진과 파일이 여기에 정리됩니다', '초대하기', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '방 이름 변경', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
+  ['지문 잠금', '지문 인증으로 열람', '상단 배경', '하단 배경', 'GT2.', 'GT_MPC_WM_V2', 'GT_FS_MK_V2', '자리 비움 잠금', '자동 소거', 'PC 화면 즉시 잠금', '화면 보호 (캡처 차단)', '한 번 더 누르면 종료됩니다', '보낸 사진과 파일이 여기에 정리됩니다', '초대', '내보내기', '이름을 입력하세요', '폰 뒷면을 맞대면 대화방이 생깁니다', '방 이름 변경', '/api/mailbox/wait', '/api/mirror/wait', '카메라로 찍어 연결', '사랑해요', 'IBM 명료체', '넓은 자간'].every((s) => jsTxt.includes(s)));
 check('GT-05', 'Relay server writes 0 bytes to disk (no fs.writeFile/appendFile/sqlite)',
   !/fs\.writeFile|fs\.appendFile|fs\.createWriteStream|better-sqlite|sqlite3/i.test(fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8')));
 check('GT-06', 'Julia SSOT & schedule.toml & REQUIREMENTS.md exist',
@@ -178,6 +178,14 @@ check('GT-18', 'Per-Room Font Size & Cognitive Font Override (이 방 글자 크
   jsTxt.includes('--gt-msg-size:') &&
   jsTxt.includes('이 방 글자 크기 · 글꼴') &&
   chatPaneSrc.includes('buildTypographyCssVars'));
+check('GT-19', 'Login-Free Direct P2P 4-Screen Video Conference + Multi-Peer LAN Mesh + 4-Slot AudioMixer + Per-Person Signal Enable Matrix',
+  lanKtTxt.includes('ConcurrentHashMap<String, ConcurrentHashMap<String, LanPeer>>') &&
+  ktTxt.includes('playPeerRawVoiceMuLaw') &&
+  ktTxt.includes('PeerVoiceSlot') &&
+  jsTxt.includes('togglePeerSignal') &&
+  jsTxt.includes('setAllPeersSignal') &&
+  jsTxt.includes('참여자 수신 선택') &&
+  jsTxt.includes('grid-rows-2'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

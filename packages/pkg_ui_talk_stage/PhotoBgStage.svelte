@@ -16,9 +16,11 @@
   let { roomId, heightPx, containerHeight, mediaItems, topBg = null, onPickFile }: Props = $props();
 
   let hasLiveOverlay = $derived(
-    !talk.isPcMirrorMode &&
-    talk.liveRoomId === roomId &&
-    (talk.liveCamSending || talk.liveGpsSending || talk.livePeerFrame?.roomId === roomId || talk.livePeerLoc?.roomId === roomId)
+    !talk.isPcMirrorMode && (
+      (talk.liveRoomId === roomId && (talk.liveCamSending || talk.liveGpsSending)) ||
+      talk.getRoomEnabledCamPeers(roomId).length > 0 ||
+      talk.getRoomEnabledGpsPeers(roomId).length > 0
+    )
   );
 
   let scrollEl = $state<HTMLDivElement | null>(null);

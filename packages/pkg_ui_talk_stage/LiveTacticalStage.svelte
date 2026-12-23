@@ -1,7 +1,7 @@
 <script lang="ts">
-  // 1. IN: GroundBus-Grade Dual-Tile Interactive Map (Korea VWorld + Global OSM + Offline Grid) + 1:1 Live Video Talk
+  // 1. IN: 4-Screen Direct P2P Video Conference Grid + Multi-Peer GroundBus Navigation Map (VWorld + OSM)
   import { onMount } from 'svelte';
-  import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { talk, type LivePeerState } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
 
   interface Props {
@@ -9,20 +9,59 @@
   }
   let { roomId }: Props = $props();
 
-  let peerFrame = $derived(talk.livePeerFrame?.roomId === roomId ? talk.livePeerFrame : null);
-  let peerLoc = $derived(talk.livePeerLoc?.roomId === roomId ? talk.livePeerLoc : null);
+  interface VideoTile {
+    id: string;
+    isSelf: boolean;
+    label: string;
+    dataUrl: string;
+    speaking: boolean;
+    peer?: LivePeerState;
+  }
+
+  const PEER_PIN_COLORS = ['#EA580C', '#059669', '#7C3AED', '#E11D48'];
+
+  let camPeers = $derived(talk.getRoomEnabledCamPeers(roomId));
+  let gpsPeers = $derived(talk.getRoomEnabledGpsPeers(roomId));
   let selfCamActive = $derived(talk.liveCamSending && talk.liveRoomId === roomId);
   let selfGpsActive = $derived(talk.liveGpsSending && talk.liveRoomId === roomId);
   let selfAudActive = $derived(talk.liveAudioSending && talk.liveRoomId === roomId);
   let selfLoc = $derived(selfGpsActive ? talk.liveSelfLoc : null);
-  let hasCam = $derived(Boolean(peerFrame || selfCamActive));
-  let hasGps = $derived(Boolean(peerLoc || selfLoc));
 
-  // Auto-select view when only one is active; allow 1-tap Video <-> Map switch when BOTH are active!
-  let viewPref = $state<'cam' | 'map'>('map');
+  let videoTiles = $derived.by<VideoTile[]>(() => {
+    const out: VideoTile[] = camPeers.map((p) => ({
+      id: p.senderId,
+      isSelf: false,
+      label: p.senderName,
+      dataUrl: p.frameDataUrl,
+      speaking: p.subAud && p.pubAud && p.voiceLevel > 0.12,
+      peer: p,
+    }));
+    // Include self inside the 2x2 grid when <=3 peers; if 4 peers fill the quad grid, show self as floating PiP!
+    if (selfCamActive && talk.liveSelfFrame && out.length < 4) {
+      out.push({
+        id: '__self__',
+        isSelf: true,
+        label: '나',
+        dataUrl: talk.liveSelfFrame,
+        speaking: selfAudActive && talk.liveSelfMicLevel > 0.12,
+      });
+    }
+    return out;
+  });
+
+  let hasCam = $derived(videoTiles.length > 0 || selfCamActive);
+  let hasGps = $derived(gpsPeers.length > 0 || Boolean(selfLoc));
+  let spotlightId = $state<string>('');
+  let viewPref = $state<'cam' | 'map'>('cam');
   let showMap = $derived(hasGps && (!hasCam || viewPref === 'map'));
 
-  // GroundBus-Style 2D Mercator Dual-Tile Map Camera State (Korea VWorld Street/Bus-Stop Level + Global OSM)
+  let activeTiles = $derived.by(() => {
+    if (!spotlightId) return videoTiles;
+    const hit = videoTiles.find((t) => t.id === spotlightId);
+    return hit ? [hit] : videoTiles;
+  });
+
+  // GroundBus-Style 2D Mercator Dual-Tile Map Camera State (Korea VWorld Street/Bus-Stop + Global OSM)
   let canvasEl = $state<HTMLCanvasElement | null>(null);
   let camLat = $state(37.5665);
   let camLon = $state(126.978);
@@ -31,7 +70,6 @@
   const tileCache = new Map<string, { img: HTMLImageElement; loaded: boolean }>();
   let drawRaf = 0;
 
-  // Pointer pan / pinch state
   const pointers = new Map<number, { x: number; y: number }>();
   let lastPinchDist = 0;
   let lastPanX = 0;
@@ -74,7 +112,7 @@
     c.closePath();
   }
 
-  function haversineAndBearing(lat1: number, lon1: number, lat2: number, lon2: number): { distM: number; bearingDeg: number; cardinal: string } {
+  function haversineAndBearing(lat1: number, lon1: number, lat2: number, lon2: number): { distM: number; cardinal: string } {
     const R = 6371000;
     const toRad = (d: number) => (d * Math.PI) / 180;
     const dLat = toRad(lat2 - lat1);
@@ -85,34 +123,48 @@
     const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
     const bearingDeg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
     const dirs = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
-    return { distM, bearingDeg, cardinal: dirs[Math.round(bearingDeg / 45) % 8] };
+    return { distM, cardinal: dirs[Math.round(bearingDeg / 45) % 8] };
   }
 
-  let vectorInfo = $derived.by(() => {
-    if (!selfLoc || !peerLoc) return null;
-    return haversineAndBearing(selfLoc.lat, selfLoc.lon, peerLoc.lat, peerLoc.lon);
+  function fmtDist(m: number): string {
+    return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+  }
+
+  let primaryVector = $derived.by(() => {
+    if (!selfLoc || gpsPeers.length === 0 || !gpsPeers[0].loc) return null;
+    const v = haversineAndBearing(selfLoc.lat, selfLoc.lon, gpsPeers[0].loc.lat, gpsPeers[0].loc.lon);
+    return { ...v, name: gpsPeers[0].senderName };
   });
 
   function fitCameraToPositions() {
     userPanned = false;
-    if (selfLoc && peerLoc) {
-      camLat = (selfLoc.lat + peerLoc.lat) / 2;
-      camLon = (selfLoc.lon + peerLoc.lon) / 2;
-      const d = haversineAndBearing(selfLoc.lat, selfLoc.lon, peerLoc.lat, peerLoc.lon).distM;
-      if (d < 120) camZoom = 17.0;
-      else if (d < 350) camZoom = 16.2;
-      else if (d < 900) camZoom = 15.2;
-      else if (d < 2500) camZoom = 14.0;
-      else if (d < 8000) camZoom = 12.6;
+    const pts: Array<{ lat: number; lon: number }> = [];
+    if (selfLoc) pts.push({ lat: selfLoc.lat, lon: selfLoc.lon });
+    for (const p of gpsPeers) {
+      if (p.loc) pts.push({ lat: p.loc.lat, lon: p.loc.lon });
+    }
+    if (pts.length === 0) return;
+    if (pts.length === 1) {
+      camLat = pts[0].lat;
+      camLon = pts[0].lon;
+      camZoom = 16.4;
+    } else {
+      let minLat = pts[0].lat, maxLat = pts[0].lat, minLon = pts[0].lon, maxLon = pts[0].lon;
+      for (const pt of pts) {
+        if (pt.lat < minLat) minLat = pt.lat;
+        if (pt.lat > maxLat) maxLat = pt.lat;
+        if (pt.lon < minLon) minLon = pt.lon;
+        if (pt.lon > maxLon) maxLon = pt.lon;
+      }
+      camLat = (minLat + maxLat) / 2;
+      camLon = (minLon + maxLon) / 2;
+      const spanM = haversineAndBearing(minLat, minLon, maxLat, maxLon).distM;
+      if (spanM < 120) camZoom = 17.0;
+      else if (spanM < 350) camZoom = 16.2;
+      else if (spanM < 900) camZoom = 15.2;
+      else if (spanM < 2500) camZoom = 14.0;
+      else if (spanM < 8000) camZoom = 12.6;
       else camZoom = 11.2;
-    } else if (peerLoc) {
-      camLat = peerLoc.lat;
-      camLon = peerLoc.lon;
-      camZoom = 16.4;
-    } else if (selfLoc) {
-      camLat = selfLoc.lat;
-      camLon = selfLoc.lon;
-      camZoom = 16.4;
     }
     scheduleDraw();
   }
@@ -149,7 +201,6 @@
     const halfW = cssW * 0.5;
     const halfH = cssH * 0.5;
 
-    // Crisp Swiss light map background + subtle offline tactical grid fallback
     ctx.fillStyle = '#eef3f8';
     ctx.fillRect(0, 0, cssW, cssH);
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.05)';
@@ -207,39 +258,38 @@
       return [halfW + (wx - cwx) * tileScale, halfH + (wy - cwy) * tileScale];
     };
 
-    // Dashed vector line between self & peer
-    if (selfLoc && peerLoc) {
-      const [x1, y1] = toScreen(selfLoc.lat, selfLoc.lon);
-      const [x2, y2] = toScreen(peerLoc.lat, peerLoc.lon);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 5; ctx.setLineDash([]); ctx.stroke();
-      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2.6; ctx.setLineDash([7, 5]); ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    // Multi-peer dashed vector lines + colored pins
+    gpsPeers.forEach((peer, idx) => {
+      if (!peer.loc) return;
+      const color = PEER_PIN_COLORS[idx % PEER_PIN_COLORS.length];
+      const [px, py] = toScreen(peer.loc.lat, peer.loc.lon);
+      if (selfLoc) {
+        const [ux, uy] = toScreen(selfLoc.lat, selfLoc.lon);
+        ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(px, py);
+        ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 4.5; ctx.setLineDash([]); ctx.stroke();
+        ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.setLineDash([6, 5]); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = `${color}33`; ctx.beginPath(); ctx.arc(px, py, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = color; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(px, py, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const distTxt = selfLoc ? ` ${fmtDist(haversineAndBearing(selfLoc.lat, selfLoc.lon, peer.loc.lat, peer.loc.lon).distM)}` : '';
+      const lbl = `${peer.senderName.slice(0, 8)}${distTxt}`;
+      ctx.font = '700 10.5px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      const lw = ctx.measureText(lbl).width + 12;
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, px - lw / 2, py - 33, lw, 19, 6);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(lbl, px, py - 20);
+    });
 
-    // Self GPS Blue Dot (GroundBus-style precision ego dot)
     if (selfLoc) {
       const [ux, uy] = toScreen(selfLoc.lat, selfLoc.lon);
       ctx.fillStyle = 'rgba(37,99,235,0.20)'; ctx.beginPath(); ctx.arc(ux, uy, 17, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(ux, uy, 8, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#2563EB'; ctx.beginPath(); ctx.arc(ux, uy, 5.4, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // Peer GPS Glowing Pin + Name Label
-    if (peerLoc) {
-      const [px, py] = toScreen(peerLoc.lat, peerLoc.lon);
-      ctx.fillStyle = 'rgba(234,88,12,0.22)'; ctx.beginPath(); ctx.arc(px, py, 20, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#EA580C'; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.6;
-      ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      const lbl = (peerLoc.senderName || '상대').slice(0, 10);
-      ctx.font = '700 11px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      const lw = ctx.measureText(lbl).width + 14;
-      ctx.fillStyle = '#0F172A';
-      roundRect(ctx, px - lw / 2, py - 34, lw, 20, 6);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(lbl, px, py - 20);
     }
 
     ctx.restore();
@@ -299,7 +349,7 @@
 
   $effect(() => {
     void selfLoc?.ts;
-    void peerLoc?.ts;
+    void gpsPeers.map((p) => p.lastGpsTs).join(',');
     void showMap;
     if (showMap) {
       if (!userPanned) fitCameraToPositions();
@@ -311,16 +361,11 @@
     if (showMap) fitCameraToPositions();
     return () => { if (drawRaf) cancelAnimationFrame(drawRaf); };
   });
-
-  function fmtDist(m: number): string {
-    return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
-  }
 </script>
 
-<!-- 3. OUT: Top-Half Live Navigation Map (GroundBus VWorld/OSM) + Live E2E Video Talk -->
+<!-- 3. OUT: Top-Half 4-Screen P2P Conference Grid & Multi-Peer GroundBus Navigation Map -->
 <div class="relative z-20 flex h-1/2 w-full flex-col overflow-hidden bg-slate-950 text-white">
   {#if showMap}
-    <!-- GroundBus-Grade Interactive Street/Bus-Stop Level Map Canvas -->
     <div class="relative min-h-0 flex-1 overflow-hidden bg-[#eef3f8]">
       <canvas
         bind:this={canvasEl}
@@ -331,28 +376,20 @@
         class="h-full w-full touch-none"
       ></canvas>
 
-      <!-- Top-Left Live Distance & GPS Pill -->
       <div class="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-white/92 px-2.5 py-1 text-[11.5px] font-bold text-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.12)] backdrop-blur-md">
         <span class="h-2 w-2 animate-pulse rounded-full bg-blue-600"></span>
-        {#if vectorInfo}
-          <span>{vectorInfo.cardinal} {fmtDist(vectorInfo.distM)}</span>
-        {:else if peerLoc}
-          <span>{peerLoc.senderName} 위치</span>
+        {#if gpsPeers.length > 1}
+          <span>{gpsPeers.length}명 위치 표시 중</span>
+        {:else if primaryVector}
+          <span>{primaryVector.name} · {primaryVector.cardinal} {fmtDist(primaryVector.distM)}</span>
+        {:else if gpsPeers.length === 1}
+          <span>{gpsPeers[0].senderName} 위치</span>
         {:else}
           <span>내 위치 공유 중</span>
         {/if}
       </div>
 
-      <!-- Top-Right Mode Switch (Audio + Video <-> Map) + Stop -->
       <div class="absolute right-2.5 top-2.5 flex items-center gap-1.5">
-        <button
-          type="button"
-          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId, 'speaker'))}
-          class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold shadow-sm backdrop-blur-md ${selfAudActive ? 'bg-emerald-600/95 text-white' : 'bg-white/92 text-slate-700'}`}
-        >
-          <TalkIcons name={selfAudActive ? 'mic' : 'mic_off'} size={12} />
-          <span>음성</span>
-        </button>
         {#if hasCam}
           <button
             type="button"
@@ -360,17 +397,11 @@
             class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-slate-900/85 px-2.5 text-[11px] font-bold text-white shadow-sm backdrop-blur-md"
           >
             <TalkIcons name="video" size={12} />
-            <span>영상</span>
+            <span>화상 ({videoTiles.length})</span>
           </button>
         {/if}
-        <button
-          type="button"
-          onclick={() => talk.stopAllLive(true)}
-          class="h-7 cursor-pointer rounded-full bg-rose-600/92 px-2.5 text-[11px] font-bold text-white shadow-sm hover:bg-rose-500"
-        >종료</button>
       </div>
 
-      <!-- Bottom-Left Floating Map Zoom & Recenter Controls -->
       <div class="absolute bottom-2.5 left-2.5 flex items-center gap-1">
         <button
           type="button"
@@ -389,74 +420,89 @@
         >맞춤</button>
       </div>
 
-      <!-- Bottom-Right Floating Live Video PiP Over Map When Both Are Active -->
-      {#if hasCam && (peerFrame?.dataUrl || talk.liveSelfFrame)}
+      {#if hasCam && videoTiles.length > 0}
         <button
           type="button"
           onclick={() => { viewPref = 'cam'; }}
           class="absolute bottom-2.5 right-2.5 h-20 w-28 cursor-pointer overflow-hidden rounded-xl border-2 border-white bg-black shadow-lg"
-          title="영상 크게 보기"
+          title="화상 화면 보기"
         >
-          <img src={peerFrame?.dataUrl || talk.liveSelfFrame} alt="실시간 영상" class="h-full w-full object-cover" />
+          <img src={videoTiles[0].dataUrl} alt="화상 미리보기" class="h-full w-full object-cover" />
         </button>
       {/if}
     </div>
   {:else}
-    <!-- Primary Live Video Canvas -->
-    <div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-950">
-      {#if peerFrame}
-        <img src={peerFrame.dataUrl} alt="실시간 카메라" class="h-full w-full object-contain" />
-      {:else if talk.liveSelfFrame}
-        <img src={talk.liveSelfFrame} alt="내 카메라 송출 중" class="h-full w-full object-contain opacity-90" />
-      {:else}
-        <div class="text-[12.5px] font-medium text-slate-400">카메라 연결 중...</div>
+    <!-- 4-Screen Quad Video Conference Stage (1 / 2 / 3 / 4 Automatic Responsive Grid) -->
+    <div class="relative min-h-0 flex-1 overflow-hidden bg-slate-950 p-1">
+      <div class={`grid h-full w-full gap-1 ${activeTiles.length <= 1 ? 'grid-cols-1 grid-rows-1' : activeTiles.length === 2 ? 'grid-cols-2 grid-rows-1' : 'grid-cols-2 grid-rows-2'}`}>
+        {#each activeTiles as tile (tile.id)}
+          <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+          <div
+            onclick={() => { spotlightId = spotlightId === tile.id ? '' : (videoTiles.length > 1 ? tile.id : ''); }}
+            class={`relative min-h-0 min-w-0 cursor-pointer overflow-hidden rounded-xl bg-slate-900 ${tile.speaking ? 'ring-2 ring-emerald-400' : 'ring-1 ring-white/10'}`}
+          >
+            <img src={tile.dataUrl} alt={tile.label} class="h-full w-full object-cover" />
+            <div class="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/58 px-2 py-0.5 text-[10.5px] font-bold text-white backdrop-blur-xs">
+              <span class={`h-1.5 w-1.5 rounded-full ${tile.speaking ? 'animate-pulse bg-emerald-400' : 'bg-white/60'}`}></span>
+              <span class="max-w-[90px] truncate">{tile.label}</span>
+            </div>
+            {#if !tile.isSelf && tile.peer}
+              <div class="absolute right-1.5 top-1.5 flex items-center gap-1">
+                {#if tile.peer.pubAud}
+                  <button
+                    type="button"
+                    onclick={(e) => { e.stopPropagation(); talk.togglePeerSignal(roomId, tile.id, 'aud'); }}
+                    class={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-md ${tile.peer.subAud ? 'bg-emerald-500/90 text-white' : 'bg-black/55 text-white/70'}`}
+                    title={tile.peer.subAud ? '음성 끄기' : '음성 켜기'}
+                  >
+                    <TalkIcons name={tile.peer.subAud ? 'volume' : 'mic_off'} size={11} />
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  onclick={(e) => { e.stopPropagation(); talk.togglePeerSignal(roomId, tile.id, 'cam'); if (spotlightId === tile.id) spotlightId = ''; }}
+                  class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white/80 backdrop-blur-md hover:bg-black/80"
+                  title="이 사람 영상 끄기"
+                >
+                  <TalkIcons name="close" size={11} />
+                </button>
+              </div>
+            {:else if tile.isSelf}
+              <button
+                type="button"
+                onclick={(e) => { e.stopPropagation(); talk.flipLiveCamera(); }}
+                aria-label="카메라 전환"
+                class="absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/80"
+              >
+                <TalkIcons name="flip" size={12} />
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+
+      <!-- Top-Right Map Toggle When GPS Is Also Active -->
+      {#if hasGps}
+        <button
+          type="button"
+          onclick={() => { viewPref = 'map'; }}
+          class="absolute left-2.5 top-2.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-sky-600/90 px-2.5 text-[11px] font-bold text-white shadow-sm backdrop-blur-md"
+        >
+          <TalkIcons name="pin" size={12} />
+          <span>지도</span>
+        </button>
       {/if}
 
-      <div class="absolute left-3 top-2.5 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-        <span class="h-2 w-2 animate-pulse rounded-full bg-rose-500"></span>
-        <span>{peerFrame ? `${peerFrame.senderName} 실시간 영상` : '내 카메라 송출 중'}</span>
-      </div>
-
-      <div class="absolute right-3 top-2.5 flex items-center gap-1.5">
+      <!-- Floating Self PiP When 4 Peers Already Fill the 2x2 Quad Grid -->
+      {#if camPeers.length >= 4 && selfCamActive && talk.liveSelfFrame}
         <button
           type="button"
-          onclick={() => (selfAudActive ? talk.stopLiveAudio(true) : talk.startLiveAudio(roomId, 'speaker'))}
-          class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold backdrop-blur-md ${selfAudActive ? 'bg-emerald-600/92 text-white' : 'bg-black/55 text-white'}`}
+          onclick={() => talk.flipLiveCamera()}
+          class="absolute bottom-2.5 right-2.5 h-16 w-22 cursor-pointer overflow-hidden rounded-lg border border-white/40 bg-black shadow-lg"
+          title="내 화면 (탭하면 카메라 전환)"
         >
-          <TalkIcons name={selfAudActive ? 'mic' : 'mic_off'} size={12} />
-          <span>음성</span>
-        </button>
-        {#if hasGps}
-          <button
-            type="button"
-            onclick={() => { viewPref = 'map'; }}
-            class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-sky-600/90 px-2.5 text-[11px] font-bold text-white backdrop-blur-md"
-          >
-            <TalkIcons name="pin" size={12} />
-            <span>지도</span>
-          </button>
-        {/if}
-        {#if selfCamActive}
-          <button
-            type="button"
-            onclick={() => talk.flipLiveCamera()}
-            aria-label="카메라 전환"
-            class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/75 active:scale-95"
-          >
-            <TalkIcons name="flip" size={14} />
-          </button>
-        {/if}
-        <button
-          type="button"
-          onclick={() => talk.stopAllLive(true)}
-          class="h-7 cursor-pointer rounded-full bg-rose-600/90 px-2.5 text-[11px] font-bold text-white transition hover:bg-rose-500 active:scale-95"
-        >종료</button>
-      </div>
-
-      {#if peerFrame && selfCamActive && talk.liveSelfFrame}
-        <div class="absolute bottom-2.5 right-3 h-20 w-28 overflow-hidden rounded-xl border border-white/25 bg-black shadow-lg">
           <img src={talk.liveSelfFrame} alt="내 화면" class="h-full w-full object-cover" />
-        </div>
+        </button>
       {/if}
     </div>
   {/if}

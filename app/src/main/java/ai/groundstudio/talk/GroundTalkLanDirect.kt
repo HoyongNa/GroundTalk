@@ -59,7 +59,8 @@ class GroundTalkLanDirect(
 
     private val instanceNonce = SecureRandom().nextInt()
     private val roomsByMailbox = ConcurrentHashMap<String, RoomEntry>()
-    private val nearbyByMailbox = ConcurrentHashMap<String, LanPeer>()
+    // Multi-peer P2P mesh: mailboxId -> (peerIp -> LanPeer) so 4+ phones in a group room stream directly phone-to-phone!
+    private val nearbyByMailbox = ConcurrentHashMap<String, ConcurrentHashMap<String, LanPeer>>()
     private val running = AtomicBoolean(false)
     @Volatile private var foregroundMode = true
     @Volatile private var tcpPort = 0
@@ -74,23 +75,29 @@ class GroundTalkLanDirect(
     private var udpDataRecvSocket: DatagramSocket? = null
     private var udpFastSendSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val txPool = Executors.newFixedThreadPool(2)
-    private val rxPool = Executors.newFixedThreadPool(2)
+    private val txPool = Executors.newFixedThreadPool(4)
+    private val rxPool = Executors.newFixedThreadPool(4)
 
     fun isActive(): Boolean = running.get() && tcpPort > 0 && hasLanIpv4()
 
     fun getNearbyRoomIds(): List<String> {
         val now = System.currentTimeMillis()
-        return nearbyByMailbox.values
-            .filter { now - it.lastSeenMs <= PEER_TTL_MS }
-            .map { it.roomId }
-            .distinct()
+        val out = ArrayList<String>()
+        for (peerMap in nearbyByMailbox.values) {
+            val activePeer = peerMap.values.firstOrNull { now - it.lastSeenMs <= PEER_TTL_MS }
+            if (activePeer != null) out.add(activePeer.roomId)
+        }
+        return out.distinct()
     }
 
     fun getStatusJson(): String {
         val act = isActive()
-        val cnt = getNearbyRoomIds().size
-        return "{\"active\":$act,\"port\":$tcpPort,\"nearbyCount\":$cnt}"
+        val now = System.currentTimeMillis()
+        var totalPeers = 0
+        for (peerMap in nearbyByMailbox.values) {
+            totalPeers += peerMap.values.count { now - it.lastSeenMs <= PEER_TTL_MS }
+        }
+        return "{\"active\":$act,\"port\":$tcpPort,\"nearbyCount\":$totalPeers}"
     }
 
     fun updateRooms(mailboxToRoomId: Map<String, String>) {
@@ -152,22 +159,26 @@ class GroundTalkLanDirect(
 
     fun sendBlobAsync(mailboxId: String, blob: String): Boolean {
         if (!running.get()) return false
-        val peer = nearbyByMailbox[mailboxId] ?: return false
-        if (System.currentTimeMillis() - peer.lastSeenMs > PEER_TTL_MS) return false
+        val peerMap = nearbyByMailbox[mailboxId] ?: return false
+        val now = System.currentTimeMillis()
+        val livePeers = peerMap.values.filter { now - it.lastSeenMs <= PEER_TTL_MS }
+        if (livePeers.isEmpty()) return false
         val mbBytes = mailboxId.toByteArray(Charsets.UTF_8)
         val blobBytes = blob.toByteArray(Charsets.UTF_8)
         if (mbBytes.size > MAX_MAILBOX_BYTES || blobBytes.size > MAX_LAN_BLOB_BYTES) return false
 
         val fastUdpTotal = 10 + mbBytes.size + blobBytes.size
-        if (fastUdpTotal <= MAX_UDP_FAST_BYTES) {
-            // 0-RTT Ultra-Low-Latency LAN UDP (2-6ms phone-to-phone, zero TCP handshake!)
-            txPool.execute {
-                val ok = transmitOverFastUdp(peer.ip, mbBytes, blobBytes)
-                if (!ok) transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
-            }
-        } else {
-            txPool.execute {
-                transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+        for (peer in livePeers) {
+            if (fastUdpTotal <= MAX_UDP_FAST_BYTES) {
+                // 0-RTT Ultra-Low-Latency LAN UDP (2-6ms phone-to-phone fan-out to ALL room peers!)
+                txPool.execute {
+                    val ok = transmitOverFastUdp(peer.ip, mbBytes, blobBytes)
+                    if (!ok) transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                }
+            } else {
+                txPool.execute {
+                    transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                }
             }
         }
         return true
@@ -357,7 +368,8 @@ class GroundTalkLanDirect(
             val hex = tagHex(data, 11 + i * TAG_BYTES)
             val entry = lookup[hex]
             if (entry != null) {
-                nearbyByMailbox[entry.mailboxId] = LanPeer(senderIp, peerPort, entry.roomId, entry.mailboxId, now)
+                val peerMap = nearbyByMailbox.computeIfAbsent(entry.mailboxId) { ConcurrentHashMap() }
+                peerMap[senderIp] = LanPeer(senderIp, peerPort, entry.roomId, entry.mailboxId, now)
                 matched = true
             }
         }
@@ -373,8 +385,14 @@ class GroundTalkLanDirect(
                     }
                     val now = System.currentTimeMillis()
                     var removed = false
-                    for ((mb, peer) in nearbyByMailbox.entries) {
-                        if (now - peer.lastSeenMs > PEER_TTL_MS) {
+                    for ((mb, peerMap) in nearbyByMailbox.entries) {
+                        for ((ip, peer) in peerMap.entries) {
+                            if (now - peer.lastSeenMs > PEER_TTL_MS) {
+                                peerMap.remove(ip)
+                                removed = true
+                            }
+                        }
+                        if (peerMap.isEmpty()) {
                             nearbyByMailbox.remove(mb)
                             removed = true
                         }
