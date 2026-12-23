@@ -84,6 +84,20 @@ check('GT-09', 'Hardware StrongBox Vault + FLAG_SECURE + Biometric + NFC silent 
   ktTxt.includes('saveFileBase64') &&
   ktTxt.includes('shareFileBase64'));
 check('GT-10', 'Real 120Hz Ruckig+acados WASM bundled in dist_ui/assets', Boolean(wasmFile), wasmFile || 'missing');
+const manifestTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/AndroidManifest.xml'), 'utf8');
+check('GT-11', 'SMS-style vibration-only heads-up notifications + Zero-Knowledge background watcher (ZERO sound)',
+  manifestTxt.includes('POST_NOTIFICATIONS') &&
+  manifestTxt.includes('VIBRATE') &&
+  fs.existsSync(path.join(ROOT, 'app/src/main/res/drawable/ic_stat_talk.xml')) &&
+  ktTxt.includes('groundtalk_msg_vib_v1') &&
+  ktTxt.includes('setSound(null, null)') &&
+  ktTxt.includes('VISIBILITY_PRIVATE') &&
+  ktTxt.includes('notifyIncomingMessage') &&
+  ktTxt.includes('vibrateMessage') &&
+  ktTxt.includes('syncMailboxWatch') &&
+  ktTxt.includes('startBgMailboxWatcher') &&
+  jsTxt.includes('notifyIncomingMessage') &&
+  jsTxt.includes('syncMailboxWatch'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

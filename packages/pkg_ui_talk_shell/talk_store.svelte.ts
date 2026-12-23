@@ -195,6 +195,10 @@ interface NativeBridge {
   getPendingUpdateVersion?: () => string;
   reloadApp?: () => void;
   vibrateTap?: () => void;
+  vibrateMessage?: () => void;
+  notifyIncomingMessage?: (roomId: string, title: string, body: string) => void;
+  clearRoomNotification?: (roomId: string) => void;
+  syncMailboxWatch?: (relayUrl: string, idsCsv: string, seenCsv: string, roomMetaJson: string) => void;
   getHardwareVaultSecret?: () => string;
   getPrivacyScreen?: () => boolean;
   setPrivacyScreen?: (enabled: boolean) => void;
@@ -322,7 +326,7 @@ const FONT_SCALE_STORAGE = 'gt_font_scale_v1';
 const FONT_FAMILY_STORAGE = 'gt_font_family_v1';
 const BIO_LOCK_STORAGE = 'gt_bio_lock_v1';
 const BIO_GRACE_MS = 3 * 60 * 1000;
-const DEFAULT_PUBLIC_RELAY = 'https://profits-edition-granted-patches.trycloudflare.com';
+const DEFAULT_PUBLIC_RELAY = 'https://dec-hometown-kingdom-ali.trycloudflare.com';
 const RELAY_DISCOVERY_URL = 'https://hoyongna.github.io/talk/relay.json';
 
 export function formatTtlLabel(ttlMs?: number): string {
@@ -411,6 +415,9 @@ class GroundTalkStore {
   private pendingEnterRoomId: string | null = null;
   private pendingEnterCallback: (() => void) | null = null;
   private suppressNextResumeLock = false;
+  private appInBackground = false;
+  private vaultReady = false;
+  private pendingNotificationRoomId: string | null = null;
   isChatViewOpen = $state<boolean>(false);
 
   activeRoom = $derived(
@@ -473,7 +480,92 @@ class GroundTalkStore {
     if (this.seenBlobIds.length > 128) this.seenBlobIds.shift();
     if (!this.isPcMirrorMode) {
       try { localStorage.setItem(SEEN_BLOBS_STORAGE, JSON.stringify(this.seenBlobIds)); } catch {}
+      this.syncNativeMailboxWatch();
     }
+  }
+
+  private syncNativeMailboxWatch() {
+    if (this.isPcMirrorMode) return;
+    const native = this.getNative();
+    if (!native?.syncMailboxWatch) return;
+    try {
+      const ids = Array.from(new Set(this.rooms.map((r) => r.mailboxId).filter(Boolean)));
+      const meta: Record<string, { id: string; name: string }> = {};
+      for (const r of this.rooms) {
+        if (r.mailboxId) meta[r.mailboxId] = { id: r.id, name: r.name || 'GroundTalk' };
+      }
+      const base = this.relayBase || DEFAULT_PUBLIC_RELAY;
+      native.syncMailboxWatch(
+        base,
+        ids.join(','),
+        this.seenBlobIds.slice(-96).join(','),
+        JSON.stringify(meta)
+      );
+    } catch {}
+  }
+
+  private openRoomFromNotification(roomId: string) {
+    if (this.isPcMirrorMode || !roomId) return;
+    if (!this.vaultReady) {
+      this.pendingNotificationRoomId = roomId;
+      return;
+    }
+    const target = this.rooms.find((r) => r.id === roomId);
+    if (!target) return;
+    this.showLanding = false;
+    this.modal = 'none';
+    this.getNative()?.clearRoomNotification?.(roomId);
+    this.requestEnterRoom(roomId, () => {
+      this.roomOpenedSeq += 1;
+    });
+  }
+
+  private notifyPeerMessage(room: TalkRoom, payload: TalkWirePayload) {
+    if (this.isPcMirrorMode) return;
+    const native = this.getNative();
+    const viewingSameRoom = !this.appInBackground && this.isChatViewOpen && this.activeRoomId === room.id;
+
+    if (viewingSameRoom) {
+      if (native?.vibrateMessage) {
+        native.vibrateMessage();
+      } else {
+        try { navigator.vibrate?.(65); } catch {}
+      }
+      return;
+    }
+
+    let preview = '새 메시지가 도착했습니다';
+    if (!this.biometricLockEnabled) {
+      if (payload.file?.mime?.startsWith('image/')) {
+        preview = '사진을 보냈습니다';
+      } else if (payload.file) {
+        preview = `파일: ${payload.file.name || '첨부파일'}`;
+      } else if (payload.stickerId) {
+        const st = TALK_EMOTICONS.find((e) => e.id === payload.stickerId);
+        preview = st ? `${st.glyph} ${st.caption}` : '이모티콘';
+      } else if (payload.text) {
+        preview = payload.text.slice(0, 80);
+      }
+    }
+
+    const title = room.name || 'GroundTalk';
+    if (native?.notifyIncomingMessage) {
+      native.notifyIncomingMessage(room.id, title, preview);
+      return;
+    }
+
+    // Web/PWA fallback: silent heads-up notification + SMS double-pulse vibration (ZERO sound)
+    try { navigator.vibrate?.([140, 90, 140]); } catch {}
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const n = new Notification(title, { body: preview, silent: true, tag: room.id });
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          this.openRoomFromNotification(room.id);
+          n.close();
+        };
+      }
+    } catch {}
   }
 
   setFontScale(next: FontScaleLevel) {
@@ -579,6 +671,7 @@ class GroundTalkStore {
     if (!room || !clean) return;
     room.name = clean;
     this.rooms = [...this.rooms];
+    this.syncNativeMailboxWatch();
     this.persistVault().catch(() => {});
   }
 
@@ -587,6 +680,8 @@ class GroundTalkStore {
     this.rooms = this.rooms.filter((r) => r.id !== roomId);
     if (this.activeRoomId === roomId) this.activeRoomId = '';
     if (this.inviteTargetRoomId === roomId) this.inviteTargetRoomId = null;
+    this.getNative()?.clearRoomNotification?.(roomId);
+    this.syncNativeMailboxWatch();
     this.connectAllMailboxes();
     this.persistVault().catch(() => {});
   }
@@ -617,6 +712,7 @@ class GroundTalkStore {
         __gtOnAppBackground?: () => void;
         __gtOnBiometricResult?: (ok: boolean) => void;
         __gtOnDeepLinkPcCode?: (code: string) => void;
+        __gtOnOpenRoomFromNotification?: (roomId: string) => void;
         __gtOnImeState?: (open: boolean) => void;
         __gtOnOtaUpdated?: (ver: string) => void;
         __gtOnApkUpdateReady?: (ver: string) => void;
@@ -644,8 +740,14 @@ class GroundTalkStore {
       };
       w.__gtOnAppBackground = () => {
         if (this.isPcMirrorMode) return;
+        this.appInBackground = true;
         this.privacyVeil = true;
         this.lastBackgroundAt = Date.now();
+        // Hand off single long-poll cleanly to native background watcher (Zero Dual-Poll Storm)
+        this.syncNativeMailboxWatch();
+        this.mailboxWaitGen += 1;
+        this.mailboxWaitAbort?.abort();
+        this.mailboxWaitAbort = null;
       };
       w.__gtOnBiometricResult = (ok: boolean) => {
         const action = this.pendingBioAction;
@@ -688,6 +790,7 @@ class GroundTalkStore {
         }
       };
       w.__gtOnAppResume = () => {
+        this.appInBackground = false;
         this.privacyVeil = false;
         if (!this.isPcMirrorMode) {
           const skipLock = this.suppressNextResumeLock;
@@ -698,8 +801,12 @@ class GroundTalkStore {
           } else if (this.appLocked) {
             this.requestBiometricUnlock();
           }
+          if (this.isChatViewOpen && this.activeRoomId) {
+            this.getNative()?.clearRoomNotification?.(this.activeRoomId);
+          }
           this.checkPersistentUpdateStatus().catch(() => {});
           this.sweepExpiredMessages();
+          this.syncNativeMailboxWatch();
           this.connectAllMailboxes();
           if (!this.inviteTargetRoomId && !this.needsNameSetup && this.ambientNfcAllowed) {
             this.ensureAmbientNfcSession(true);
@@ -711,11 +818,17 @@ class GroundTalkStore {
           this.linkPcByCode(code);
         }
       };
+      w.__gtOnOpenRoomFromNotification = (roomId: string) => {
+        if (roomId && !this.isPcMirrorMode) {
+          this.openRoomFromNotification(roomId);
+        }
+      };
 
       document.addEventListener('visibilitychange', () => {
         if (this.isPcMirrorMode && this.pcLinked && document.hidden && this.pcAutoLockSec > 0) {
           this.pcAwayLocked = true;
         } else if (!this.isPcMirrorMode) {
+          this.appInBackground = document.hidden;
           if (document.hidden) {
             this.privacyVeil = true;
             this.lastBackgroundAt = Date.now();
@@ -742,8 +855,15 @@ class GroundTalkStore {
       return;
     }
     await this.initLocalEncryptedVault();
+    this.vaultReady = true;
+    this.syncNativeMailboxWatch();
     this.startTtlSweeper();
     this.connectAllMailboxes();
+    if (this.pendingNotificationRoomId) {
+      const targetRid = this.pendingNotificationRoomId;
+      this.pendingNotificationRoomId = null;
+      this.openRoomFromNotification(targetRid);
+    }
     if (this.appLocked) {
       this.requestBiometricUnlock();
     }
@@ -772,6 +892,7 @@ class GroundTalkStore {
         if (d?.ok) {
           this.relayBase = base;
           this.relayOnline = true;
+          this.syncNativeMailboxWatch();
           return true;
         }
       } catch {}
@@ -975,11 +1096,17 @@ class GroundTalkStore {
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
 
-    await fetch(this.apiUrl('/api/mailbox/drop'), {
+    const rTtl = await fetch(this.apiUrl('/api/mailbox/drop'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (rTtl?.ok) {
+      try {
+        const d = await rTtl.json() as { id?: string };
+        if (d?.id) this.rememberSeenBlob(d.id);
+      } catch {}
+    }
   }
 
   async setRoomBackgroundColor(roomId: string, slot: 'top' | 'bottom', colorHex: string) {
@@ -1037,11 +1164,17 @@ class GroundTalkStore {
     room.ratchetSend = sealed.nextState;
     await this.persistVault();
 
-    await fetch(this.apiUrl('/api/mailbox/drop'), {
+    const rTtl = await fetch(this.apiUrl('/api/mailbox/drop'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (rTtl?.ok) {
+      try {
+        const d = await rTtl.json() as { id?: string };
+        if (d?.id) this.rememberSeenBlob(d.id);
+      } catch {}
+    }
   }
 
   async setBackgroundPhoto(file: File) {
@@ -1153,6 +1286,10 @@ class GroundTalkStore {
       return;
     }
     this.activeRoomId = roomId;
+    this.getNative()?.clearRoomNotification?.(roomId);
+    if (!this.isNativeApk && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try { Notification.requestPermission().catch(() => {}); } catch {}
+    }
     const r = this.rooms.find((x) => x.id === roomId);
     if (r && r.unread > 0) {
       r.unread = 0;
@@ -1272,6 +1409,7 @@ class GroundTalkStore {
     ];
     // Re-sort room to top cleanly on new message
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+    this.notifyPeerMessage(room, payload);
     if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
       this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
     }
@@ -1337,14 +1475,20 @@ class GroundTalkStore {
     room.ratchetSend = sealed.nextState;
 
     // Fire network drop & encrypted vault persist in PARALLEL (zero disk wait before send!)
-    await Promise.all([
+    const [dropRes] = await Promise.all([
       fetch(this.apiUrl('/api/mailbox/drop'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
-      }),
+      }).catch(() => null),
       this.persistVault().catch(() => {}),
     ]);
+    if (dropRes?.ok) {
+      try {
+        const d = await dropRes.json() as { ok?: boolean; id?: string };
+        if (d?.id) this.rememberSeenBlob(d.id);
+      } catch {}
+    }
   }
 
   async sendFile(rawFile: File, targetRoomId?: string) {
@@ -1419,6 +1563,10 @@ class GroundTalkStore {
         body: JSON.stringify({ mailboxId: room.mailboxId, blob: sealed.blob }),
       });
       if (!r.ok) throw new Error('전송 용량 초과');
+      try {
+        const d = await r.json() as { ok?: boolean; id?: string };
+        if (d?.id) this.rememberSeenBlob(d.id);
+      } catch {}
     } catch (e) {
       this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
     } finally {
@@ -1801,6 +1949,7 @@ class GroundTalkStore {
     this.rooms = [room, ...this.rooms];
     this.activeRoomId = id;
     this.roomOpenedSeq += 1;
+    this.syncNativeMailboxWatch();
     this.connectAllMailboxes();
     await this.persistVault();
   }

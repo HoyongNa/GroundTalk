@@ -4,8 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -22,6 +27,9 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -50,10 +58,14 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -84,6 +96,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private var nfcLockedHandled: Boolean = false
     private var pendingCameraPermReq: PermissionRequest? = null
     private var pendingDeepLinkPcCode: String? = null
+    private var pendingOpenRoomId: String? = null
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
 
     private val autoFlipRunnable = object : Runnable {
@@ -105,13 +118,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val HW_KEY_ALIAS = "groundtalk_hw_identity_v1"
         private const val HW_VAULT_KEK_ALIAS = "groundtalk_vault_kek_v1"
-        private const val DEFAULT_RELAY_URL = "https://profits-edition-granted-patches.trycloudflare.com"
+        private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 323
+        private const val CURRENT_APK_VERSION_CODE = 330
+        private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
+        private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
         private const val REQ_FILE_CHOOSER = 9402
         private const val REQ_KEYGUARD_UNLOCK = 9403
+        private const val REQ_NOTIF = 9404
     }
 
     @Volatile private var lastUpdateCheckMs = 0L
@@ -121,6 +137,18 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     @Volatile private var resumeInstallAfterSettings: Boolean = false
     private var privacyScreenEnabled: Boolean = true
     private var bioCancelSignal: CancellationSignal? = null
+
+    // Zero-Knowledge Native Background Long-Poll Watcher (Survives WebView suspension; 0 disk storage)
+    @Volatile private var isActivityForeground: Boolean = true
+    @Volatile private var bgRelayUrl: String = DEFAULT_RELAY_URL
+    @Volatile private var bgMailboxIdsCsv: String = ""
+    private val bgRoomMeta = ConcurrentHashMap<String, Pair<String, String>>() // mailboxId -> (roomId, roomName)
+    private val bgSeenBlobIds = ArrayDeque<String>()
+    private val bgSeenLock = Any()
+    private val bgWatcherRunning = AtomicBoolean(false)
+    private val bgWatcherGen = AtomicInteger(0)
+    @Volatile private var bgWatcherConn: HttpURLConnection? = null
+    private val activeNotifIds = ConcurrentHashMap.newKeySet<Int>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,6 +176,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             try { CardEmulation.getInstance(it) } catch (_: Throwable) { null }
         }
         extractDeepLinkPcCode(intent)
+        extractOpenRoomIntent(intent)
+        ensureMessageNotificationChannel()
+        requestNotificationPermissionIfNeeded()
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
@@ -217,6 +248,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     deliverPendingPcCode()
+                    deliverPendingOpenRoom()
                     emitPendingUpdateBannerIfNeeded()
                 }
             }
@@ -428,6 +460,257 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         super.onNewIntent(intent)
         extractDeepLinkPcCode(intent)
         deliverPendingPcCode()
+        extractOpenRoomIntent(intent)
+        deliverPendingOpenRoom()
+    }
+
+    private fun extractOpenRoomIntent(intent: Intent?) {
+        val rid = intent?.getStringExtra(EXTRA_OPEN_ROOM_ID)?.trim()
+        if (!rid.isNullOrEmpty()) {
+            pendingOpenRoomId = rid
+        }
+    }
+
+    private fun deliverPendingOpenRoom() {
+        val rid = pendingOpenRoomId ?: return
+        if (!this::webView.isInitialized) return
+        pendingOpenRoomId = null
+        val safe = rid.replace("\\", "\\\\").replace("'", "\\'")
+        runOnUiThread {
+            webView.evaluateJavascript("window.__gtOnOpenRoomFromNotification && window.__gtOnOpenRoomFromNotification('$safe')", null)
+        }
+    }
+
+    private fun ensureMessageNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.getNotificationChannel(MSG_NOTIF_CHANNEL_ID) != null) return
+            val ch = NotificationChannel(
+                MSG_NOTIF_CHANNEL_ID,
+                "메시지 알림 (진동)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "새 메시지가 도착하면 소리 없이 진동과 상단 알림으로 알려줍니다"
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0L, 140L, 90L, 140L)
+                enableLights(true)
+                lightColor = Color.WHITE
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            nm.createNotificationChannel(ch)
+        } catch (_: Throwable) {}
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun getSystemVibrator(): Vibrator? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun vibrateSmsPattern(doublePulse: Boolean) {
+        try {
+            val v = getSystemVibrator() ?: return
+            if (!v.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = if (doublePulse) {
+                    VibrationEffect.createWaveform(longArrayOf(0L, 140L, 90L, 140L), intArrayOf(0, 210, 0, 230), -1)
+                } else {
+                    VibrationEffect.createOneShot(65L, 165)
+                }
+                v.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                if (doublePulse) v.vibrate(longArrayOf(0L, 140L, 90L, 140L), -1)
+                else v.vibrate(65L)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun notifIdForRoom(roomId: String): Int {
+        return if (roomId.isEmpty()) 10001 else 10000 + (roomId.hashCode() and 0x7FFF)
+    }
+
+    private fun showIncomingMessageNotification(roomId: String, title: String, body: String) {
+        try {
+            ensureMessageNotificationChannel()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                vibrateSmsPattern(doublePulse = true)
+                return
+            }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val nid = notifIdForRoom(roomId)
+            val safeTitle = title.trim().ifEmpty { "GroundTalk" }.take(36)
+            val safeBody = body.trim().ifEmpty { "새 메시지가 도착했습니다" }.take(96)
+
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (roomId.isNotEmpty()) putExtra(EXTRA_OPEN_ROOM_ID, roomId)
+            }
+            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = PendingIntent.getActivity(this, nid, openIntent, piFlags)
+
+            val publicNotif = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, MSG_NOTIF_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            })
+                .setSmallIcon(R.drawable.ic_stat_talk)
+                .setContentTitle("GroundTalk")
+                .setContentText("새 메시지가 도착했습니다")
+                .setColor(0xFF111113.toInt())
+                .setAutoCancel(true)
+                .build()
+
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, MSG_NOTIF_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setSound(null)
+                    .setVibrate(longArrayOf(0L, 140L, 90L, 140L))
+            }
+            builder
+                .setSmallIcon(R.drawable.ic_stat_talk)
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicNotif)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis())
+                .setColor(0xFF111113.toInt())
+                .setContentIntent(pi)
+
+            nm.notify(nid, builder.build())
+            activeNotifIds.add(nid)
+        } catch (_: Throwable) {
+            vibrateSmsPattern(doublePulse = true)
+        }
+    }
+
+    private fun clearRoomNotificationInternal(roomId: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (roomId.isEmpty()) {
+                for (nid in activeNotifIds) nm.cancel(nid)
+                activeNotifIds.clear()
+                nm.cancelAll()
+            } else {
+                val nid = notifIdForRoom(roomId)
+                nm.cancel(nid)
+                activeNotifIds.remove(nid)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun startBgMailboxWatcher() {
+        val ids = bgMailboxIdsCsv
+        val base = bgRelayUrl.trimEnd('/')
+        if (ids.isEmpty() || !base.startsWith("http")) return
+        val gen = bgWatcherGen.incrementAndGet()
+        bgWatcherRunning.set(true)
+        Thread({
+            while (bgWatcherRunning.get() && bgWatcherGen.get() == gen && !isActivityForeground) {
+                val curIds = bgMailboxIdsCsv
+                val curBase = bgRelayUrl.trimEnd('/')
+                if (curIds.isEmpty() || !curBase.startsWith("http")) break
+                var conn: HttpURLConnection? = null
+                try {
+                    val seenCsv = synchronized(bgSeenLock) { bgSeenBlobIds.takeLast(96).joinToString(",") }
+                    val qs = "ids=${URLEncoder.encode(curIds, "UTF-8")}" +
+                        (if (seenCsv.isNotEmpty()) "&seen=${URLEncoder.encode(seenCsv, "UTF-8")}" else "")
+                    conn = (URL("$curBase/api/mailbox/wait?$qs").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 28000
+                        useCaches = false
+                    }
+                    bgWatcherConn = conn
+                    if (conn.responseCode == 200) {
+                        val txt = conn.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(txt)
+                        val itemsObj = json.optJSONObject("items")
+                        if (itemsObj != null && !isActivityForeground) {
+                            val keys = itemsObj.keys()
+                            while (keys.hasNext()) {
+                                val mbId = keys.next()
+                                val arr = itemsObj.optJSONArray(mbId) ?: continue
+                                var freshCount = 0
+                                for (i in 0 until arr.length()) {
+                                    val blobId = arr.optJSONObject(i)?.optString("id", "") ?: ""
+                                    if (blobId.isNotEmpty()) {
+                                        val isNew = synchronized(bgSeenLock) {
+                                            if (bgSeenBlobIds.contains(blobId)) false
+                                            else {
+                                                bgSeenBlobIds.addLast(blobId)
+                                                while (bgSeenBlobIds.size > 128) bgSeenBlobIds.removeFirst()
+                                                true
+                                            }
+                                        }
+                                        if (isNew) freshCount++
+                                    }
+                                }
+                                if (freshCount > 0 && !isActivityForeground) {
+                                    val meta = bgRoomMeta[mbId]
+                                    val rid = meta?.first ?: ""
+                                    val rname = meta?.second ?: "GroundTalk"
+                                    val msg = if (freshCount > 1) "새 메시지 ${freshCount}개가 도착했습니다" else "새 메시지가 도착했습니다"
+                                    showIncomingMessageNotification(rid, rname, msg)
+                                }
+                            }
+                        }
+                    } else {
+                        Thread.sleep(2500)
+                    }
+                } catch (_: Throwable) {
+                    if (!bgWatcherRunning.get() || bgWatcherGen.get() != gen || isActivityForeground) break
+                    try { Thread.sleep(2500) } catch (_: Throwable) { break }
+                } finally {
+                    try { conn?.disconnect() } catch (_: Throwable) {}
+                    if (bgWatcherConn === conn) bgWatcherConn = null
+                }
+            }
+        }, "gt-bg-mailbox").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun stopBgMailboxWatcher() {
+        bgWatcherRunning.set(false)
+        bgWatcherGen.incrementAndGet()
+        val c = bgWatcherConn
+        bgWatcherConn = null
+        if (c != null) {
+            Thread { try { c.disconnect() } catch (_: Throwable) {} }.start()
+        }
     }
 
     private fun extractDeepLinkPcCode(intent: Intent?) {
@@ -634,6 +917,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     override fun onResume() {
         super.onResume()
+        isActivityForeground = true
+        stopBgMailboxWatcher()
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
@@ -799,10 +1084,17 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     override fun onPause() {
         super.onPause()
+        isActivityForeground = false
         stopAllNfcModes()
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppBackground && window.__gtOnAppBackground()", null)
         }
+        startBgMailboxWatcher()
+    }
+
+    override fun onDestroy() {
+        stopBgMailboxWatcher()
+        super.onDestroy()
     }
 
     private fun handleBackPress() {
@@ -976,6 +1268,57 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 if (this@MainActivity::webView.isInitialized) {
                     webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun vibrateMessage() {
+            vibrateSmsPattern(doublePulse = false)
+        }
+
+        @JavascriptInterface
+        fun notifyIncomingMessage(roomId: String?, title: String?, body: String?) {
+            showIncomingMessageNotification(roomId ?: "", title ?: "GroundTalk", body ?: "새 메시지가 도착했습니다")
+        }
+
+        @JavascriptInterface
+        fun clearRoomNotification(roomId: String?) {
+            clearRoomNotificationInternal(roomId ?: "")
+        }
+
+        @JavascriptInterface
+        fun syncMailboxWatch(relayUrl: String?, idsCsv: String?, seenCsv: String?, roomMetaJson: String?) {
+            val cleanRelay = (relayUrl ?: "").trim().trimEnd('/')
+            if (cleanRelay.startsWith("http")) {
+                bgRelayUrl = cleanRelay
+            }
+            bgMailboxIdsCsv = (idsCsv ?: "").trim()
+            synchronized(bgSeenLock) {
+                if (!seenCsv.isNullOrBlank()) {
+                    for (raw in seenCsv.split(',')) {
+                        val s = raw.trim()
+                        if (s.isNotEmpty() && !bgSeenBlobIds.contains(s)) {
+                            bgSeenBlobIds.addLast(s)
+                            while (bgSeenBlobIds.size > 128) bgSeenBlobIds.removeFirst()
+                        }
+                    }
+                }
+            }
+            if (!roomMetaJson.isNullOrBlank()) {
+                try {
+                    val obj = JSONObject(roomMetaJson)
+                    val nextMap = HashMap<String, Pair<String, String>>()
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val mb = keys.next()
+                        val entry = obj.optJSONObject(mb) ?: continue
+                        val rid = entry.optString("id", "")
+                        val rname = entry.optString("name", "GroundTalk")
+                        if (mb.isNotEmpty()) nextMap[mb] = Pair(rid, rname)
+                    }
+                    bgRoomMeta.clear()
+                    bgRoomMeta.putAll(nextMap)
+                } catch (_: Throwable) {}
             }
         }
 
