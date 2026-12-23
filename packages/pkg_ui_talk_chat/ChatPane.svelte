@@ -25,7 +25,8 @@
   let bgEditSlot = $state<'top' | 'bottom'>('top');
 
   let room = $derived(talk.activeRoom);
-  let isBleLive = $derived(Boolean(room && !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)));
+  let directMode = $derived(room && !talk.isPcMirrorMode ? talk.getRoomDirectMode(room.id) : 'none');
+  let isBleLive = $derived(directMode !== 'none');
   let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && room.biometricLock));
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
@@ -243,8 +244,13 @@
             {/if}
             {#if isBleLive}
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100/90 px-2 py-0.5 text-[11px] font-bold text-blue-700 shadow-[0_0_12px_rgba(37,99,235,0.22)]">
-                <TalkIcons name="bluetooth" size={11} />
-                <span>직통</span>
+                {#if directMode === 'lan' || directMode === 'both'}
+                  <TalkIcons name="wifi" size={11} />
+                {/if}
+                {#if directMode === 'ble' || directMode === 'both'}
+                  <TalkIcons name="bluetooth" size={11} />
+                {/if}
+                <span>{directMode === 'lan' || directMode === 'both' ? 'Wi-Fi 직통' : '직통'}</span>
               </span>
             {/if}
             {#if room.ttlMs && room.ttlMs > 0}

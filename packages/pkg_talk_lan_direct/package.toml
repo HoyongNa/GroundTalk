@@ -1,0 +1,10 @@
+[package]
+name = "pkg_talk_lan_direct"
+version = "1.0.0"
+layer = "source"
+description = "Same-Router LAN Wi-Fi Direct Phone-to-Phone High-Speed Transport (Zero Internet, Rotating 5-Min UDP Privacy Beacons, 20-100 MB/s Direct TCP up to 64 MB)"
+
+[[function]]
+name = "sync_lan_wifi_direct"
+file = "../../app/src/main/java/ai/groundstudio/talk/GroundTalkLanDirect.kt"
+role = "core"

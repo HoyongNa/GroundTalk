@@ -122,7 +122,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 350
+        private const val CURRENT_APK_VERSION_CODE = 360
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -152,6 +152,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     @Volatile private var bgWatcherConn: HttpURLConnection? = null
     private val activeNotifIds = ConcurrentHashMap.newKeySet<Int>()
     private var bleMesh: GroundTalkBleMesh? = null
+    private var lanDirect: GroundTalkLanDirect? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -187,6 +188,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             onNearbyChanged = { roomIds -> emitBleNearbyToJs(roomIds) },
             onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
         )
+        lanDirect = GroundTalkLanDirect(
+            context = applicationContext,
+            onNearbyChanged = { roomIds -> emitLanNearbyToJs(roomIds) },
+            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
+        )
+        lanDirect?.start(foreground = true)
         requestStartupPermissionsIfNeeded()
 
         webView = WebView(this).apply {
@@ -274,6 +281,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     bleMesh?.let { m ->
                         emitBleNearbyToJs(m.getNearbyRoomIds())
                         emitBleStatusToJs()
+                    }
+                    lanDirect?.let { l ->
+                        emitLanNearbyToJs(l.getNearbyRoomIds())
+                        emitLanStatusToJs()
                     }
                 }
             }
@@ -591,6 +602,27 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         runOnUiThread {
             if (this::webView.isInitialized) {
                 webView.evaluateJavascript("window.__gtOnBleStatus && window.__gtOnBleStatus($quoted)", null)
+            }
+        }
+    }
+
+    private fun emitLanNearbyToJs(roomIds: List<String>) {
+        val arr = JSONArray()
+        for (id in roomIds) arr.put(id)
+        val quoted = JSONObject.quote(arr.toString())
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnLanNearby && window.__gtOnLanNearby($quoted)", null)
+            }
+        }
+    }
+
+    private fun emitLanStatusToJs() {
+        val st = lanDirect?.getStatusJson() ?: "{\"active\":false,\"port\":0,\"nearbyCount\":0}"
+        val quoted = JSONObject.quote(st)
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnLanStatus && window.__gtOnLanStatus($quoted)", null)
             }
         }
     }
@@ -1026,6 +1058,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             emitBleStatusToJs()
             emitBleNearbyToJs(m.getNearbyRoomIds())
         }
+        lanDirect?.let { l ->
+            l.start(foreground = true)
+            emitLanStatusToJs()
+            emitLanNearbyToJs(l.getNearbyRoomIds())
+        }
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
         }
@@ -1209,6 +1246,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         isActivityForeground = false
         stopAllNfcModes()
         bleMesh?.setForegroundMode(false)
+        lanDirect?.setForegroundMode(false)
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppBackground && window.__gtOnAppBackground()", null)
         }
@@ -1218,6 +1256,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     override fun onDestroy() {
         stopBgMailboxWatcher()
         bleMesh?.stop()
+        lanDirect?.stop()
         super.onDestroy()
     }
 
@@ -1447,8 +1486,25 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                         if (pair.first.isNotEmpty()) mbToRid[mb] = pair.first
                     }
                     bleMesh?.updateRooms(mbToRid)
+                    lanDirect?.updateRooms(mbToRid)
                 } catch (_: Throwable) {}
             }
+        }
+
+        @JavascriptInterface
+        fun getLanStatus(): String = lanDirect?.getStatusJson() ?: "{\"active\":false,\"port\":0,\"nearbyCount\":0}"
+
+        @JavascriptInterface
+        fun getNearbyLanRooms(): String {
+            val arr = JSONArray()
+            lanDirect?.getNearbyRoomIds()?.forEach { arr.put(it) }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun sendLanBlob(mailboxId: String?, blob: String?): Boolean {
+            if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
+            return lanDirect?.sendBlobAsync(mailboxId, blob) == true
         }
 
         @JavascriptInterface

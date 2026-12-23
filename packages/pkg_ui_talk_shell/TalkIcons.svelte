@@ -21,7 +21,8 @@
     | 'lock'
     | 'shield'
     | 'timer'
-    | 'bluetooth';
+    | 'bluetooth'
+    | 'wifi';
 
   interface Props {
     name: IconName;
@@ -138,5 +139,10 @@
 {:else if name === 'bluetooth'}
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9" />
+  </svg>
+{:else if name === 'wifi'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M4.5 9.5a11 11 0 0115 0M7.8 13a6.5 6.5 0 018.4 0M11.2 16.5a1.5 1.5 0 011.6 0" />
+    <circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" />
   </svg>
 {/if}

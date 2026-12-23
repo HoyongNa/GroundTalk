@@ -204,6 +204,9 @@ interface NativeBridge {
   requestBlePermission?: () => void;
   sendBleBlob?: (mailboxId: string, blob: string) => boolean;
   getNearbyBleRooms?: () => string;
+  getLanStatus?: () => string;
+  getNearbyLanRooms?: () => string;
+  sendLanBlob?: (mailboxId: string, blob: string) => boolean;
   getHardwareVaultSecret?: () => string;
   getPrivacyScreen?: () => boolean;
   setPrivacyScreen?: (enabled: boolean) => void;
@@ -373,7 +376,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.5.0';
+  appVersion = '3.6.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -383,13 +386,19 @@ class GroundTalkStore {
   pcAwayLocked = $state<boolean>(false);
   pcAutoLockSec = $state<number>(60);
 
-  // Unpaired Direct Bluetooth (BLE GATT Mesh — Zero OS Pairing / Offline Messaging)
+  // Unpaired Direct Bluetooth (BLE GATT Mesh) + Same-Router High-Speed LAN Wi-Fi Direct
   bleNearbyRoomIds = $state<string[]>([]);
   bleStatus = $state<{ supported: boolean; enabled: boolean; permitted: boolean; active: boolean }>({
     supported: false,
     enabled: false,
     permitted: false,
     active: false,
+  });
+  lanNearbyRoomIds = $state<string[]>([]);
+  lanStatus = $state<{ active: boolean; port: number; nearbyCount: number }>({
+    active: false,
+    port: 0,
+    nearbyCount: 0,
   });
 
   // Phone-side PC mirror link state
@@ -526,6 +535,24 @@ class GroundTalkStore {
     return this.bleNearbyRoomIds.includes(roomId);
   }
 
+  isRoomLanNearby(roomId?: string): boolean {
+    if (!roomId || this.isPcMirrorMode) return false;
+    return this.lanNearbyRoomIds.includes(roomId);
+  }
+
+  isRoomDirectNearby(roomId?: string): boolean {
+    return this.isRoomLanNearby(roomId) || this.isRoomBleNearby(roomId);
+  }
+
+  getRoomDirectMode(roomId?: string): 'none' | 'ble' | 'lan' | 'both' {
+    const lan = this.isRoomLanNearby(roomId);
+    const ble = this.isRoomBleNearby(roomId);
+    if (lan && ble) return 'both';
+    if (lan) return 'lan';
+    if (ble) return 'ble';
+    return 'none';
+  }
+
   requestBlePermission() {
     this.markExternalPicker();
     this.getNative()?.requestBlePermission?.();
@@ -554,29 +581,57 @@ class GroundTalkStore {
     } catch {}
   }
 
-  private async deliverSealedBlob(room: TalkRoom, blob: string): Promise<{ bleSent: boolean; relayOk: boolean }> {
-    let bleSent = false;
-    if (!this.isPcMirrorMode && this.isRoomBleNearby(room.id)) {
-      try {
-        bleSent = Boolean(this.getNative()?.sendBleBlob?.(room.mailboxId, blob));
-      } catch {}
-    }
-    let relayOk = false;
+  private parseLanStatus(raw?: string) {
+    if (!raw) return;
     try {
-      const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
-      });
-      if (r.ok) {
-        relayOk = true;
-        try {
-          const d = await r.json() as { id?: string };
-          if (d?.id) this.rememberSeenBlob(d.id);
-        } catch {}
+      const s = JSON.parse(raw) as Partial<typeof this.lanStatus>;
+      this.lanStatus = {
+        active: Boolean(s.active),
+        port: Number(s.port || 0),
+        nearbyCount: Number(s.nearbyCount || 0),
+      };
+    } catch {}
+  }
+
+  private parseLanNearby(raw?: string) {
+    if (!raw) return;
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        this.lanNearbyRoomIds = arr.filter((x): x is string => typeof x === 'string' && x.length > 0);
       }
     } catch {}
-    return { bleSent, relayOk };
+  }
+
+  private async deliverSealedBlob(room: TalkRoom, blob: string): Promise<{ lanSent: boolean; bleSent: boolean; relayOk: boolean }> {
+    let lanSent = false;
+    let bleSent = false;
+    const native = this.getNative();
+    if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
+      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
+    }
+    if (!this.isPcMirrorMode && !lanSent && this.isRoomBleNearby(room.id)) {
+      try { bleSent = Boolean(native?.sendBleBlob?.(room.mailboxId, blob)); } catch {}
+    }
+    let relayOk = false;
+    // Only send to blind relay when within server RAM limit (12MB); huge LAN-direct files stay 100% phone-to-phone!
+    if (blob.length <= 12 * 1024 * 1024) {
+      try {
+        const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mailboxId: room.mailboxId, blob }),
+        });
+        if (r.ok) {
+          relayOk = true;
+          try {
+            const d = await r.json() as { id?: string };
+            if (d?.id) this.rememberSeenBlob(d.id);
+          } catch {}
+        }
+      } catch {}
+    }
+    return { lanSent, bleSent, relayOk };
   }
 
   private openRoomFromNotification(roomId: string) {
@@ -770,6 +825,8 @@ class GroundTalkStore {
       try { this.canUseBiometric = Boolean(native.canUseBiometric?.()); } catch {}
       try { this.parseBleStatus(native.getBleStatus?.()); } catch {}
       try { this.parseBleNearby(native.getNearbyBleRooms?.()); } catch {}
+      try { this.parseLanStatus(native.getLanStatus?.()); } catch {}
+      try { this.parseLanNearby(native.getNearbyLanRooms?.()); } catch {}
     }
 
     if (typeof window !== 'undefined') {
@@ -785,6 +842,8 @@ class GroundTalkStore {
         __gtOnBleNearby?: (idsJson: string) => void;
         __gtOnBleStatus?: (statusJson: string) => void;
         __gtOnBleBlob?: (mailboxId: string, blob: string) => void;
+        __gtOnLanNearby?: (idsJson: string) => void;
+        __gtOnLanStatus?: (statusJson: string) => void;
         __gtOnImeState?: (open: boolean) => void;
         __gtOnOtaUpdated?: (ver: string) => void;
         __gtOnApkUpdateReady?: (ver: string) => void;
@@ -917,6 +976,12 @@ class GroundTalkStore {
       };
       w.__gtOnBleStatus = (statusJson: string) => {
         if (!this.isPcMirrorMode) this.parseBleStatus(statusJson);
+      };
+      w.__gtOnLanNearby = (idsJson: string) => {
+        if (!this.isPcMirrorMode) this.parseLanNearby(idsJson);
+      };
+      w.__gtOnLanStatus = (statusJson: string) => {
+        if (!this.isPcMirrorMode) this.parseLanStatus(statusJson);
       };
       w.__gtOnBleBlob = (mailboxId: string, blob: string) => {
         if (this.isPcMirrorMode || !mailboxId || !blob) return;
@@ -1581,8 +1646,10 @@ class GroundTalkStore {
     }
     const room = this.rooms.find((r) => r.id === (targetRoomId || this.activeRoomId));
     if (!room) return;
-    if (rawFile.size > MAX_SEND_FILE_BYTES && !rawFile.type.startsWith('image/')) {
-      this.showToast('최대 8MB 이하 파일만 보낼 수 있습니다');
+    const isLanDirect = this.isRoomLanNearby(room.id);
+    const maxFileBytes = isLanDirect ? 48 * 1024 * 1024 : MAX_SEND_FILE_BYTES;
+    if (rawFile.size > maxFileBytes && !rawFile.type.startsWith('image/')) {
+      this.showToast(isLanDirect ? 'Wi-Fi 직통 최대 48MB 이하 파일만 보낼 수 있습니다' : '최대 8MB 이하 파일만 보낼 수 있습니다 (같은 Wi-Fi 직통 시 48MB)');
       return;
     }
     this.fileSending = true;
@@ -1640,8 +1707,8 @@ class GroundTalkStore {
       this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
       await this.persistVault();
 
-      const { bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
-      if (!bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
+      const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
+      if (!lanSent && !bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
     } catch (e) {
       this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
     } finally {

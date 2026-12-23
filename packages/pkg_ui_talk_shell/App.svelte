@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.5.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.6.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -383,6 +383,19 @@
                 </span>
               </button>
 
+              <div
+                class="flex w-full items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+                  <TalkIcons name="wifi" size={15} class={talk.lanStatus.active ? 'text-blue-600' : ''} />
+                  <span>Wi-Fi LAN 직통</span>
+                </span>
+                <span class={`text-[11.5px] font-bold ${talk.lanStatus.active ? 'text-blue-600' : 'text-slate-400'}`}>
+                  {talk.lanStatus.active ? '자동 활성' : 'Wi-Fi 대기'}
+                </span>
+              </div>
+
               <div class="pt-1 text-right font-mono text-[10.5px] text-slate-400">
                 GroundTalk v{talk.appVersion}
               </div>
@@ -434,7 +447,8 @@
               {@const last = room.messages[room.messages.length - 1]}
               {@const isActive = talk.activeRoom?.id === room.id}
               {@const isConfirming = confirmDeleteRoomId === room.id}
-              {@const isBleLive = !talk.isPcMirrorMode && talk.isRoomBleNearby(room.id)}
+              {@const directMode = talk.isPcMirrorMode ? 'none' : talk.getRoomDirectMode(room.id)}
+              {@const isBleLive = directMode !== 'none'}
               {@const isLockedRoom = !talk.isPcMirrorMode && Boolean('biometricLock' in room && room.biometricLock)}
               <div
                 class={`mb-1 flex min-h-[64px] w-full items-center gap-2 rounded-2xl px-3 py-2 transition-all duration-300 ${isConfirming ? 'bg-rose-50/80' : isBleLive ? 'gt-ble-room-card' : isActive ? 'bg-slate-100/80' : 'bg-white hover:bg-slate-50/80'}`}
@@ -473,7 +487,10 @@
                         {#if isLockedRoom}
                           <TalkIcons name="lock" size={12} class="shrink-0 text-slate-400" />
                         {/if}
-                        {#if isBleLive}
+                        {#if directMode === 'lan' || directMode === 'both'}
+                          <TalkIcons name="wifi" size={13} class="shrink-0 text-blue-600" />
+                        {/if}
+                        {#if directMode === 'ble' || directMode === 'both'}
                           <TalkIcons name="bluetooth" size={13} class="shrink-0 text-blue-600" />
                         {/if}
                       </span>
