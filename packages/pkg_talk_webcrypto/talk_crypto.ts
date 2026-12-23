@@ -490,6 +490,83 @@ export interface RoomBgConfig {
   value: string;
 }
 
+/* ── Dedicated Ephemeral Live Camera / GPS E2E Envelope (GTL., 30s Rotating AES-256-GCM, 0 Ratchet Drift) ── */
+const GTL_PREFIX = 'GTL.';
+const liveKeyCache = new Map<string, CryptoKey>();
+
+export interface LiveTelemetryPayload {
+  kind: 'live_cam' | 'live_loc' | 'live_stop';
+  senderId: string;
+  senderName?: string;
+  ts: number;
+  frameB64?: string;
+  mime?: string;
+  w?: number;
+  h?: number;
+  lat?: number;
+  lon?: number;
+  acc?: number;
+  speed?: number | null;
+  heading?: number | null;
+  media?: 'cam' | 'gps' | 'all';
+}
+
+async function getLiveBucketKey(roomSecretB64: string, bucket: number): Promise<CryptoKey> {
+  const k = `${roomSecretB64}:${bucket}`;
+  const cached = liveKeyCache.get(k);
+  if (cached) return cached;
+  const raw = await sha256Bytes(enc.encode(`GT_LIVE_E2E_V1:${roomSecretB64}:${bucket}`));
+  const key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  zeroizeBytes(raw);
+  if (liveKeyCache.size > 48) liveKeyCache.clear();
+  liveKeyCache.set(k, key);
+  return key;
+}
+
+export function isLiveTelemetryBlob(blob: string): boolean {
+  return typeof blob === 'string' && blob.startsWith(GTL_PREFIX);
+}
+
+export async function sealLiveFrame(
+  roomSecretB64: string,
+  mailboxId: string,
+  senderId: string,
+  payload: LiveTelemetryPayload
+): Promise<string> {
+  const bucket = Math.floor(Date.now() / 30000);
+  const key = await getLiveBucketKey(roomSecretB64, bucket);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = enc.encode(`GT_LIVE_V1|${mailboxId}|${senderId}|${bucket}`);
+  const pt = enc.encode(JSON.stringify(payload));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, pt));
+  return `${GTL_PREFIX}${bucket}.${senderId}.${bytesToB64u(iv)}.${bytesToB64u(ct)}`;
+}
+
+export async function openLiveFrame(
+  roomSecretB64: string,
+  mailboxId: string,
+  blob: string
+): Promise<LiveTelemetryPayload | null> {
+  if (!blob.startsWith(GTL_PREFIX)) return null;
+  const parts = blob.slice(GTL_PREFIX.length).split('.');
+  if (parts.length !== 4) return null;
+  const bucket = Number(parts[0]);
+  const senderId = parts[1];
+  if (!Number.isInteger(bucket) || !senderId) return null;
+  const nowBucket = Math.floor(Date.now() / 30000);
+  if (Math.abs(nowBucket - bucket) > 2) return null;
+  try {
+    const key = await getLiveBucketKey(roomSecretB64, bucket);
+    const iv = b64uToBytes(parts[2]);
+    const ct = b64uToBytes(parts[3]);
+    const aad = enc.encode(`GT_LIVE_V1|${mailboxId}|${senderId}|${bucket}`);
+    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, key, ct as BufferSource));
+    return JSON.parse(dec.decode(pt)) as LiveTelemetryPayload;
+  } catch {
+    return null;
+  }
+}
+
 export interface TalkWirePayload {
   kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme';
   id: string;

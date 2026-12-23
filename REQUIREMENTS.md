@@ -1,4 +1,4 @@
-# GroundTalk v3.6.0 — 요구사항 정본 (`REQUIREMENTS.md`)
+# GroundTalk v3.9.0 — 요구사항 정본 (`REQUIREMENTS.md`)
 
 1. **GTALK-01 · Ground Studio 동일 고정 커튼(Stationary Curtain) 120Hz `Ruckig+acados` WASM 5:5 스플릿터**: 상단 사진·파일 레이어(`z-20`, GPU `clip-path`)와 하단 대화 레이어(`z-10`, 전체 높이 고정)가 모두 `position: absolute; inset: 0`으로 고정되고, 중앙 `22px` 스플릿터(`z-30`, GPU `translate3d`)만 움직여 스플릿터를 위아래로 드래그해도 상·하단 컨텐츠 이동량 **`0.000 px`**를 보장한다.
 2. **GTALK-02 · 가볍고 산뜻한(Airy) 한손 원스크린 동선**: 무거운 검정 블록을 제거하고 연한 스카이-슬레이트 말풍선(`#eaf2ff`), 얇은 헤어라인, 산뜻한 48px 헤더를 적용하며 불필요한 표현(`나 혼자만의 금고`·`모임방`·`봉인`)을 전면 제거한다.
@@ -8,3 +8,4 @@
 6. **GTALK-06 · 터보 무등록(Unpaired) BLE 자동 직통 & 밝게 빛나는 파란색 채팅방 UI**: 1차 ADV 직접 ServiceData(`0xF19A`) + 포그라운드 `SCAN_MODE_LOW_LATENCY`/`MATCH_MODE_AGGRESSIVE` + 발견 즉시 `prewarmDeviceAsync` 선연결(`WarmGattSession`, `CONNECTION_PRIORITY_HIGH`, MTU 517) + `192B` 1청크 패딩 + 파이프라인 `WRITE_TYPE_NO_RESPONSE`로 첫 메시지부터 `15~35 ms` 즉시 전송한다.
 7. **GTALK-07 · 0-RTT LAN Wi-Fi 폰↔폰 초저지연 직통 (`GroundTalkLanDirect`, 인터넷 `0%`)**: 같은 공유기 내 UDP `38798` 5분 회전 프라이버시 비콘(`<200ms` 탐색) + 일반 메시지 `UDP 38799` **0-RTT 직통(`2~6 ms`)** + 대용량 사진·파일 TCP(`20~100 MB/s`, 최대 64 MB) + 3경로 동시 레이싱 + 비블로킹 백그라운드 저장으로 카톡 이상의 체감 반응성을 보장한다. 모든 기본 기능은 100% 무료로 제공한다.
 8. **GTALK-08 · 기본 셀프 메모방(`내 메모`, 노션 스타일) & 보안 양방향 PC↔폰 데이터 전송**: 최초 실행 시 기본 셀프방(`rm_self_note`, `내 메모`)을 자동 생성하며, 네트워크·BLE·LAN으로 1바이트도 송출하지 않고 휴대폰 StrongBox 암호화 금고에만 저장된다. 노션 스타일 문서 카드(대화형 `- [ ]` 체크박스 토글 · `# 제목` · URL 자동 링크 · 1탭 복사 · 개별 삭제 · `Ctrl+V` 이미지 붙여넣기 · 드래그앤드롭 파일 업로드)와 **PC ↔ 휴대폰 양방향 E2E 암호화 파일·사진·메모 전송**(창을 닫으면 PC RAM 0B 즉시 소거)을 지원한다.
+9. **GTALK-09 · 1:1 단일 방 전용 E2E 실시간 카메라(영상 톡) & 오프라인 전술 GPS 레이더**: 각 방의 `···`에서 명시적 권한 허용 후 **오직 1개 방에서만** 실시간 카메라 영상(LAN 6~8fps / 원격 3fps / 오프라인 BLE 1fps, 전·후면 전환, PiP)과 실시간 GPS 위치(100% 오프라인 SVG 방위·거리 레이더 + 좌표 + 지도 열기)를 `GTL.` 30초 회전 AES-256-GCM 휘발성 패킷(디스크 `0 B`, 채팅 래칫 무간섭, 수신 측 1탭 허용/거절)으로 상단 50% 스테이지에 표시하면서 하단 50%에서 동시에 대화한다.

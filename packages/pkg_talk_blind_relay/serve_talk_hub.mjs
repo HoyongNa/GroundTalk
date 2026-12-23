@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.8.0';
+const VERSION = '3.9.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
@@ -197,7 +197,7 @@ function getOrCreateMailbox(id) {
       const oldestKey = mailboxes.keys().next().value;
       if (oldestKey) mailboxes.delete(oldestKey);
     }
-    mb = { blobs: [], clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
+    mb = { blobs: [], ephemeral: [], clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
     mailboxes.set(id, mb);
   }
   mb.lastAccess = Date.now();
@@ -428,6 +428,16 @@ const server = http.createServer(async (req, res) => {
         ts: Date.now(),
         blob,
       };
+      if (b.ephemeral) {
+        // Ephemeral live camera/GPS stream: strictly volatile latest-3 ring (5s TTL), NEVER evicts chat messages!
+        const now = item.ts;
+        mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 5000);
+        mb.ephemeral.push(item);
+        if (mb.ephemeral.length > 3) mb.ephemeral.shift();
+        pushSseEvent(mb.clients, 'blob', item);
+        wakeWaiters(mb.waiters);
+        return sendJson(res, 200, { ok: true, id: item.id, ephemeral: true, livePushed: mb.clients.size }, req);
+      }
       mb.blobs.push(item);
       totalMailboxRamBytes += blob.length;
       if (mb.blobs.length > LIMITS.MAX_BLOBS_PER_MAILBOX) {
@@ -445,13 +455,18 @@ const server = http.createServer(async (req, res) => {
       const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
       const seenSet = new Set(String(url.searchParams.get('seen') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 128));
       const collect = () => {
+        const now = Date.now();
         const items = {};
         let total = 0;
         for (const id of rawIds) {
           const mb = mailboxes.get(id);
           if (!mb) continue;
-          mb.lastAccess = Date.now();
-          const fresh = mb.blobs.filter((b) => !seenSet.has(b.id));
+          mb.lastAccess = now;
+          mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 5000);
+          const fresh = [
+            ...mb.blobs.filter((b) => !seenSet.has(b.id)),
+            ...mb.ephemeral.filter((e) => !seenSet.has(e.id)),
+          ];
           if (fresh.length > 0) {
             items[id] = fresh;
             total += fresh.length;

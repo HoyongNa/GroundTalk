@@ -24,7 +24,7 @@ jobs:
             -o .work/aot/test_talk_core_arm64
           .work/aot/test_talk_core_arm64
 
-      - name: Verify Built UI & 13/13 Requirements Gate
+      - name: Verify Built UI & 15/15 Requirements Gate
         run: node packages/pkg_release_gate/verify_requirements.mjs
 
       - name: Setup JDK 17
@@ -63,7 +63,7 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_NAME="GroundTalk-v3.7.0-android.apk"
+          APK_NAME="GroundTalk-v3.9.0-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
@@ -73,11 +73,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_NAME="GroundTalk-v3.7.0-android.apk"
+          APK_NAME="GroundTalk-v3.9.0-android.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "$APK_NAME" --clobber
           else
             gh release create latest "$APK_NAME" \
-              --title "GroundTalk v3.7.0 — 0-RTT LAN UDP (2-6ms) · Pre-Warmed 1-Chunk BLE (15-35ms) · 0ms Non-Blocking Send · Zero Same-Room Vibration" \
+              --title "GroundTalk v3.9.0 — 1:1 Single-Room E2E Video Talk & Offline Tactical GPS Radar + Self Memo Room" \
               --notes "Touch-only NFC auto-flip pairing (no passwords, no send/receive choice), multi-person NFC-invited rooms, family emoticons, 5 cognitive readability fonts, Me-Only Vault, and Zero-Storage RAM PC Mirror."
           fi

@@ -24,7 +24,10 @@
     | 'bluetooth'
     | 'wifi'
     | 'note'
-    | 'copy';
+    | 'copy'
+    | 'video'
+    | 'pin'
+    | 'flip';
 
   interface Props {
     name: IconName;
@@ -156,5 +159,19 @@
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <rect x="9" y="9" width="11" height="11" rx="2" />
     <path d="M6 15H5a2 2 0 01-2-2V5a2 2 0 012-2h8a2 2 0 012 2v1" />
+  </svg>
+{:else if name === 'video'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="3" y="6.5" width="13" height="11" rx="2.5" />
+    <path d="M16 10l5-2.8v9.6L16 14" />
+  </svg>
+{:else if name === 'pin'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 21s6.5-5.6 6.5-10.5a6.5 6.5 0 10-13 0C5.5 15.4 12 21 12 21z" />
+    <circle cx="12" cy="10.5" r="2.2" />
+  </svg>
+{:else if name === 'flip'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M17 4l3 3-3 3M20 7H9a5 5 0 00-5 5v1M7 20l-3-3 3-3M4 17h11a5 5 0 005-5v-1" />
   </svg>
 {/if}

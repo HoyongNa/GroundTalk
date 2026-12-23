@@ -29,6 +29,15 @@
   let directMode = $derived(room && !talk.isPcMirrorMode && !isSelfRoom ? talk.getRoomDirectMode(room.id) : 'none');
   let isBleLive = $derived(directMode !== 'none');
   let isRoomBioLocked = $derived(Boolean(room && !talk.isPcMirrorMode && 'biometricLock' in room && room.biometricLock));
+  let isLiveInThisRoom = $derived(
+    Boolean(
+      room &&
+      !talk.isPcMirrorMode &&
+      talk.liveRoomId === room.id &&
+      (talk.liveCamSending || talk.liveGpsSending || talk.livePeerFrame?.roomId === room.id || talk.livePeerLoc?.roomId === room.id)
+    )
+  );
+  let hasPendingLiveOffer = $derived(Boolean(room && !talk.isPcMirrorMode && talk.pendingLiveOffer?.roomId === room.id));
   let dragFileOver = $state(false);
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
@@ -103,6 +112,12 @@
     editingName = false;
     showRoomMenu = false;
     showEmoticons = false;
+  });
+
+  $effect(() => {
+    if (isLiveInThisRoom && splitRatio < 0.28) {
+      splitterRef?.glideTo(0.5, 0);
+    }
   });
 
   let lastMediaCount = 0;
@@ -306,6 +321,17 @@
             {#if isRoomBioLocked}
               <TalkIcons name="lock" size={13} class="shrink-0 text-slate-400" />
             {/if}
+            {#if isLiveInThisRoom}
+              <button
+                type="button"
+                onclick={() => talk.stopAllLive(true)}
+                class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-600 transition hover:bg-rose-100"
+                style="border: var(--gt-px) solid rgba(225,29,72,0.22);"
+              >
+                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500"></span>
+                <span>LIVE 종료</span>
+              </button>
+            {/if}
             {#if isBleLive}
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100/90 px-2 py-0.5 text-[11px] font-bold text-blue-700 shadow-[0_0_12px_rgba(37,99,235,0.22)]">
                 {#if directMode === 'lan' || directMode === 'both'}
@@ -404,6 +430,48 @@
         </div>
 
         {#if !talk.isPcMirrorMode}
+          {#if !isSelfRoom}
+            <div class="gt-hairline-t my-1.5 space-y-1.5 px-2.5 pt-2 pb-1">
+              <div class="text-[11px] font-bold text-slate-400">1:1 실시간 공유 (단일 방 전용)</div>
+              <button
+                type="button"
+                onclick={() => {
+                  showRoomMenu = false;
+                  if (talk.liveCamSending && talk.liveRoomId === room.id) talk.stopLiveCamera(true);
+                  else talk.startLiveCamera(room.id);
+                }}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
+                  <TalkIcons name="video" size={14} class={talk.liveCamSending && talk.liveRoomId === room.id ? 'text-rose-500' : ''} />
+                  <span>실시간 카메라 (영상 톡)</span>
+                </span>
+                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveCamSending && talk.liveRoomId === room.id ? 'bg-rose-500 justify-end' : 'bg-slate-300 justify-start'}`}>
+                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onclick={() => {
+                  showRoomMenu = false;
+                  if (talk.liveGpsSending && talk.liveRoomId === room.id) talk.stopLiveGps(true);
+                  else talk.startLiveGps(room.id);
+                }}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
+                  <TalkIcons name="pin" size={14} class={talk.liveGpsSending && talk.liveRoomId === room.id ? 'text-sky-600' : ''} />
+                  <span>실시간 위치 (GPS)</span>
+                </span>
+                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveGpsSending && talk.liveRoomId === room.id ? 'bg-sky-500 justify-end' : 'bg-slate-300 justify-start'}`}>
+                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
+                </span>
+              </button>
+            </div>
+          {/if}
+
           {#if talk.isNativeApk}
             <div class="gt-hairline-t my-1.5 px-2.5 pt-2 pb-1">
               <button
@@ -451,6 +519,30 @@
             class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
           >{isSelfRoom ? '메모 전체 비우기' : '대화방 나가기'}</button>
         {/if}
+      </div>
+    {/if}
+
+    {#if hasPendingLiveOffer && talk.pendingLiveOffer}
+      <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-2 bg-sky-50/95 px-4 py-2 text-[12.5px] font-semibold text-sky-950">
+        <span class="flex min-w-0 items-center gap-2 truncate">
+          <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-500"></span>
+          <span class="truncate">
+            {talk.pendingLiveOffer.senderName}님이 실시간 {talk.pendingLiveOffer.kind === 'cam' ? '카메라' : '위치'}를 공유 중입니다
+          </span>
+        </span>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onclick={() => talk.acceptLiveReceive(room.id)}
+            class="h-7 cursor-pointer rounded-full bg-blue-600 px-3 text-[11.5px] font-bold text-white hover:bg-blue-500"
+          >허용</button>
+          <button
+            type="button"
+            onclick={() => talk.declineLiveReceive()}
+            class="h-7 cursor-pointer rounded-full bg-white px-2.5 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-100"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >거절</button>
+        </div>
       </div>
     {/if}
 
@@ -565,8 +657,9 @@
         </div>
       </div>
 
-      <!-- Top Layer (z-20): GPU clip-path Stationary Curtain — Photos/Files Stay 100% Frozen! -->
+      <!-- Top Layer (z-20): GPU clip-path Stationary Curtain — Photos/Files & Live Camera/GPS Stay 100% Frozen! -->
       <PhotoBgStage
+        roomId={room.id}
         heightPx={mediaHeightPx}
         {containerHeight}
         {mediaItems}

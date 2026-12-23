@@ -3,15 +3,23 @@
   import { tick } from 'svelte';
   import { talk, type RoomBgConfig, type TalkMessage } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+  import LiveTacticalStage from './LiveTacticalStage.svelte';
 
   interface Props {
+    roomId: string;
     heightPx: number;
     containerHeight: number;
     mediaItems: TalkMessage[];
     topBg?: RoomBgConfig | null;
     onPickFile: () => void;
   }
-  let { heightPx, containerHeight, mediaItems, topBg = null, onPickFile }: Props = $props();
+  let { roomId, heightPx, containerHeight, mediaItems, topBg = null, onPickFile }: Props = $props();
+
+  let hasLiveOverlay = $derived(
+    !talk.isPcMirrorMode &&
+    talk.liveRoomId === roomId &&
+    (talk.liveCamSending || talk.liveGpsSending || talk.livePeerFrame?.roomId === roomId || talk.livePeerLoc?.roomId === roomId)
+  );
 
   let scrollEl = $state<HTMLDivElement | null>(null);
   let isDarkBg = $derived(topBg?.kind === 'color' && topBg.value.toLowerCase() === '#18181b');
@@ -62,7 +70,9 @@
     <div class="pointer-events-none absolute inset-0 bg-white/38 backdrop-blur-[1px]"></div>
   {/if}
 
-  {#if mediaItems.length === 0}
+  {#if hasLiveOverlay}
+    <LiveTacticalStage {roomId} />
+  {:else if mediaItems.length === 0}
     <!-- Fixed top-half anchor so empty state stays 100% motionless as the curtain glides over it -->
     <div class="relative z-10 flex h-1/2 flex-col items-center justify-center gap-2.5 px-6 text-center">
       <div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/95 text-slate-400" style="border: var(--gt-px) solid var(--gt-line-strong);">

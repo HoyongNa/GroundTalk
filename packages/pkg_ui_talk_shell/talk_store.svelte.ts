@@ -16,11 +16,15 @@ import {
   encryptJson,
   generateEcdhPair,
   importAesKeyFromSecret,
+  isLiveTelemetryBlob,
+  openLiveFrame,
   openRatchetEnvelope,
+  sealLiveFrame,
   sealRatchetEnvelope,
   sha256Hex,
   verifyHashChainedPayload,
   type EphemeralKeyPair,
+  type LiveTelemetryPayload,
   type RoomBgConfig,
   type SenderRatchetState,
   type TalkFilePayload,
@@ -378,7 +382,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.8.0';
+  appVersion = '3.9.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -402,6 +406,17 @@ class GroundTalkStore {
     port: 0,
     nearbyCount: 0,
   });
+
+  // 1:1 Single-Room Exclusive Live Video Talk & Live Tactical GPS Sharing (Strictly Volatile RAM, 0B Disk)
+  liveRoomId = $state<string>('');
+  liveCamSending = $state<boolean>(false);
+  liveCamFacing = $state<'environment' | 'user'>('environment');
+  liveGpsSending = $state<boolean>(false);
+  liveSelfFrame = $state<string>('');
+  livePeerFrame = $state<{ roomId: string; dataUrl: string; senderName: string; ts: number } | null>(null);
+  liveSelfLoc = $state<{ lat: number; lon: number; acc: number; speed: number | null; heading: number | null; ts: number } | null>(null);
+  livePeerLoc = $state<{ roomId: string; lat: number; lon: number; acc: number; speed: number | null; heading: number | null; senderName: string; ts: number } | null>(null);
+  pendingLiveOffer = $state<{ roomId: string; senderName: string; kind: 'cam' | 'gps'; ts: number } | null>(null);
 
   // Phone-side PC mirror link state
   mirrorSid = $state<string>('');
@@ -440,6 +455,12 @@ class GroundTalkStore {
   private pcAwayTimer: ReturnType<typeof setTimeout> | null = null;
   private ttlSweepTimer: ReturnType<typeof setInterval> | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveCamStream: MediaStream | null = null;
+  private liveCamVideoEl: HTMLVideoElement | null = null;
+  private liveCamCanvas: HTMLCanvasElement | null = null;
+  private liveCamTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveGpsWatchId: number | null = null;
+  private lastGpsSentAt = 0;
   private lastBackgroundAt = 0;
   private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
   private pendingBioRoomId: string | null = null;
@@ -639,6 +660,273 @@ class GroundTalkStore {
       } catch {}
     }
     return { lanSent, bleSent, relayOk };
+  }
+
+  private deliverLiveBlob(room: TalkRoom, blob: string) {
+    if (this.isPcMirrorMode || room.isSelf || !room.mailboxId) return;
+    const native = this.getNative();
+    const lanNearby = this.isRoomLanNearby(room.id);
+    const bleNearby = this.isRoomBleNearby(room.id);
+    if (lanNearby) {
+      try { native?.sendLanBlob?.(room.mailboxId, blob); } catch {}
+    }
+    if (bleNearby && blob.length <= 28_000) {
+      try { native?.sendBleBlob?.(room.mailboxId, blob); } catch {}
+    }
+    if (blob.length <= 120_000) {
+      fetch(this.apiUrl('/api/mailbox/drop'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: room.mailboxId, blob, ephemeral: true }),
+      }).then((r) => (r.ok ? r.json() : null)).then((d: { id?: string } | null) => {
+        if (d?.id) this.rememberSeenBlob(d.id);
+      }).catch(() => {});
+    }
+  }
+
+  private async sendLiveStopSignal(roomId: string, media: 'cam' | 'gps' | 'all') {
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf || !room.secretB64 || !room.mailboxId) return;
+    try {
+      const blob = await sealLiveFrame(room.secretB64, room.mailboxId, this.myDeviceId, {
+        kind: 'live_stop',
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        ts: Date.now(),
+        media,
+      });
+      this.deliverLiveBlob(room, blob);
+    } catch {}
+  }
+
+  async startLiveCamera(roomId: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf) return;
+    // Strictly single-room exclusivity: switching rooms stops previous live room first!
+    if (this.liveRoomId && this.liveRoomId !== roomId) {
+      this.stopAllLive(true);
+    }
+    this.stopLiveCamera(false);
+    this.liveRoomId = roomId;
+    this.pendingLiveOffer = null;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: this.liveCamFacing },
+          width: { ideal: 640 },
+          height: { ideal: 360 },
+        },
+        audio: false,
+      });
+      this.liveCamStream = stream;
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.srcObject = stream;
+      await v.play();
+      this.liveCamVideoEl = v;
+      this.liveCamCanvas = document.createElement('canvas');
+      this.liveCamSending = true;
+      this.showToast('실시간 카메라 전송 시작');
+      this.pumpLiveCameraFrame(roomId);
+    } catch {
+      this.stopLiveCamera(false);
+      this.showToast('카메라 권한을 허용해 주세요');
+    }
+  }
+
+  private pumpLiveCameraFrame(roomId: string) {
+    if (!this.liveCamSending || this.liveRoomId !== roomId) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    const v = this.liveCamVideoEl;
+    const c = this.liveCamCanvas;
+    if (!room || !v || !c || !room.secretB64) return;
+
+    const isLan = this.isRoomLanNearby(roomId);
+    const isBleOnly = !isLan && this.isRoomBleNearby(roomId) && !this.relayOnline;
+    const targetW = isBleOnly ? 240 : isLan ? 560 : 420;
+    const quality = isBleOnly ? 0.36 : isLan ? 0.56 : 0.46;
+    const intervalMs = isBleOnly ? 1100 : isLan ? 150 : 320;
+
+    const runStep = async () => {
+      if (!this.liveCamSending || this.liveRoomId !== roomId) return;
+      try {
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+          const scale = Math.min(1, targetW / v.videoWidth);
+          const w = Math.max(160, Math.round(v.videoWidth * scale));
+          const h = Math.max(90, Math.round(v.videoHeight * scale));
+          if (c.width !== w || c.height !== h) {
+            c.width = w;
+            c.height = h;
+          }
+          const ctx = c.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(v, 0, 0, w, h);
+            const webp = c.toDataURL('image/webp', quality);
+            const dataUrl = webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', quality);
+            const mime = dataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+            const frameB64 = dataUrl.split(',')[1] || '';
+            this.liveSelfFrame = dataUrl;
+            if (frameB64) {
+              const blob = await sealLiveFrame(room.secretB64, room.mailboxId, this.myDeviceId, {
+                kind: 'live_cam',
+                senderId: this.myDeviceId,
+                senderName: this.myAlias || '나',
+                ts: Date.now(),
+                frameB64,
+                mime,
+                w,
+                h,
+              });
+              this.deliverLiveBlob(room, blob);
+            }
+          }
+        }
+      } catch {}
+      if (this.liveCamSending && this.liveRoomId === roomId) {
+        this.liveCamTimer = setTimeout(() => this.pumpLiveCameraFrame(roomId), intervalMs);
+      }
+    };
+    runStep();
+  }
+
+  async flipLiveCamera() {
+    if (!this.liveCamSending || !this.liveRoomId) return;
+    const rid = this.liveRoomId;
+    this.liveCamFacing = this.liveCamFacing === 'environment' ? 'user' : 'environment';
+    await this.startLiveCamera(rid);
+  }
+
+  stopLiveCamera(sendSignal = true) {
+    const rid = this.liveRoomId;
+    const wasSending = this.liveCamSending;
+    this.liveCamSending = false;
+    if (this.liveCamTimer) { clearTimeout(this.liveCamTimer); this.liveCamTimer = null; }
+    if (this.liveCamStream) {
+      for (const tr of this.liveCamStream.getTracks()) {
+        try { tr.stop(); } catch {}
+      }
+      this.liveCamStream = null;
+    }
+    this.liveCamVideoEl = null;
+    this.liveCamCanvas = null;
+    this.liveSelfFrame = '';
+    if (sendSignal && wasSending && rid) {
+      this.sendLiveStopSignal(rid, 'cam').catch(() => {});
+    }
+    if (!this.liveGpsSending && !this.livePeerFrame && !this.livePeerLoc) {
+      this.liveRoomId = '';
+    }
+  }
+
+  startLiveGps(roomId: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      this.showToast('이 기기에서 GPS 위치를 사용할 수 없습니다');
+      return;
+    }
+    if (this.liveRoomId && this.liveRoomId !== roomId) {
+      this.stopAllLive(true);
+    }
+    this.stopLiveGps(false);
+    this.liveRoomId = roomId;
+    this.pendingLiveOffer = null;
+    this.liveGpsSending = true;
+    this.lastGpsSentAt = 0;
+    this.showToast('실시간 위치 공유 시작');
+
+    const pushPos = async (pos: GeolocationPosition) => {
+      if (!this.liveGpsSending || this.liveRoomId !== roomId) return;
+      const now = Date.now();
+      const loc = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        acc: pos.coords.accuracy || 0,
+        speed: pos.coords.speed,
+        heading: pos.coords.heading,
+        ts: now,
+      };
+      this.liveSelfLoc = loc;
+      if (now - this.lastGpsSentAt < 2200) return;
+      this.lastGpsSentAt = now;
+      const rm = this.rooms.find((r) => r.id === roomId);
+      if (!rm || !rm.secretB64) return;
+      try {
+        const blob = await sealLiveFrame(rm.secretB64, rm.mailboxId, this.myDeviceId, {
+          kind: 'live_loc',
+          senderId: this.myDeviceId,
+          senderName: this.myAlias || '나',
+          ts: now,
+          lat: loc.lat,
+          lon: loc.lon,
+          acc: loc.acc,
+          speed: loc.speed,
+          heading: loc.heading,
+        });
+        this.deliverLiveBlob(rm, blob);
+      } catch {}
+    };
+
+    try {
+      this.liveGpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => { pushPos(pos); },
+        () => {
+          this.stopLiveGps(false);
+          this.showToast('위치 권한을 허용해 주세요');
+        },
+        { enableHighAccuracy: true, maximumAge: 1500, timeout: 15000 }
+      );
+    } catch {
+      this.stopLiveGps(false);
+      this.showToast('GPS 시작 실패');
+    }
+  }
+
+  stopLiveGps(sendSignal = true) {
+    const rid = this.liveRoomId;
+    const wasSending = this.liveGpsSending;
+    this.liveGpsSending = false;
+    if (this.liveGpsWatchId !== null) {
+      try { navigator.geolocation?.clearWatch(this.liveGpsWatchId); } catch {}
+      this.liveGpsWatchId = null;
+    }
+    this.liveSelfLoc = null;
+    if (sendSignal && wasSending && rid) {
+      this.sendLiveStopSignal(rid, 'gps').catch(() => {});
+    }
+    if (!this.liveCamSending && !this.livePeerFrame && !this.livePeerLoc) {
+      this.liveRoomId = '';
+    }
+  }
+
+  acceptLiveReceive(roomId: string) {
+    if (this.liveRoomId && this.liveRoomId !== roomId) {
+      this.stopAllLive(true);
+    }
+    this.liveRoomId = roomId;
+    this.pendingLiveOffer = null;
+    this.showToast('실시간 수신이 허용되었습니다');
+  }
+
+  declineLiveReceive() {
+    this.pendingLiveOffer = null;
+  }
+
+  stopAllLive(sendSignal = true) {
+    const rid = this.liveRoomId;
+    const hadAny = this.liveCamSending || this.liveGpsSending;
+    this.stopLiveCamera(false);
+    this.stopLiveGps(false);
+    this.livePeerFrame = null;
+    this.livePeerLoc = null;
+    this.pendingLiveOffer = null;
+    this.liveRoomId = '';
+    if (sendSignal && hadAny && rid) {
+      this.sendLiveStopSignal(rid, 'all').catch(() => {});
+    }
   }
 
   private openRoomFromNotification(roomId: string) {
@@ -1643,6 +1931,52 @@ class GroundTalkStore {
 
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || !room.secretB64) return;
+
+    // Fast-path: Ephemeral Live Camera / GPS Telemetry (GTL., 0B Disk, 0 Ratchet Drift, Single-Room Only!)
+    if (isLiveTelemetryBlob(blob)) {
+      const live = await openLiveFrame(room.secretB64, room.mailboxId, blob);
+      if (!live || live.senderId === this.myDeviceId) return;
+      if (live.kind === 'live_stop') {
+        if (this.livePeerFrame?.roomId === roomId && (live.media === 'cam' || live.media === 'all')) {
+          this.livePeerFrame = null;
+        }
+        if (this.livePeerLoc?.roomId === roomId && (live.media === 'gps' || live.media === 'all')) {
+          this.livePeerLoc = null;
+        }
+        if (this.pendingLiveOffer?.roomId === roomId) this.pendingLiveOffer = null;
+        return;
+      }
+      if (this.liveRoomId !== roomId) {
+        this.pendingLiveOffer = {
+          roomId,
+          senderName: live.senderName || room.name,
+          kind: live.kind === 'live_cam' ? 'cam' : 'gps',
+          ts: live.ts || Date.now(),
+        };
+        return;
+      }
+      if (live.kind === 'live_cam' && live.frameB64) {
+        this.livePeerFrame = {
+          roomId,
+          dataUrl: `data:${live.mime || 'image/jpeg'};base64,${live.frameB64}`,
+          senderName: live.senderName || room.name,
+          ts: live.ts || Date.now(),
+        };
+      } else if (live.kind === 'live_loc' && typeof live.lat === 'number' && typeof live.lon === 'number') {
+        this.livePeerLoc = {
+          roomId,
+          lat: live.lat,
+          lon: live.lon,
+          acc: live.acc || 0,
+          speed: live.speed ?? null,
+          heading: live.heading ?? null,
+          senderName: live.senderName || room.name,
+          ts: live.ts || Date.now(),
+        };
+      }
+      return;
+    }
+
     const opened = await openRatchetEnvelope<TalkWirePayload>(room.secretB64, room.mailboxId, room.ratchetRecv, blob);
     if (!opened) return;
     const { payload, senderId, nextRecvState } = opened;

@@ -42,6 +42,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -96,6 +97,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private var currentSubMode: String = "idle" // "idle" | "host" | "reader"
     private var nfcLockedHandled: Boolean = false
     private var pendingCameraPermReq: PermissionRequest? = null
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
     private var pendingDeepLinkPcCode: String? = null
     private var pendingOpenRoomId: String? = null
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
@@ -122,7 +125,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 370
+        private const val CURRENT_APK_VERSION_CODE = 390
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -130,6 +133,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val REQ_KEYGUARD_UNLOCK = 9403
         private const val REQ_NOTIF = 9404
         private const val REQ_BLE = 9405
+        private const val REQ_LOCATION = 9406
     }
 
     @Volatile private var lastUpdateCheckMs = 0L
@@ -203,6 +207,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.setGeolocationEnabled(true)
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.setSupportZoom(false)
@@ -225,6 +230,28 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
                         } else {
                             request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                        }
+                    }
+                }
+
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?
+                ) {
+                    if (origin == null || callback == null) return
+                    runOnUiThread {
+                        val hasLoc = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (hasLoc) {
+                            callback.invoke(origin, true, false)
+                        } else {
+                            pendingGeoOrigin = origin
+                            pendingGeoCallback = callback
+                            requestPermissions(
+                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                                REQ_LOCATION
+                            )
                         }
                     }
                 }
@@ -883,6 +910,15 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 } else {
                     req.deny()
                 }
+            }
+        } else if (requestCode == REQ_LOCATION) {
+            val orig = pendingGeoOrigin
+            val cb = pendingGeoCallback
+            pendingGeoOrigin = null
+            pendingGeoCallback = null
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (orig != null && cb != null) {
+                cb.invoke(orig, granted, false)
             }
         } else if (requestCode == REQ_NOTIF || requestCode == REQ_BLE) {
             bleMesh?.let { m ->

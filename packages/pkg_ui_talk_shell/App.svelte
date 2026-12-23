@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.7.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.9.0-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -492,6 +492,12 @@
                         <span class="truncate">{room.name}</span>
                         {#if isSelfRoom}
                           <span class="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">나</span>
+                        {/if}
+                        {#if !talk.isPcMirrorMode && talk.liveRoomId === room.id && (talk.liveCamSending || talk.liveGpsSending || talk.livePeerFrame?.roomId === room.id || talk.livePeerLoc?.roomId === room.id)}
+                          <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">
+                            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500"></span>
+                            <span>LIVE</span>
+                          </span>
                         {/if}
                         {#if isLockedRoom}
                           <TalkIcons name="lock" size={12} class="shrink-0 text-slate-400" />
