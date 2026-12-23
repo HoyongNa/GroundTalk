@@ -72,6 +72,8 @@ check('GT-09', 'Hardware StrongBox Vault + FLAG_SECURE + Biometric + NFC silent 
   ktTxt.includes('FLAG_READER_NO_PLATFORM_SOUNDS') &&
   ktTxt.includes('FLAG_SECURE') &&
   ktTxt.includes('BiometricPrompt') &&
+  ktTxt.includes('openSecuritySettings') &&
+  ktTxt.includes('purgeStaleOtaOnApkUpgrade') &&
   ktTxt.includes('groundtalk_vault_kek_v1') &&
   ktTxt.includes('ACTION_MANAGE_UNKNOWN_APP_SOURCES') &&
   ktTxt.includes('getAppVersionCode') &&

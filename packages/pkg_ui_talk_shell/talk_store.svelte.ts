@@ -207,6 +207,7 @@ interface NativeBridge {
   getPrivacyScreen?: () => boolean;
   setPrivacyScreen?: (enabled: boolean) => void;
   canUseBiometric?: () => boolean;
+  openSecuritySettings?: () => void;
   requestBiometricUnlock?: () => void;
 }
 
@@ -371,8 +372,10 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Biometric Lock, PC Away Lock, Hardware Vault)
+  appVersion = '3.4.1';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
+  hasNativeBiometricBridge = $state<boolean>(false);
   biometricLockEnabled = $state<boolean>(false);
   appLocked = $state<boolean>(false);
   privacyVeil = $state<boolean>(false);
@@ -762,6 +765,7 @@ class GroundTalkStore {
     const native = this.getNative();
     if (native) {
       try { this.privacyScreen = native.getPrivacyScreen ? Boolean(native.getPrivacyScreen()) : true; } catch {}
+      this.hasNativeBiometricBridge = typeof native.canUseBiometric === 'function';
       try { this.canUseBiometric = Boolean(native.canUseBiometric?.()); } catch {}
       try { this.parseBleStatus(native.getBleStatus?.()); } catch {}
       try { this.parseBleNearby(native.getNearbyBleRooms?.()); } catch {}
@@ -879,6 +883,22 @@ class GroundTalkStore {
           }
           if (this.isChatViewOpen && this.activeRoomId) {
             this.getNative()?.clearRoomNotification?.(this.activeRoomId);
+          }
+          // Re-check device lock capability on resume (e.g. right after user sets fingerprint/PIN in Settings!)
+          const n = this.getNative();
+          if (n && typeof n.canUseBiometric === 'function') {
+            this.hasNativeBiometricBridge = true;
+            try {
+              const nowSecure = Boolean(n.canUseBiometric());
+              const wasSecure = this.canUseBiometric;
+              this.canUseBiometric = nowSecure;
+              if (!wasSecure && nowSecure) {
+                const stored = localStorage.getItem(BIO_LOCK_STORAGE);
+                if (stored !== '0') this.biometricLockEnabled = true;
+              } else if (!nowSecure) {
+                this.biometricLockEnabled = false;
+              }
+            } catch {}
           }
           this.checkPersistentUpdateStatus().catch(() => {});
           this.sweepExpiredMessages();
@@ -1102,12 +1122,23 @@ class GroundTalkStore {
   }
 
   setBiometricLock(enabled: boolean) {
+    const native = this.getNative();
+    if (!native || typeof native.canUseBiometric !== 'function') {
+      this.showToast('상단 업데이트(v3.4.1)를 적용하면 지문 잠금을 사용할 수 있습니다', 3600);
+      this.checkPersistentUpdateStatus().catch(() => {});
+      return;
+    }
+    try { this.canUseBiometric = Boolean(native.canUseBiometric()); } catch {}
     if (!this.canUseBiometric) {
-      this.showToast('기기 잠금(지문·PIN)이 설정되어 있지 않습니다');
+      this.showToast('휴대폰 설정에서 지문 또는 화면 잠금을 먼저 등록해 주세요', 3600);
+      if (native.openSecuritySettings) {
+        this.markExternalPicker();
+        native.openSecuritySettings();
+      }
       return;
     }
     this.pendingBioAction = enabled ? 'enable' : 'disable';
-    this.getNative()?.requestBiometricUnlock?.();
+    native.requestBiometricUnlock?.();
   }
 
   requestBiometricUnlock() {

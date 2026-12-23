@@ -118,7 +118,7 @@
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
-  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.4.0-android.apk';
+  let apkUrl = 'https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.4.1-android.apk';
 
   function openRoom(id: string) {
     if (suppressNextClick) { suppressNextClick = false; return; }
@@ -361,39 +361,52 @@
                 </span>
               </button>
 
-              {#if talk.canUseBiometric}
-                <button
-                  type="button"
-                  onclick={() => talk.setBiometricLock(!talk.biometricLockEnabled)}
-                  class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
-                  style="border: var(--gt-px) solid var(--gt-line);"
-                >
-                  <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
-                    <TalkIcons name="lock" size={15} />
-                    <span>대화방 지문 잠금</span>
-                  </span>
+              <button
+                type="button"
+                onclick={() => talk.setBiometricLock(!talk.biometricLockEnabled)}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                  <TalkIcons name="lock" size={15} />
+                  <span>대화방 지문 잠금</span>
+                </span>
+                {#if !talk.hasNativeBiometricBridge}
+                  <span class="text-[11.5px] font-bold text-amber-600">업데이트 필요</span>
+                {:else if !talk.canUseBiometric}
+                  <span class="text-[11.5px] font-bold text-zinc-400">기기잠금 설정</span>
+                {:else}
                   <span class={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${talk.biometricLockEnabled ? 'bg-[#111113] justify-end' : 'bg-zinc-300 justify-start'}`}>
                     <span class="h-4 w-4 rounded-full bg-white shadow-sm"></span>
                   </span>
-                </button>
-              {/if}
+                {/if}
+              </button>
 
-              {#if talk.bleStatus.supported}
-                <button
-                  type="button"
-                  onclick={() => { if (!talk.bleStatus.permitted) talk.requestBlePermission(); }}
-                  class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
-                  style="border: var(--gt-px) solid var(--gt-line);"
-                >
-                  <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
-                    <TalkIcons name="bluetooth" size={15} class={talk.bleStatus.active ? 'text-blue-600' : ''} />
-                    <span>블루투스 직통</span>
-                  </span>
-                  <span class={`text-[11.5px] font-bold ${talk.bleStatus.active ? 'text-blue-600' : 'text-zinc-400'}`}>
-                    {!talk.bleStatus.permitted ? '권한 허용' : talk.bleStatus.active ? '자동 활성' : '블루투스 꺼짐'}
-                  </span>
-                </button>
-              {/if}
+              <button
+                type="button"
+                onclick={() => {
+                  if (!talk.bleStatus.supported && !talk.bleStatus.permitted) {
+                    talk.showToast('상단 업데이트(v3.4.1)를 적용하면 블루투스 직통을 사용할 수 있습니다', 3600);
+                    talk.checkPersistentUpdateStatus().catch(() => {});
+                  } else if (!talk.bleStatus.permitted) {
+                    talk.requestBlePermission();
+                  }
+                }}
+                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-left"
+                style="border: var(--gt-px) solid var(--gt-line);"
+              >
+                <span class="flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                  <TalkIcons name="bluetooth" size={15} class={talk.bleStatus.active ? 'text-blue-600' : ''} />
+                  <span>블루투스 직통</span>
+                </span>
+                <span class={`text-[11.5px] font-bold ${talk.bleStatus.active ? 'text-blue-600' : 'text-zinc-400'}`}>
+                  {!talk.bleStatus.supported ? '업데이트 필요' : !talk.bleStatus.permitted ? '권한 허용' : talk.bleStatus.active ? '자동 활성' : '블루투스 꺼짐'}
+                </span>
+              </button>
+
+              <div class="pt-1 text-right font-mono text-[10.5px] text-zinc-400">
+                GroundTalk v{talk.appVersion}
+              </div>
             </div>
           {/if}
         {:else}

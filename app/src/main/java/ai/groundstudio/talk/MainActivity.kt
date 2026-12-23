@@ -122,7 +122,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 340
+        private const val CURRENT_APK_VERSION_CODE = 341
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -180,6 +180,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
         extractDeepLinkPcCode(intent)
         extractOpenRoomIntent(intent)
+        purgeStaleOtaOnApkUpgrade()
         ensureMessageNotificationChannel()
         bleMesh = GroundTalkBleMesh(
             context = applicationContext,
@@ -245,6 +246,18 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             }
             addJavascriptInterface(GroundTalkBridge(), "GroundTalkNative")
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    val s = uri.toString()
+                    if (uri.host != ASSET_HOST && (s.endsWith(".apk") || s.contains("/releases/latest/download/"))) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {}
+                        return true
+                    }
+                    return false
+                }
+
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     val uri = request.url ?: return null
                     if (uri.host == ASSET_HOST) {
@@ -317,6 +330,27 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
         restoreCachedPendingApkState()
         checkAutoUpdateAsync(force = true)
+    }
+
+    private fun purgeStaleOtaOnApkUpgrade() {
+        try {
+            val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
+            val prevInstalled = prefs.getInt("installed_apk_code", 0)
+            if (prevInstalled != CURRENT_APK_VERSION_CODE) {
+                File(filesDir, "ota_ui").deleteRecursively()
+                File(filesDir, "ota_ui_stage").deleteRecursively()
+                File(filesDir, "ota_ui_old").deleteRecursively()
+                val cachedApk = File(File(cacheDir, "share"), "GroundTalk-update.apk")
+                if (cachedApk.exists()) cachedApk.delete()
+                prefs.edit()
+                    .putInt("installed_apk_code", CURRENT_APK_VERSION_CODE)
+                    .remove("ui_hash")
+                    .remove("ui_ver")
+                    .remove("pending_apk_code")
+                    .remove("pending_apk_ver")
+                    .apply()
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun restoreCachedPendingApkState() {
@@ -1136,22 +1170,37 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                             notifyBiometricResult(true)
                         }
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                            notifyBiometricResult(false)
+                            if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
+                                errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT ||
+                                errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE
+                            ) {
+                                launchKeyguardCredentialFallback()
+                            } else {
+                                notifyBiometricResult(false)
+                            }
                         }
                     })
                     return@runOnUiThread
                 }
-                val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
-                @Suppress("DEPRECATION")
-                val intent = km?.createConfirmDeviceCredentialIntent("GroundTalk 잠금 해제", "본인 인증 후 대화를 열람합니다")
-                if (intent != null) {
-                    startActivityForResult(intent, REQ_KEYGUARD_UNLOCK)
-                } else {
-                    notifyBiometricResult(true)
-                }
+                launchKeyguardCredentialFallback()
             } catch (_: Throwable) {
+                launchKeyguardCredentialFallback()
+            }
+        }
+    }
+
+    private fun launchKeyguardCredentialFallback() {
+        try {
+            val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+            @Suppress("DEPRECATION")
+            val intent = km?.createConfirmDeviceCredentialIntent("GroundTalk 잠금 해제", "본인 인증 후 대화를 열람합니다")
+            if (intent != null) {
+                startActivityForResult(intent, REQ_KEYGUARD_UNLOCK)
+            } else {
                 notifyBiometricResult(false)
             }
+        } catch (_: Throwable) {
+            notifyBiometricResult(false)
         }
     }
 
@@ -1453,6 +1502,18 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 km?.isDeviceSecure == true
             } catch (_: Throwable) {
                 false
+            }
+        }
+
+        @JavascriptInterface
+        fun openSecuritySettings() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Throwable) {}
             }
         }
 
