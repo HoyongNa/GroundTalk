@@ -563,86 +563,66 @@
 
         {#if !talk.isPcMirrorMode}
           {#if !isSelfRoom}
-            <div class="gt-hairline-t my-1.5 space-y-1.5 px-2.5 pt-2 pb-1">
-              <div class="text-[11px] font-bold text-slate-400">내 센서공유 (카메라 · 음성 · GPS)</div>
-              <button
-                type="button"
-                onclick={() => {
-                  showRoomMenu = false;
-                  if (talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'earpiece') {
-                    talk.stopLiveAudio(true);
-                  } else {
-                    talk.startLiveAudio(room.id, 'earpiece');
-                  }
-                }}
-                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
-                style="border: var(--gt-px) solid var(--gt-line);"
-              >
-                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
-                  <TalkIcons name="phone" size={14} class={talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'earpiece' ? 'text-emerald-600' : ''} />
-                  <span>전화 모드 (수화기)</span>
-                </span>
-                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'earpiece' ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'}`}>
-                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onclick={() => {
-                  showRoomMenu = false;
-                  if (talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'speaker') {
-                    talk.stopLiveAudio(true);
-                  } else {
-                    talk.startLiveAudio(room.id, 'speaker');
-                  }
-                }}
-                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
-                style="border: var(--gt-px) solid var(--gt-line);"
-              >
-                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
-                  <TalkIcons name="mic" size={14} class={talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'speaker' ? 'text-blue-600' : ''} />
-                  <span>스피커 음성 (센서공유)</span>
-                </span>
-                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'speaker' ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'}`}>
-                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onclick={() => {
-                  showRoomMenu = false;
-                  if (talk.liveCamSending && talk.liveRoomId === room.id) talk.stopLiveCamera(true);
-                  else talk.startLiveCamera(room.id);
-                }}
-                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
-                style="border: var(--gt-px) solid var(--gt-line);"
-              >
-                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
-                  <TalkIcons name="video" size={14} class={talk.liveCamSending && talk.liveRoomId === room.id ? 'text-rose-500' : ''} />
-                  <span>실시간 카메라 (영상 톡)</span>
-                </span>
-                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveCamSending && talk.liveRoomId === room.id ? 'bg-rose-500 justify-end' : 'bg-slate-300 justify-start'}`}>
-                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onclick={() => {
-                  showRoomMenu = false;
-                  if (talk.liveGpsSending && talk.liveRoomId === room.id) talk.stopLiveGps(true);
-                  else talk.startLiveGps(room.id);
-                }}
-                class="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-2.5 py-2 text-left"
-                style="border: var(--gt-px) solid var(--gt-line);"
-              >
-                <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
-                  <TalkIcons name="pin" size={14} class={talk.liveGpsSending && talk.liveRoomId === room.id ? 'text-sky-600' : ''} />
-                  <span>실시간 위치 (GPS)</span>
-                </span>
-                <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveGpsSending && talk.liveRoomId === room.id ? 'bg-sky-500 justify-end' : 'bg-slate-300 justify-start'}`}>
-                  <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
-                </span>
-              </button>
+            {@const menuAudOn = talk.liveAudioSending && talk.liveRoomId === room.id}
+            {@const menuCamOn = talk.liveCamSending && talk.liveRoomId === room.id}
+            {@const menuGpsOn = talk.liveGpsSending && talk.liveRoomId === room.id}
+            <div class="gt-hairline-t my-1.5 px-2.5 pt-2.5 pb-1">
+              <div class="mb-2 text-[11px] font-bold text-slate-400">센서공유</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => {
+                    showRoomMenu = false;
+                    if (menuAudOn) talk.stopLiveAudio(true);
+                    else talk.startLiveAudio(room.id, talk.liveAudioMode);
+                  }}
+                  class={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[12px] font-semibold transition active:scale-95 ${menuAudOn ? 'bg-emerald-600 text-white shadow-[0_2px_8px_rgba(5,150,105,0.25)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+                  style={menuAudOn ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+                >
+                  <TalkIcons name="mic" size={16} />
+                  <span>음성</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => {
+                    showRoomMenu = false;
+                    if (menuCamOn) talk.stopLiveCamera(true);
+                    else talk.startLiveCamera(room.id);
+                  }}
+                  class={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[12px] font-semibold transition active:scale-95 ${menuCamOn ? 'bg-rose-500 text-white shadow-[0_2px_8px_rgba(244,63,94,0.25)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+                  style={menuCamOn ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+                >
+                  <TalkIcons name="video" size={16} />
+                  <span>카메라</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => {
+                    showRoomMenu = false;
+                    if (menuGpsOn) talk.stopLiveGps(true);
+                    else talk.startLiveGps(room.id);
+                  }}
+                  class={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[12px] font-semibold transition active:scale-95 ${menuGpsOn ? 'bg-sky-500 text-white shadow-[0_2px_8px_rgba(14,165,233,0.25)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+                  style={menuGpsOn ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+                >
+                  <TalkIcons name="pin" size={16} />
+                  <span>GPS</span>
+                </button>
+              </div>
+              {#if menuAudOn || hasAnyAudioEnabled}
+                <div class="mt-2 grid grid-cols-2 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+                  <button
+                    type="button"
+                    onclick={() => talk.setLiveAudioMode('earpiece')}
+                    class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${talk.liveAudioMode === 'earpiece' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+                  >수화기</button>
+                  <button
+                    type="button"
+                    onclick={() => talk.setLiveAudioMode('speaker')}
+                    class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${talk.liveAudioMode === 'speaker' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+                  >스피커</button>
+                </div>
+              {/if}
             </div>
           {/if}
 
@@ -713,7 +693,7 @@
               style={myCamOn ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
             >
               <TalkIcons name="video" size={12} />
-              <span>영상</span>
+              <span>카메라</span>
             </button>
             <button
               type="button"

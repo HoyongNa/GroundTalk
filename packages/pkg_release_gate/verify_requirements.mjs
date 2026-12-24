@@ -149,8 +149,9 @@ check('GT-15', '1:1 & Multi-Party E2E Live Video Talk & Map-Free Pure GPS Coordi
   manifestTxt.includes('ACCESS_COARSE_LOCATION') &&
   fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/LiveTacticalStage.svelte')) &&
   jsTxt.includes('GTL.2.') &&
-  jsTxt.includes('실시간 카메라 (영상 톡)') &&
-  jsTxt.includes('실시간 위치 (GPS)') &&
+  jsTxt.includes('센서공유') &&
+  jsTxt.includes('카메라') &&
+  jsTxt.includes('GPS') &&
   jsTxt.includes('좌표 복사') &&
   !jsTxt.includes('xdworld.vworld.kr') &&
   !jsTxt.includes('tile.openstreetmap.org'));
@@ -171,8 +172,8 @@ check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off v
   jsTxt.includes('startLiveAudio') &&
   jsTxt.includes('setLiveAudioMode') &&
   jsTxt.includes('live_aud') &&
-  jsTxt.includes('전화 모드 (수화기)') &&
-  jsTxt.includes('스피커 음성 (센서공유)') &&
+  jsTxt.includes('수화기') &&
+  jsTxt.includes('스피커') &&
   jsTxt.includes('센서공유') &&
   cryptoSrc.includes('encodeMuLawChunk') &&
   cryptoSrc.includes('decodeMuLawChunk'));
