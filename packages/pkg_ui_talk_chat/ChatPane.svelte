@@ -22,7 +22,13 @@
   let draft = $state('');
   let showEmoticons = $state(false);
   let showRoomMenu = $state(false);
+  let showBgSheet = $state(false);
+  let msgAction = $state<{ id: string; text: string; mode: 'actions' | 'font' } | null>(null);
   let editingName = $state(false);
+  let bgPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let bgPressStart = { x: 0, y: 0 };
+  let msgPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let msgPressStart = { x: 0, y: 0 };
   let nameDraft = $state('');
   let splitContainerEl = $state<HTMLDivElement | null>(null);
   let splitterRef = $state<{ glideTo: (r: number, v?: number) => void } | null>(null);
@@ -109,6 +115,8 @@
 
   onMount(() => {
     talk.chatBackHandler = () => {
+      if (msgAction) { msgAction = null; return true; }
+      if (showBgSheet) { showBgSheet = false; return true; }
       if (showRoomMenu) { showRoomMenu = false; return true; }
       if (editingName) { editingName = false; return true; }
       if (showEmoticons) { showEmoticons = false; return true; }
@@ -117,6 +125,8 @@
     };
     return () => {
       talk.chatBackHandler = null;
+      cancelBottomBgPress();
+      cancelMsgPress();
     };
   });
 
@@ -154,9 +164,81 @@
     void room?.id;
     editingName = false;
     showRoomMenu = false;
+    showBgSheet = false;
+    msgAction = null;
     showEmoticons = false;
     showLiveMatrix = false;
   });
+
+  function openBgSheet(slot: 'top' | 'bottom') {
+    showRoomMenu = false;
+    msgAction = null;
+    bgEditSlot = slot;
+    showBgSheet = true;
+  }
+
+  function openMsgAction(id: string, text: string, mode: 'actions' | 'font' = 'actions') {
+    showRoomMenu = false;
+    showBgSheet = false;
+    msgAction = { id, text, mode };
+  }
+
+  function cancelBottomBgPress() {
+    if (bgPressTimer) { clearTimeout(bgPressTimer); bgPressTimer = null; }
+  }
+
+  function onBottomBgPointerDown(e: PointerEvent) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement | null)?.closest('[data-msg-bubble], button, a, input, textarea')) return;
+    cancelBottomBgPress();
+    bgPressStart = { x: e.clientX, y: e.clientY };
+    bgPressTimer = setTimeout(() => {
+      bgPressTimer = null;
+      try { navigator.vibrate?.(16); } catch {}
+      openBgSheet('bottom');
+    }, 460);
+  }
+
+  function onBottomBgPointerMove(e: PointerEvent) {
+    if (!bgPressTimer) return;
+    if (Math.hypot(e.clientX - bgPressStart.x, e.clientY - bgPressStart.y) > 10) cancelBottomBgPress();
+  }
+
+  function onBottomBgContextMenu(e: MouseEvent) {
+    if ((e.target as HTMLElement | null)?.closest('[data-msg-bubble], button, a, input, textarea')) return;
+    e.preventDefault();
+    cancelBottomBgPress();
+    openBgSheet('bottom');
+  }
+
+  function cancelMsgPress() {
+    if (msgPressTimer) { clearTimeout(msgPressTimer); msgPressTimer = null; }
+  }
+
+  function onMsgPointerDown(e: PointerEvent, id: string, text: string) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement | null)?.closest('a, button')) return;
+    cancelMsgPress();
+    cancelBottomBgPress();
+    msgPressStart = { x: e.clientX, y: e.clientY };
+    msgPressTimer = setTimeout(() => {
+      msgPressTimer = null;
+      try { navigator.vibrate?.(16); } catch {}
+      openMsgAction(id, text, 'actions');
+    }, 460);
+  }
+
+  function onMsgPointerMove(e: PointerEvent) {
+    if (!msgPressTimer) return;
+    if (Math.hypot(e.clientX - msgPressStart.x, e.clientY - msgPressStart.y) > 10) cancelMsgPress();
+  }
+
+  function onMsgContextMenu(e: MouseEvent, id: string, text: string) {
+    if ((e.target as HTMLElement | null)?.closest('a, button')) return;
+    e.preventDefault();
+    cancelMsgPress();
+    openMsgAction(id, text, 'actions');
+  }
 
   $effect(() => {
     if (!hasAnyAudioEnabled) return;
@@ -526,84 +608,6 @@
           {/if}
         {/if}
 
-        <!-- Per-Room Shared Top & Bottom Background Picker (Anyone in Room Can Change!) -->
-        <div class={`${!talk.isPcMirrorMode ? 'gt-hairline-t mt-1.5 pt-2.5' : ''} px-2.5 pb-1`}>
-          <div class="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
-            <button
-              type="button"
-              onclick={() => { bgEditSlot = 'top'; }}
-              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'top' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
-            >상단 배경</button>
-            <button
-              type="button"
-              onclick={() => { bgEditSlot = 'bottom'; }}
-              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'bottom' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
-            >하단 배경</button>
-          </div>
-
-          <div class="flex items-center justify-between gap-1.5 py-1">
-            {#each ROOM_BG_PRESETS as p}
-              {@const selected = (!p.color && !currentSlotBg) || (currentSlotBg?.kind === 'color' && currentSlotBg.value === p.color)}
-              <button
-                type="button"
-                title={p.label}
-                aria-label={`${bgEditSlot === 'top' ? '상단' : '하단'} 배경 ${p.label}`}
-                onclick={() => { talk.setRoomBackgroundColor(room.id, bgEditSlot, p.color); }}
-                class={`h-7 w-7 cursor-pointer rounded-full transition active:scale-90 ${selected ? 'ring-2 ring-[#111113] ring-offset-2' : 'hover:scale-105'}`}
-                style={`background-color: ${p.color || (bgEditSlot === 'top' ? '#f7f7f9' : '#ffffff')}; border: var(--gt-px) solid var(--gt-line-strong);`}
-              ></button>
-            {/each}
-          </div>
-
-          <button
-            type="button"
-            onclick={() => { talk.markExternalPicker(); bgPhotoInputEl?.click(); }}
-            class="mt-2 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
-            style="border: var(--gt-px) solid var(--gt-line-strong);"
-          >
-            <TalkIcons name="photo" size={13} />
-            <span>{bgEditSlot === 'top' ? '상단 사진 배경' : '하단 사진 배경'}</span>
-          </button>
-        </div>
-
-        <!-- Per-Room Typography (Font Size & Cognitive Font — Personal Per-Room Setting) -->
-        <div class="gt-hairline-t mt-1.5 px-2.5 pt-2.5 pb-1">
-          <div class="mb-1.5 flex items-center justify-between">
-            <span class="text-[11px] font-bold text-slate-400">이 방 글자 크기 · 글꼴</span>
-            {#if hasCustomTypo}
-              <button
-                type="button"
-                onclick={() => talk.setRoomTypography(room.id, { fontScale: null, fontFamily: null })}
-                class="cursor-pointer rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-600 hover:bg-blue-50"
-              >기본값</button>
-            {/if}
-          </div>
-          <div class="mb-2 grid grid-cols-3 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
-            {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}
-              <button
-                type="button"
-                onclick={() => talk.setRoomTypography(room.id, { fontScale: sz.id as FontScaleLevel })}
-                class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${effFontScale === sz.id ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
-              >{sz.lbl}</button>
-            {/each}
-          </div>
-          <div class="space-y-0.5">
-            {#each COGNITIVE_FONTS as f}
-              <button
-                type="button"
-                onclick={() => talk.setRoomTypography(room.id, { fontFamily: f.id })}
-                style={`font-family: ${f.family}; letter-spacing: ${f.letterSpacing};`}
-                class={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${effFontFamily === f.id ? 'bg-[var(--gt-surface)] font-bold text-[#111113]' : 'text-zinc-600 hover:bg-[var(--gt-surface)]/60'}`}
-              >
-                <span>{f.label}</span>
-                {#if effFontFamily === f.id}
-                  <TalkIcons name="check" size={13} class="text-[#111113]" />
-                {/if}
-              </button>
-            {/each}
-          </div>
-        </div>
-
         {#if !talk.isPcMirrorMode}
           {#if !isSelfRoom}
             {@const menuAudOn = talk.liveAudioSending && talk.liveRoomId === room.id}
@@ -857,13 +861,14 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Photos, Files, 4-Screen Video Conference & GroundBus Map Behind the Curtain -->
+      <!-- Backdrop Layer (z-10): Photos, Files, 4-Screen Video Conference & Pure GPS Behind the Curtain -->
       <PhotoBgStage
         roomId={room.id}
         heightPx={mediaHeightPx}
         {containerHeight}
         {mediaItems}
         topBg={room.topBg || null}
+        onLongPressBg={() => openBgSheet('top')}
         onPickFile={() => {
           if (room && talk.openFastPhotoPicker(room.id)) return;
           talk.markExternalPicker();
@@ -876,7 +881,16 @@
         {#if isPhotoBottom}
           <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
         {/if}
-        <div bind:this={scrollEl} class="relative z-10 min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          bind:this={scrollEl}
+          onpointerdown={onBottomBgPointerDown}
+          onpointermove={onBottomBgPointerMove}
+          onpointerup={cancelBottomBgPress}
+          onpointercancel={cancelBottomBgPress}
+          oncontextmenu={onBottomBgContextMenu}
+          class="relative z-10 min-h-0 flex-1 overflow-y-auto px-4 sm:px-6"
+        >
           <div
             class="flex min-h-full flex-col justify-end space-y-2.5 pb-4"
             style={`padding-top: ${Math.max(140, Math.round(containerHeight * 0.56))}px;`}
@@ -884,10 +898,17 @@
             {#each textItems as m (m.id)}
               {@const sticker = findEmoticon(m.stickerId)}
               {#if isSelfRoom && !sticker}
-                <!-- Notion-Style Personal Memo Block (1-Tap Copy, Interactive Checkboxes, Delete, Phone<->PC Sync) -->
+                <!-- Notion-Style Personal Memo Block (1-Tap Copy, Font, Interactive Checkboxes, Delete, Phone<->PC Sync) -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class={`group w-full rounded-2xl px-4 py-3 transition ${isDarkBottom ? 'bg-white/10 text-white' : 'bg-white/95 text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.04)]'}`}
-                  style={isDarkBottom ? 'border: var(--gt-px) solid rgba(255,255,255,0.12);' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+                  data-msg-bubble="1"
+                  onpointerdown={(e) => onMsgPointerDown(e, m.id, m.text)}
+                  onpointermove={onMsgPointerMove}
+                  onpointerup={cancelMsgPress}
+                  onpointercancel={cancelMsgPress}
+                  oncontextmenu={(e) => onMsgContextMenu(e, m.id, m.text)}
+                  class={`group w-full select-none rounded-2xl px-4 py-3 transition ${isDarkBottom ? 'bg-white/10 text-white' : 'bg-white/95 text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.04)]'}`}
+                  style={isDarkBottom ? 'border: var(--gt-px) solid rgba(255,255,255,0.12); -webkit-touch-callout: none;' : 'border: var(--gt-px) solid var(--gt-line-strong); -webkit-touch-callout: none;'}
                 >
                   <div class="space-y-1">
                     {#each m.text.split('\n') as rawLine, li}
@@ -930,6 +951,11 @@
                       </button>
                       <button
                         type="button"
+                        onclick={() => openMsgAction(m.id, m.text, 'font')}
+                        class="inline-flex h-6 cursor-pointer items-center rounded-lg px-2 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >글꼴</button>
+                      <button
+                        type="button"
                         onclick={() => talk.deleteMessage(room.id, m.id)}
                         class="inline-flex h-6 cursor-pointer items-center rounded-lg px-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                         aria-label="메모 삭제"
@@ -954,7 +980,17 @@
                     <span class="mt-1.5 text-[14px] font-semibold tracking-tight">{sticker.caption}</span>
                   </div>
                 {:else}
-                  <div class={`gt-msg-text max-w-[84%] px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}>
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    data-msg-bubble="1"
+                    onpointerdown={(e) => onMsgPointerDown(e, m.id, m.text)}
+                    onpointermove={onMsgPointerMove}
+                    onpointerup={cancelMsgPress}
+                    onpointercancel={cancelMsgPress}
+                    oncontextmenu={(e) => onMsgContextMenu(e, m.id, m.text)}
+                    style="-webkit-touch-callout: none;"
+                    class={`gt-msg-text max-w-[84%] select-none px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}
+                  >
                     {#each splitTextLinks(m.text) as seg}
                       {#if seg.isUrl}
                         <a
@@ -989,6 +1025,141 @@
         onChangeRatio={(r) => { splitRatio = r; }}
       />
     </div>
+
+    {#if showBgSheet}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4 backdrop-blur-[1px]" onclick={(e) => e.target === e.currentTarget && (showBgSheet = false)}>
+        <div class="gt-sheet w-full max-w-[276px] p-3.5">
+          <div class="mb-2.5 flex items-center justify-between">
+            <span class="text-[12px] font-bold text-slate-500">배경 변경</span>
+            <button
+              type="button"
+              onclick={() => { showBgSheet = false; }}
+              aria-label="닫기"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
+            >
+              <TalkIcons name="close" size={13} />
+            </button>
+          </div>
+          <div class="mb-2.5 grid grid-cols-2 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+            <button
+              type="button"
+              onclick={() => { bgEditSlot = 'top'; }}
+              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'top' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+            >상단 배경</button>
+            <button
+              type="button"
+              onclick={() => { bgEditSlot = 'bottom'; }}
+              class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${bgEditSlot === 'bottom' ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+            >하단 배경</button>
+          </div>
+          <div class="flex items-center justify-between gap-1.5 py-1.5">
+            {#each ROOM_BG_PRESETS as p}
+              {@const selected = (!p.color && !currentSlotBg) || (currentSlotBg?.kind === 'color' && currentSlotBg.value === p.color)}
+              <button
+                type="button"
+                title={p.label}
+                aria-label={`${bgEditSlot === 'top' ? '상단' : '하단'} 배경 ${p.label}`}
+                onclick={() => { talk.setRoomBackgroundColor(room.id, bgEditSlot, p.color); showBgSheet = false; }}
+                class={`h-8 w-8 cursor-pointer rounded-full transition active:scale-90 ${selected ? 'ring-2 ring-[#111113] ring-offset-2' : 'hover:scale-105'}`}
+                style={`background-color: ${p.color || (bgEditSlot === 'top' ? '#f7f7f9' : '#ffffff')}; border: var(--gt-px) solid var(--gt-line-strong);`}
+              ></button>
+            {/each}
+          </div>
+          <button
+            type="button"
+            onclick={() => { showBgSheet = false; talk.markExternalPicker(); bgPhotoInputEl?.click(); }}
+            class="mt-2.5 flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12.5px] font-semibold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >
+            <TalkIcons name="photo" size={14} />
+            <span>{bgEditSlot === 'top' ? '상단 사진 배경' : '하단 사진 배경'}</span>
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    {#if msgAction}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4 backdrop-blur-[1px]" onclick={(e) => e.target === e.currentTarget && (msgAction = null)}>
+        {#if msgAction.mode === 'actions'}
+          <div class="gt-sheet flex items-center gap-1.5 rounded-2xl p-2">
+            <button
+              type="button"
+              onclick={() => { copyNoteText(msgAction!.text); msgAction = null; }}
+              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
+            >
+              <TalkIcons name="copy" size={15} />
+              <span>복사</span>
+            </button>
+            <div class="h-5 w-px bg-slate-200"></div>
+            <button
+              type="button"
+              onclick={() => { if (msgAction) msgAction = { ...msgAction, mode: 'font' }; }}
+              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
+            >
+              <span class="font-serif text-[15px] font-bold leading-none">가</span>
+              <span>글꼴</span>
+            </button>
+            {#if isSelfRoom}
+              <div class="h-5 w-px bg-slate-200"></div>
+              <button
+                type="button"
+                onclick={() => { const mid = msgAction!.id; msgAction = null; talk.deleteMessage(room.id, mid); }}
+                class="inline-flex h-10 cursor-pointer items-center gap-1 rounded-xl px-3.5 text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50 active:scale-95"
+              >삭제</button>
+            {/if}
+          </div>
+        {:else}
+          <div class="gt-sheet w-full max-w-[276px] p-3.5">
+            <div class="mb-2 flex items-center justify-between">
+              <span class="text-[12px] font-bold text-slate-500">이 방 글자 크기 · 글꼴</span>
+              <div class="flex items-center gap-1.5">
+                {#if hasCustomTypo}
+                  <button
+                    type="button"
+                    onclick={() => talk.setRoomTypography(room.id, { fontScale: null, fontFamily: null })}
+                    class="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50"
+                  >기본값</button>
+                {/if}
+                <button
+                  type="button"
+                  onclick={() => { msgAction = null; }}
+                  aria-label="닫기"
+                  class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
+                >
+                  <TalkIcons name="close" size={13} />
+                </button>
+              </div>
+            </div>
+            <div class="mb-2.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--gt-surface)] p-1" style="border: var(--gt-px) solid var(--gt-line);">
+              {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}
+                <button
+                  type="button"
+                  onclick={() => talk.setRoomTypography(room.id, { fontScale: sz.id as FontScaleLevel })}
+                  class={`h-7 cursor-pointer rounded-lg text-[11.5px] font-bold transition ${effFontScale === sz.id ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.09)]' : 'text-zinc-500 hover:text-[#111113]'}`}
+                >{sz.lbl}</button>
+              {/each}
+            </div>
+            <div class="space-y-0.5">
+              {#each COGNITIVE_FONTS as f}
+                <button
+                  type="button"
+                  onclick={() => talk.setRoomTypography(room.id, { fontFamily: f.id })}
+                  style={`font-family: ${f.family}; letter-spacing: ${f.letterSpacing};`}
+                  class={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition ${effFontFamily === f.id ? 'bg-[var(--gt-surface)] font-bold text-[#111113]' : 'text-zinc-600 hover:bg-[var(--gt-surface)]/60'}`}
+                >
+                  <span>{f.label}</span>
+                  {#if effFontFamily === f.id}
+                    <TalkIcons name="check" size={14} class="text-[#111113]" />
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
 
     {#if showEmoticons}
       <div class="gt-hairline-t shrink-0 bg-[var(--gt-surface)] px-3 py-3">

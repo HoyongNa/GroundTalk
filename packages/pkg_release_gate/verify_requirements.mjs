@@ -177,11 +177,14 @@ check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off v
   jsTxt.includes('센서공유') &&
   cryptoSrc.includes('encodeMuLawChunk') &&
   cryptoSrc.includes('decodeMuLawChunk'));
-check('GT-18', 'Per-Room Font Size & Cognitive Font Override (이 방 글자 크기 · 글꼴, local encrypted vault + PC mirror)',
+check('GT-18', 'Direct-Manipulation Per-Room Typography (Long-Press Message -> 복사 · 글꼴) & Background Picker (Long-Press Background -> 상단/하단 배경)',
   jsTxt.includes('setRoomTypography') &&
   jsTxt.includes('--gt-msg-size:') &&
   jsTxt.includes('이 방 글자 크기 · 글꼴') &&
-  chatPaneSrc.includes('buildTypographyCssVars'));
+  jsTxt.includes('배경 변경') &&
+  chatPaneSrc.includes('buildTypographyCssVars') &&
+  chatPaneSrc.includes('openBgSheet') &&
+  chatPaneSrc.includes('openMsgAction'));
 check('GT-19', 'Login-Free Direct P2P 4-Screen Video Conference + Multi-Peer LAN Mesh + 4-Slot AudioMixer + Per-Person Signal Enable Matrix',
   lanKtTxt.includes('ConcurrentHashMap<String, ConcurrentHashMap<String, LanPeer>>') &&
   ktTxt.includes('playPeerRawVoiceMuLaw') &&

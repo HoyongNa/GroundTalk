@@ -12,8 +12,43 @@
     mediaItems: TalkMessage[];
     topBg?: RoomBgConfig | null;
     onPickFile: () => void;
+    onLongPressBg?: () => void;
   }
-  let { roomId, heightPx, containerHeight, mediaItems, topBg = null, onPickFile }: Props = $props();
+  let { roomId, heightPx, containerHeight, mediaItems, topBg = null, onPickFile, onLongPressBg }: Props = $props();
+
+  let bgPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let bgPressStart = { x: 0, y: 0 };
+
+  function cancelTopBgPress() {
+    if (bgPressTimer) { clearTimeout(bgPressTimer); bgPressTimer = null; }
+  }
+
+  function onTopBgPointerDown(e: PointerEvent) {
+    if (!onLongPressBg || e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement | null)?.closest('button, a, img, input')) return;
+    cancelTopBgPress();
+    bgPressStart = { x: e.clientX, y: e.clientY };
+    bgPressTimer = setTimeout(() => {
+      bgPressTimer = null;
+      try { navigator.vibrate?.(16); } catch {}
+      onLongPressBg();
+    }, 460);
+  }
+
+  function onTopBgPointerMove(e: PointerEvent) {
+    if (!bgPressTimer) return;
+    if (Math.hypot(e.clientX - bgPressStart.x, e.clientY - bgPressStart.y) > 10) {
+      cancelTopBgPress();
+    }
+  }
+
+  function onTopBgContextMenu(e: MouseEvent) {
+    if (!onLongPressBg) return;
+    if ((e.target as HTMLElement | null)?.closest('button, a, img, input')) return;
+    e.preventDefault();
+    cancelTopBgPress();
+    onLongPressBg();
+  }
 
   let hasLiveOverlay = $derived(
     !talk.isPcMirrorMode && (
@@ -68,9 +103,15 @@
 </script>
 
 <!-- 3. OUT: Backdrop Media, Files & Live Conference Stage Behind the Rising Chat Curtain (z-10) -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <section
   style={sectionStyle()}
-  class="absolute inset-0 z-10 flex flex-col overflow-hidden bg-[var(--gt-surface)]"
+  onpointerdown={onTopBgPointerDown}
+  onpointermove={onTopBgPointerMove}
+  onpointerup={cancelTopBgPress}
+  onpointercancel={cancelTopBgPress}
+  oncontextmenu={onTopBgContextMenu}
+  class="absolute inset-0 z-10 flex select-none flex-col overflow-hidden bg-[var(--gt-surface)]"
 >
   {#if isPhotoBg}
     <div class="pointer-events-none absolute inset-0 bg-white/38 backdrop-blur-[1px]"></div>
