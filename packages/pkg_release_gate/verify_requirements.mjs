@@ -325,6 +325,23 @@ check('GT-29', 'Always-On Service-Owned Auto-Discovery BLE & LAN Mesh (No App Op
   bleKtTxt.includes('onBluetoothStateChanged') &&
   ktTxt.includes('flushPendingOfflineLocalBlobs') &&
   !ktTxt.includes('bleMesh?.stop()'));
+const ptyCTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/cpp/gs_talk_pty.c'), 'utf8');
+const ptyKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkPtyShell.kt'), 'utf8');
+const selfTermTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfTerminalStage.svelte'), 'utf8');
+const aiOrchTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/talk_ai_orchestrator.ts'), 'utf8');
+const chatSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_chat/ChatPane.svelte'), 'utf8');
+check('GT-30', 'My Memo Built-In C11 POSIX PTY Terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + Peer-Lang AI Translation + Clean Input',
+  ptyCTxt.includes('/dev/ptmx') &&
+  ptyKtTxt.includes('GroundTalkPtyShell') &&
+  ptyKtTxt.includes('callOfficialAiApi') &&
+  selfTermTxt.includes('orchestrate') &&
+  selfTermTxt.includes('gemini') &&
+  selfTermTxt.includes('claude') &&
+  selfTermTxt.includes('openai') &&
+  aiOrchTxt.includes('runAiOrchestration') &&
+  aiOrchTxt.includes('isShellCommandText') &&
+  chatSvelteTxt.includes('SelfTerminalStage') &&
+  !chatSvelteTxt.includes('메모, 할 일(- [ ]), 링크 또는 파일...'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

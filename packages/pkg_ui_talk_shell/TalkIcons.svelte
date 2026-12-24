@@ -31,7 +31,14 @@
     | 'mic'
     | 'mic_off'
     | 'volume'
-    | 'phone';
+    | 'phone'
+    | 'terminal'
+    | 'agy'
+    | 'gemini'
+    | 'claude'
+    | 'openai'
+    | 'orchestrate'
+    | 'key';
 
   interface Props {
     name: IconName;
@@ -195,5 +202,43 @@
 {:else if name === 'phone'}
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
     <path d="M6.6 3.5h3.1l1.4 4.1-2 1.7a12.8 12.8 0 005.6 5.6l1.7-2 4.1 1.4v3.1a2 2 0 01-2.1 2A16.5 16.5 0 014.6 5.6a2 2 0 012-2.1z" />
+  </svg>
+{:else if name === 'terminal'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="M7.5 9.5L10.5 12l-3 2.5M12.5 15h4" />
+  </svg>
+{:else if name === 'agy'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <path d="M12 3l7.5 16-4.2-2.2L12 19l-3.3-2.2L4.5 19 12 3z" />
+    <circle cx="12" cy="11.5" r="1.6" fill="currentColor" stroke="none" />
+  </svg>
+{:else if name === 'gemini'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" class={cls}>
+    <path d="M12 2.5c1.1 5.2 4.3 8.4 9.5 9.5-5.2 1.1-8.4 4.3-9.5 9.5-1.1-5.2-4.3-8.4-9.5-9.5 5.2-1.1 8.4-4.3 9.5-9.5z" />
+  </svg>
+{:else if name === 'claude'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class={cls}>
+    <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" />
+    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+  </svg>
+{:else if name === 'openai'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <polygon points="12,3 19.8,7.5 19.8,16.5 12,21 4.2,16.5 4.2,7.5" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 3v6M19.8 7.5l-5.2 3M19.8 16.5l-5.2-3M12 21v-6M4.2 16.5l5.2-3M4.2 7.5l5.2 3" />
+  </svg>
+{:else if name === 'orchestrate'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <circle cx="12" cy="5.5" r="2.3" />
+    <circle cx="5.5" cy="17.5" r="2.3" />
+    <circle cx="18.5" cy="17.5" r="2.3" />
+    <circle cx="12" cy="13" r="2" fill="currentColor" stroke="none" />
+    <path d="M12 7.8V11M7.3 16.3L10.3 14M16.7 16.3L13.7 14" />
+  </svg>
+{:else if name === 'key'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={cls}>
+    <circle cx="8" cy="12" r="4" />
+    <path d="M12 12h9M17.5 12v3M20.5 12v2.2" />
   </svg>
 {/if}

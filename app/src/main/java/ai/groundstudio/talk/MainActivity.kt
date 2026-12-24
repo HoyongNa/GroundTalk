@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 429
+        private const val CURRENT_APK_VERSION_CODE = 430
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -186,6 +186,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private val largeLanBlobSeq = AtomicInteger(1)
     private var bleMesh: GroundTalkBleMesh? = null
     private var lanDirect: GroundTalkLanDirect? = null
+    private var ptyShell: GroundTalkPtyShell? = null
     private var perfHintSession: Any? = null
     private var peakRefreshHz: Float = 60f
 
@@ -246,6 +247,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         GroundTalkBgService.uiLocalTxAckListener = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
         lanDirect?.start(foreground = true)
         bleMesh?.start(foreground = true)
+        ptyShell = GroundTalkPtyShell(applicationContext) { chunk ->
+            val qChunk = JSONObject.quote(chunk)
+            runOnUiThread {
+                if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("window.__gtOnPtyOutput && window.__gtOnPtyOutput($qChunk)", null)
+                }
+            }
+        }
         if (GroundTalkBgService.hasPersistedRooms(applicationContext)) {
             GroundTalkBgService.ensureMeshServiceRunning(applicationContext)
         }
@@ -1690,6 +1699,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         if (GroundTalkBgService.hasPersistedRooms(applicationContext)) {
             GroundTalkBgService.startWatching(applicationContext)
         }
+        try { ptyShell?.stop() } catch (_: Throwable) {}
+        ptyShell = null
         try { ttsEngine?.stop(); ttsEngine?.shutdown() } catch (_: Throwable) {}
         ttsEngine = null
         ttsReady = false
@@ -2297,6 +2308,71 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun requestBiometricUnlock() {
             launchBiometricUnlock()
+        }
+
+        @JavascriptInterface
+        fun ptyStart(rows: Int, cols: Int): Boolean {
+            return ptyShell?.startIfNeeded(rows.coerceIn(8, 120), cols.coerceIn(24, 240)) == true
+        }
+
+        @JavascriptInterface
+        fun ptyWrite(text: String?, newline: Boolean): Boolean {
+            if (text == null) return false
+            return ptyShell?.writeInput(text, newline) == true
+        }
+
+        @JavascriptInterface
+        fun ptyCtrlC(): Boolean = ptyShell?.sendCtrlC() == true
+
+        @JavascriptInterface
+        fun ptyResize(rows: Int, cols: Int) {
+            ptyShell?.resize(rows, cols)
+        }
+
+        @JavascriptInterface
+        fun ptySnapshot(): String = ptyShell?.getSnapshot() ?: ""
+
+        @JavascriptInterface
+        fun ptyClear() {
+            ptyShell?.clearBuffer()
+        }
+
+        @JavascriptInterface
+        fun agyBridgeProbe(): Boolean = ptyShell?.probeLocalAgyBridge() == true
+
+        @JavascriptInterface
+        fun agyBridgeSnapshot(): String = ptyShell?.fetchLocalAgySnapshot() ?: "{\"ok\":false}"
+
+        @JavascriptInterface
+        fun agyBridgeSend(text: String?, newline: Boolean): Boolean {
+            if (text == null) return false
+            return ptyShell?.sendLocalAgyInput(text, newline) == true
+        }
+
+        @JavascriptInterface
+        fun agyBridgeCtrlC(): Boolean = ptyShell?.sendLocalAgyCtrlC() == true
+
+        @JavascriptInterface
+        fun aiCallHttpsAsync(reqId: String?, urlStr: String?, headersJson: String?, bodyJson: String?): Boolean {
+            val rid = (reqId ?: "").trim()
+            val url = (urlStr ?: "").trim()
+            if (rid.isEmpty() || url.isEmpty()) return false
+            val shell = ptyShell ?: return false
+            Thread({
+                TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
+                val resJson = shell.callOfficialAiApi(url, headersJson ?: "{}", bodyJson ?: "{}")
+                val qId = JSONObject.quote(rid)
+                val qRes = JSONObject.quote(resJson)
+                runOnUiThread {
+                    if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.__gtOnAiApiResult && window.__gtOnAiApiResult($qId, $qRes)", null)
+                    }
+                }
+            }, "gt-ai-https").apply {
+                isDaemon = true
+                start()
+            }
+            return true
         }
     }
 }

@@ -1,0 +1,346 @@
+// GroundTalk v3.26.0 — Built-In Terminal & Multi-AI Orchestration Controller
+// Supports:
+//   - Built-in C11 POSIX PTY Shell (`shell`)
+//   - Local Ground Studio / `agy` Bridge (`agy`, auto-connects 127.0.0.1:8760 or CLI)
+//   - Google Gemini (`gemini`), Anthropic Claude (`claude`), OpenAI / Codex (`openai`)
+//   - Multi-AI Orchestration (`orchestrate`: fan-out 1 prompt across selected AIs + terminal execution)
+//   - Automatic peer-language translation for natural-language AI prompts while passing shell commands verbatim!
+
+export type AiToolId = 'shell' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate';
+export type AiProviderId = 'agy' | 'gemini' | 'claude' | 'openai';
+
+export interface AiKeyVault {
+  geminiKey: string;
+  claudeKey: string;
+  openaiKey: string;
+  geminiModel: string;
+  claudeModel: string;
+  openaiModel: string;
+}
+
+export interface AiOrchResult {
+  provider: AiProviderId;
+  label: string;
+  ok: boolean;
+  text: string;
+  commands: string[];
+}
+
+export interface NativePtyBridge {
+  ptyStart?: (rows: number, cols: number) => boolean;
+  ptyWrite?: (text: string, newline: boolean) => boolean;
+  ptyCtrlC?: () => boolean;
+  ptyResize?: (rows: number, cols: number) => void;
+  ptySnapshot?: () => string;
+  ptyClear?: () => void;
+  agyBridgeProbe?: () => boolean;
+  agyBridgeSnapshot?: () => string;
+  agyBridgeSend?: (text: string, newline: boolean) => boolean;
+  agyBridgeCtrlC?: () => boolean;
+  aiCallHttpsAsync?: (reqId: string, urlStr: string, headersJson: string, bodyJson: string) => boolean;
+}
+
+const KEYS_STORAGE_ID = 'gt_self_ai_keys_v1';
+const ORCH_SET_STORAGE_ID = 'gt_self_ai_orch_v1';
+
+const DEFAULT_KEYS: AiKeyVault = {
+  geminiKey: '',
+  claudeKey: '',
+  openaiKey: '',
+  geminiModel: 'gemini-2.5-flash',
+  claudeModel: 'claude-sonnet-4-20250514',
+  openaiModel: 'gpt-4o-mini',
+};
+
+const SHELL_CMD_PREFIXES = new Set([
+  'ls', 'cd', 'pwd', 'cat', 'echo', 'mkdir', 'rm', 'rmdir', 'cp', 'mv', 'touch', 'chmod', 'chown',
+  'grep', 'egrep', 'fgrep', 'find', 'sed', 'awk', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr',
+  'ps', 'top', 'kill', 'df', 'du', 'free', 'uname', 'id', 'whoami', 'date', 'env', 'export', 'set',
+  'unset', 'which', 'clear', 'exit', 'history', 'ping', 'ip', 'ifconfig', 'netstat', 'curl', 'wget',
+  'tar', 'gzip', 'gunzip', 'unzip', 'zip', 'sha256sum', 'base64', 'getprop', 'pm', 'am', 'logcat',
+  'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'clang', 'gcc', 'make', 'cmake',
+  'sh', 'bash', 'zsh', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false',
+]);
+
+export function getNativePtyBridge(): NativePtyBridge | null {
+  if (typeof window === 'undefined') return null;
+  const n = (window as unknown as { GroundTalkNative?: NativePtyBridge }).GroundTalkNative;
+  return n && typeof n.ptyWrite === 'function' ? n : null;
+}
+
+export function loadAiKeyVault(): AiKeyVault {
+  try {
+    const raw = localStorage.getItem(KEYS_STORAGE_ID);
+    if (!raw) return { ...DEFAULT_KEYS };
+    const parsed = JSON.parse(raw) as Partial<AiKeyVault>;
+    return {
+      geminiKey: String(parsed.geminiKey || '').trim(),
+      claudeKey: String(parsed.claudeKey || '').trim(),
+      openaiKey: String(parsed.openaiKey || '').trim(),
+      geminiModel: String(parsed.geminiModel || DEFAULT_KEYS.geminiModel).trim() || DEFAULT_KEYS.geminiModel,
+      claudeModel: String(parsed.claudeModel || DEFAULT_KEYS.claudeModel).trim() || DEFAULT_KEYS.claudeModel,
+      openaiModel: String(parsed.openaiModel || DEFAULT_KEYS.openaiModel).trim() || DEFAULT_KEYS.openaiModel,
+    };
+  } catch {
+    return { ...DEFAULT_KEYS };
+  }
+}
+
+export function saveAiKeyVault(vault: AiKeyVault): void {
+  try {
+    localStorage.setItem(KEYS_STORAGE_ID, JSON.stringify(vault));
+  } catch {}
+}
+
+export function loadOrchProviders(): AiProviderId[] {
+  try {
+    const raw = localStorage.getItem(ORCH_SET_STORAGE_ID);
+    if (!raw) return ['agy', 'gemini', 'claude', 'openai'];
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      const valid = arr.filter((x): x is AiProviderId =>
+        x === 'agy' || x === 'gemini' || x === 'claude' || x === 'openai'
+      );
+      if (valid.length > 0) return valid;
+    }
+  } catch {}
+  return ['agy', 'gemini', 'claude', 'openai'];
+}
+
+export function saveOrchProviders(list: AiProviderId[]): void {
+  try {
+    localStorage.setItem(ORCH_SET_STORAGE_ID, JSON.stringify(list));
+  } catch {}
+}
+
+/** Detects whether user text is a raw shell/CLI command vs natural language prompt */
+export function isShellCommandText(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  if (s.startsWith('/') || s.startsWith('./') || s.startsWith('../') || s.startsWith('~/') || s.startsWith('$ ')) {
+    return true;
+  }
+  const first = s.split(/\s+/)[0].toLowerCase();
+  if (SHELL_CMD_PREFIXES.has(first)) return true;
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return true;
+  if (/[|;&><`]/.test(s) && !/[\uAC00-\uD7A3]/.test(s)) return true;
+  return false;
+}
+
+/** Strips ANSI escape sequences for crisp high-contrast terminal display */
+export function stripAnsiSequences(raw: string): string {
+  return raw
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '');
+}
+
+/** Extracts runnable bash/sh command blocks from an AI response */
+export function extractShellCommands(md: string): string[] {
+  const cmds: string[] = [];
+  const re = /```(?:sh|bash|shell|zsh)?\n([\s\S]*?)```/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(md)) !== null) {
+    const block = m[1].trim();
+    if (block && block.length <= 1200) cmds.push(block);
+  }
+  return cmds.slice(0, 4);
+}
+
+const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
+let aiCallbackHooked = false;
+let aiReqSeq = 0;
+
+function ensureAiCallbackHook(): void {
+  if (aiCallbackHooked || typeof window === 'undefined') return;
+  aiCallbackHooked = true;
+  (window as unknown as Record<string, unknown>).__gtOnAiApiResult = (reqId: string, jsonStr: string) => {
+    const cb = pendingAiCalls.get(reqId);
+    if (!cb) return;
+    pendingAiCalls.delete(reqId);
+    try {
+      cb(JSON.parse(jsonStr) as { ok: boolean; status?: number; body?: string; error?: string });
+    } catch {
+      cb({ ok: false, error: 'parse_error' });
+    }
+  };
+}
+
+async function postHttpsAi(
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>
+): Promise<{ ok: boolean; status?: number; body?: string; error?: string }> {
+  const native = getNativePtyBridge();
+  if (native?.aiCallHttpsAsync) {
+    ensureAiCallbackHook();
+    const reqId = `ai_${Date.now()}_${++aiReqSeq}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingAiCalls.delete(reqId);
+        resolve({ ok: false, error: 'timeout' });
+      }, 48_000);
+      pendingAiCalls.set(reqId, (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      });
+      const ok = native.aiCallHttpsAsync?.(reqId, url, JSON.stringify(headers), JSON.stringify(body));
+      if (!ok) {
+        clearTimeout(timer);
+        pendingAiCalls.delete(reqId);
+        resolve({ ok: false, error: 'native_bridge_unavailable' });
+      }
+    });
+  }
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    const txt = await resp.text();
+    return { ok: resp.ok, status: resp.status, body: txt };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+const SYSTEM_DEV_PROMPT =
+  'You are an AI engineering assistant embedded inside GroundTalk My Memo terminal on Android. ' +
+  'Be concise, direct, and technical. When proposing terminal commands, wrap them in ```sh ... ``` code blocks.';
+
+export async function invokeSingleAiProvider(
+  provider: AiProviderId,
+  prompt: string,
+  vault: AiKeyVault,
+  agyBridgeOnline: boolean
+): Promise<AiOrchResult> {
+  const native = getNativePtyBridge();
+  if (provider === 'agy') {
+    if (agyBridgeOnline && native?.agyBridgeSend) {
+      const sent = native.agyBridgeSend(prompt, true);
+      return {
+        provider: 'agy',
+        label: 'agy',
+        ok: sent,
+        text: sent ? `→ agy 터미널 전송됨: ${prompt}` : 'agy 브리지 전송 실패',
+        commands: [],
+      };
+    }
+    native?.ptyWrite?.(prompt, true);
+    return {
+      provider: 'agy',
+      label: 'agy',
+      ok: true,
+      text: `→ 내장 터미널 전송됨: ${prompt}`,
+      commands: [],
+    };
+  }
+
+  if (provider === 'gemini') {
+    if (!vault.geminiKey) {
+      native?.ptyWrite?.(`gemini`, true);
+      return {
+        provider: 'gemini',
+        label: 'Gemini',
+        ok: false,
+        text: 'Gemini API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+        commands: [],
+      };
+    }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(vault.geminiModel)}:generateContent?key=${encodeURIComponent(vault.geminiKey)}`;
+    const r = await postHttpsAi(url, {}, {
+      systemInstruction: { parts: [{ text: SYSTEM_DEV_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    });
+    if (!r.ok || !r.body) {
+      return { provider: 'gemini', label: 'Gemini', ok: false, text: `Gemini 오류 (${r.status || r.error || 'fail'})`, commands: [] };
+    }
+    try {
+      const j = JSON.parse(r.body);
+      const txt = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
+      return { provider: 'gemini', label: 'Gemini', ok: Boolean(txt), text: txt || '(empty)', commands: extractShellCommands(txt) };
+    } catch {
+      return { provider: 'gemini', label: 'Gemini', ok: false, text: 'Gemini 응답 파싱 실패', commands: [] };
+    }
+  }
+
+  if (provider === 'claude') {
+    if (!vault.claudeKey) {
+      native?.ptyWrite?.(`claude`, true);
+      return {
+        provider: 'claude',
+        label: 'Claude',
+        ok: false,
+        text: 'Claude API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+        commands: [],
+      };
+    }
+    const r = await postHttpsAi(
+      'https://api.anthropic.com/v1/messages',
+      { 'x-api-key': vault.claudeKey, 'anthropic-version': '2023-06-01' },
+      { model: vault.claudeModel, max_tokens: 1024, system: SYSTEM_DEV_PROMPT, messages: [{ role: 'user', content: prompt }] }
+    );
+    if (!r.ok || !r.body) {
+      return { provider: 'claude', label: 'Claude', ok: false, text: `Claude 오류 (${r.status || r.error || 'fail'})`, commands: [] };
+    }
+    try {
+      const j = JSON.parse(r.body);
+      const txt = Array.isArray(j?.content) ? j.content.map((c: { text?: string }) => c.text || '').join('') : '';
+      return { provider: 'claude', label: 'Claude', ok: Boolean(txt), text: txt || '(empty)', commands: extractShellCommands(txt) };
+    } catch {
+      return { provider: 'claude', label: 'Claude', ok: false, text: 'Claude 응답 파싱 실패', commands: [] };
+    }
+  }
+
+  // OpenAI / Codex
+  if (!vault.openaiKey) {
+    native?.ptyWrite?.(`codex`, true);
+    return {
+      provider: 'openai',
+      label: 'OpenAI',
+      ok: false,
+      text: 'OpenAI API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+      commands: [],
+    };
+  }
+  const r = await postHttpsAi(
+    'https://api.openai.com/v1/chat/completions',
+    { Authorization: `Bearer ${vault.openaiKey}` },
+    {
+      model: vault.openaiModel,
+      messages: [
+        { role: 'system', content: SYSTEM_DEV_PROMPT },
+        { role: 'user', content: prompt },
+      ],
+    }
+  );
+  if (!r.ok || !r.body) {
+    return { provider: 'openai', label: 'OpenAI', ok: false, text: `OpenAI 오류 (${r.status || r.error || 'fail'})`, commands: [] };
+  }
+  try {
+    const j = JSON.parse(r.body);
+    const txt = j?.choices?.[0]?.message?.content || '';
+    return { provider: 'openai', label: 'OpenAI', ok: Boolean(txt), text: txt || '(empty)', commands: extractShellCommands(txt) };
+  } catch {
+    return { provider: 'openai', label: 'OpenAI', ok: false, text: 'OpenAI 응답 파싱 실패', commands: [] };
+  }
+}
+
+export async function runAiOrchestration(
+  providers: AiProviderId[],
+  prompt: string,
+  vault: AiKeyVault,
+  agyBridgeOnline: boolean
+): Promise<AiOrchResult[]> {
+  const ready = providers.filter((p) => {
+    if (p === 'agy') return agyBridgeOnline;
+    if (p === 'gemini') return Boolean(vault.geminiKey);
+    if (p === 'claude') return Boolean(vault.claudeKey);
+    if (p === 'openai') return Boolean(vault.openaiKey);
+    return false;
+  });
+  const targets: AiProviderId[] = ready.length > 0 ? ready : [providers[0] || 'agy'];
+  return Promise.all(targets.map((p) => invokeSingleAiProvider(p, prompt, vault, agyBridgeOnline)));
+}

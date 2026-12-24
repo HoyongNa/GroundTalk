@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **18** commits · **36** AI moments
+- **Totals**: **19** commits · **36** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch

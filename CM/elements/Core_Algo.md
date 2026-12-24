@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **10** commits · **22** AI moments
+- **Totals**: **9** commits · **23** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
@@ -15,10 +15,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 01:02 `ea3bc5d` — GroundTalk v2.3.0: separate room photos/files (top 50%) from text/emoticons (bottom 50%) with 120Hz Ruckig+acados center splitter
 - [[Daily/2026-12-23|2026-12-23]] 00:54 `5c1b600` — GroundTalk v2.2.0: 50:50 Ruckig+acados center splitter, auto-pin photos to top stage, zoomable PhotoLightbox, native Share/Export, Android IME/status insets fix
 - [[Daily/2026-12-23|2026-12-23]] 00:38 `c1aacd4` — GroundTalk v2.1.0: 120Hz Ruckig+acados WASM top photo background curtain + 2D pan/zoom + E2E file/photo transfer + Android FileChooser
-- [[Daily/2026-12-22|2026-12-22]] 22:54 `9774ae5` — fix(c11): define _GNU_SOURCE for glibc strict -std=c11 CLOCK_MONOTONIC_RAW
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
+  - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was 
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
   - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 18:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **When we created Ground Studio, instead of simply LPF processing user input, we attached an observer to the input, right? Is this applied?**

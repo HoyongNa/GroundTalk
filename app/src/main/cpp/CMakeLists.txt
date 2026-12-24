@@ -3,6 +3,7 @@ project("gs_talk_core" C)
 
 add_library(gs_talk_core SHARED
     talk_jni.c
+    gs_talk_pty.c
     ../../../../packages/pkg_talk_crypto_core/gs_talk_core.c
 )
 

@@ -16,8 +16,21 @@
   } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
+  import SelfTerminalStage from '../pkg_ui_talk_stage/SelfTerminalStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
+  import {
+    extractShellCommands,
+    getNativePtyBridge,
+    invokeSingleAiProvider,
+    isShellCommandText,
+    loadAiKeyVault,
+    loadOrchProviders,
+    runAiOrchestration,
+    type AiKeyVault,
+    type AiProviderId,
+    type AiToolId,
+  } from '../pkg_ui_talk_stage/talk_ai_orchestrator';
 
   interface Props { onBack: () => void; }
   let { onBack }: Props = $props();
@@ -77,6 +90,12 @@
     )
   );
   let showLiveMatrix = $state(false);
+  let selfTerminalMode = $state(true);
+  let selfAiTool = $state<AiToolId>('shell');
+  let selfAgyOnline = $state(false);
+  let selfAiBusy = $state(false);
+  let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
+  let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
   let liveBarVisible = $derived(
     Boolean(room && !talk.isPcMirrorMode && !isSelfRoom && (showLiveMatrix || myOutgoingLive || roomLivePeers.length > 0))
   );
@@ -360,7 +379,82 @@
       await talk.sendStagedAttachments(room.id);
     }
     if (txt) {
-      await talk.sendMessage(txt, room.id);
+      if (isSelfRoom && selfTerminalMode) {
+        await submitSelfTerminalOrAi(txt, room.id);
+      } else {
+        await talk.sendMessage(txt, room.id);
+      }
+    }
+  }
+
+  function runCommandInSelfTerminal(cmd: string) {
+    if (!cmd.trim()) return;
+    selfTerminalMode = true;
+    if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
+    const native = getNativePtyBridge();
+    if (selfAiTool === 'agy' && selfAgyOnline && native?.agyBridgeSend) {
+      native.agyBridgeSend(cmd, true);
+    } else {
+      native?.ptyStart?.(22, 68);
+      native?.ptyWrite?.(cmd, true);
+    }
+  }
+
+  async function submitSelfTerminalOrAi(txt: string, roomId: string) {
+    const clean = txt.trim();
+    const lower = clean.toLowerCase();
+    const native = getNativePtyBridge();
+    if (splitRatio < 0.24) splitterRef?.glideTo(0.5, 0);
+
+    // 1-word AI tool switchers (`agy`, `gemini`, `claude`, `openai`, `codex`)
+    if (lower === 'agy' || lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
+      const targetTool: AiToolId = lower === 'codex' ? 'openai' : (lower as AiToolId);
+      selfAiTool = targetTool;
+      if (targetTool === 'agy' && selfAgyOnline) {
+        await talk.sendMessage(`[agy] 로컬 브리지 연결됨`, roomId);
+        return;
+      }
+      native?.ptyStart?.(22, 68);
+      native?.ptyWrite?.(clean, true);
+      return;
+    }
+
+    // Direct raw shell commands execute verbatim in built-in C11 POSIX PTY at 0ms (never translated!)
+    if (selfAiTool === 'shell' && isShellCommandText(clean)) {
+      native?.ptyStart?.(22, 68);
+      native?.ptyWrite?.(clean, true);
+      return;
+    }
+
+    // Auto-translate natural language into room.peerLang (e.g. Korean -> English) for AI / Terminal input!
+    let effectivePrompt = clean;
+    const curRoom = talk.activeRoom;
+    if (curRoom?.peerLang && curRoom.peerLang !== talk.myLang && !isShellCommandText(clean)) {
+      const tr = await talk.translateText(clean, talk.myLang, curRoom.peerLang);
+      if (tr && tr.trim()) effectivePrompt = tr.trim();
+    }
+
+    await talk.sendMessage(clean, roomId);
+
+    if (selfAiTool === 'shell') {
+      native?.ptyStart?.(22, 68);
+      native?.ptyWrite?.(effectivePrompt, true);
+      return;
+    }
+
+    selfAiBusy = true;
+    try {
+      if (selfAiTool === 'orchestrate') {
+        const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);
+        for (const r of results) {
+          await talk.sendMessage(`[${r.label}]\n${r.text}`, roomId);
+        }
+      } else {
+        const res = await invokeSingleAiProvider(selfAiTool, effectivePrompt, selfAiVault, selfAgyOnline);
+        await talk.sendMessage(`[${res.label}]\n${res.text}`, roomId);
+      }
+    } finally {
+      selfAiBusy = false;
     }
   }
 
@@ -580,7 +674,21 @@
 
       {#if !editingName}
         <div class="flex shrink-0 items-center gap-1">
-          {#if !talk.isPcMirrorMode && !isSelfRoom}
+          {#if !talk.isPcMirrorMode && isSelfRoom}
+            <button
+              type="button"
+              onclick={() => {
+                selfTerminalMode = !selfTerminalMode;
+                if (selfTerminalMode && splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
+              }}
+              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${selfTerminalMode ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.22)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+              style={selfTerminalMode ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+              title="내장 터미널 · AI 오케스트레이션"
+            >
+              <TalkIcons name="terminal" size={13} />
+              <span>터미널</span>
+            </button>
+          {:else if !talk.isPcMirrorMode && !isSelfRoom}
             <button
               type="button"
               onclick={() => { showLiveMatrix = !showLiveMatrix; }}
@@ -934,20 +1042,37 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Photos, Files, 4-Screen Video Conference & Pure GPS Behind the Curtain -->
-      <PhotoBgStage
-        roomId={room.id}
-        heightPx={mediaHeightPx}
-        {containerHeight}
-        {mediaItems}
-        topBg={room.topBg || null}
-        onLongPressBg={() => openBgSheet('top')}
-        onPickFile={() => {
-          if (room && talk.openFastPhotoPicker(room.id)) return;
-          talk.markExternalPicker();
-          photoInputEl?.click();
-        }}
-      />
+      <!-- Backdrop Layer (z-10): Built-In Terminal & Multi-AI Hub in My Memo, or Photos/Video/GPS in Peer Rooms -->
+      {#if isSelfRoom && selfTerminalMode}
+        <SelfTerminalStage
+          heightPx={mediaHeightPx}
+          activeTool={selfAiTool}
+          agyOnline={selfAgyOnline}
+          busy={selfAiBusy}
+          peerLangLabel={peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : ''}
+          onSelectTool={(t) => {
+            selfAiTool = t;
+            if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
+          }}
+          onAgyOnlineChange={(ok) => { selfAgyOnline = ok; }}
+          onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
+          onVaultChange={(v) => { selfAiVault = v; }}
+        />
+      {:else}
+        <PhotoBgStage
+          roomId={room.id}
+          heightPx={mediaHeightPx}
+          {containerHeight}
+          {mediaItems}
+          topBg={room.topBg || null}
+          onLongPressBg={() => openBgSheet('top')}
+          onPickFile={() => {
+            if (room && talk.openFastPhotoPicker(room.id)) return;
+            talk.markExternalPicker();
+            photoInputEl?.click();
+          }}
+        />
+      {/if}
 
       <!-- Rising Chat Curtain Layer (z-20): Dedicated 120Hz GPU Compositor Sheet (0.000px Bubble Shift on Drag!) -->
       <div class={`gt-gpu-curtain absolute inset-0 z-20 flex flex-col overflow-hidden transition-colors duration-300 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
@@ -971,6 +1096,7 @@
             {#each textItems as m (m.id)}
               {@const sticker = findEmoticon(m.stickerId)}
               {#if isSelfRoom && !sticker}
+                {@const noteCmds = extractShellCommands(m.text)}
                 <!-- Notion-Style Personal Memo Block (1-Tap Copy, Font, Interactive Checkboxes, Delete, Phone<->PC Sync) -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
@@ -1042,6 +1168,16 @@
                   <div class="mt-2 flex items-center justify-between pt-1.5" style="border-top: var(--gt-px) solid var(--gt-line);">
                     <span class="text-[10.5px] font-medium text-slate-400">{fmtTime(m.ts)}</span>
                     <div class="flex items-center gap-1">
+                      {#if noteCmds.length > 0}
+                        <button
+                          type="button"
+                          onclick={() => runCommandInSelfTerminal(noteCmds[0])}
+                          class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-100"
+                        >
+                          <TalkIcons name="terminal" size={11} />
+                          <span>실행</span>
+                        </button>
+                      {/if}
                       <button
                         type="button"
                         onclick={() => copyNoteText(m.text)}
@@ -1493,7 +1629,7 @@
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder={stagedItems.length > 0 ? '함께 보낼 메시지 (선택)' : isSelfRoom ? '메모, 할 일(- [ ]), 링크 또는 파일...' : '메시지'}
+          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfTerminalMode ? '입력' : '메모') : '메시지'}
           class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 

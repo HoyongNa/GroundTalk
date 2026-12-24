@@ -36,4 +36,12 @@ object TalkNative {
         pNext: Double, vNext: Double, aNext: Double,
         targetP: Double, dir: Double, pMin: Double, pMax: Double, leadSec: Double
     ): Double
+    external fun ptyCreate(
+        cmd: String, cwd: String, args: Array<String>, env: Array<String>,
+        rows: Int, cols: Int, outPid: IntArray
+    ): Int
+    external fun ptyResize(fd: Int, rows: Int, cols: Int)
+    external fun ptySendSignal(pid: Int, sig: Int)
+    external fun ptyWaitPid(pid: Int): Int
+    external fun ptyCloseFd(fd: Int)
 }

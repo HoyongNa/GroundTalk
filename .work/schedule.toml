@@ -86,6 +86,15 @@ budget_us = 1800
 max_iterations = 1
 compute_target = "gpu_parallel"
 
+[[function_slot]]
+package = "pkg_ui_talk_stage"
+function = "run_ai_orchestration"
+core = 2
+offset_us = 400
+budget_us = 1200
+max_iterations = 8
+compute_target = "cpu"
+
 # 3. Chat Pane & Rising Curtain UI (PRIME core 7 + GPU)
 [[task]]
 name = "pkg_ui_talk_chat"
