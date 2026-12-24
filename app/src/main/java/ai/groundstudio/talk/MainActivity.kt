@@ -138,7 +138,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 424
+        private const val CURRENT_APK_VERSION_CODE = 425
+        // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
+        private const val PINNED_OTA_ECDSA_PUB_B64 =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -177,6 +180,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private val bgWatcherGen = AtomicInteger(0)
     @Volatile private var bgWatcherConn: HttpURLConnection? = null
     private val activeNotifIds = ConcurrentHashMap.newKeySet<Int>()
+    private val pendingLargeLanBlobs = ConcurrentHashMap<String, ByteArray>()
+    private val largeLanBlobSeq = AtomicInteger(1)
     private var bleMesh: GroundTalkBleMesh? = null
     private var lanDirect: GroundTalkLanDirect? = null
 
@@ -225,12 +230,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         bleMesh = GroundTalkBleMesh(
             context = applicationContext,
             onNearbyChanged = { roomIds -> emitBleNearbyToJs(roomIds) },
-            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
+            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) },
+            onLocalTxAck = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
         )
         lanDirect = GroundTalkLanDirect(
             context = applicationContext,
             onNearbyChanged = { roomIds -> emitLanNearbyToJs(roomIds) },
-            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
+            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) },
+            onLocalTxAck = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
         )
         lanDirect?.start(foreground = true)
         requestStartupPermissionsIfNeeded()
@@ -500,6 +507,38 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun verifyOtaManifestSignature(json: JSONObject): Boolean {
+        return try {
+            val sigB64 = json.optString("otaSig", "").trim()
+            if (sigB64.isEmpty()) return false
+            val ver = json.optString("version", "").trim()
+            val apkCode = json.optInt("apkVersionCode", 0)
+            val apkSha = json.optString("apkSha256", "").trim().lowercase(Locale.US)
+            val uiHash = json.optString("uiHash", "").trim()
+            val hashesObj = json.optJSONObject("uiAssetHashes")
+            val pairs = ArrayList<String>()
+            if (hashesObj != null) {
+                val keys = hashesObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    pairs.add("$k=${hashesObj.optString(k, "").trim().lowercase(Locale.US)}")
+                }
+            }
+            pairs.sort()
+            val canonical = "$ver|$apkCode|$apkSha|$uiHash|${pairs.joinToString(",")}"
+            val pubBytes = Base64.decode(PINNED_OTA_ECDSA_PUB_B64, Base64.DEFAULT)
+            val kf = java.security.KeyFactory.getInstance("EC")
+            val pubKey = kf.generatePublic(java.security.spec.X509EncodedKeySpec(pubBytes))
+            val verifier = java.security.Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(pubKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            val sigBytes = Base64.decode(sigB64, Base64.DEFAULT)
+            verifier.verify(sigBytes)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun checkAutoUpdateAsync(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastUpdateCheckMs < 60_000L) {
@@ -521,6 +560,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 val remoteRelay = json.optString("relayUrl", "").trim().trimEnd('/')
                 if (remoteRelay.startsWith("https://")) {
                     bgRelayUrl = remoteRelay
+                    GroundTalkBgService.relayUrl = remoteRelay
+                }
+
+                // SEC-C1: Cryptographically verify pinned ECDSA P-256 manifest signature before ANY OTA or APK update!
+                if (!verifyOtaManifestSignature(json)) {
+                    return@Thread
                 }
 
                 // Tier 1: Silent Instant OTA Web UI Update (Same Origin, Zero APK Reinstall!)
@@ -766,7 +811,34 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun emitLocalTxAckToJs(txId: String, ok: Boolean) {
+        if (txId.isEmpty()) return
+        val qId = JSONObject.quote(txId)
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gtOnLocalTxAck && window.__gtOnLocalTxAck($qId, $ok)", null)
+            }
+        }
+    }
+
     private fun deliverIncomingBleBlob(mailboxId: String, blob: String) {
+        // COM-C6: Stream large LAN blobs (>256 KB) via in-RAM /__lan_blob/<ref> endpoint instead of 192MB JS string OOM!
+        if (blob.length > 262_144) {
+            if (pendingLargeLanBlobs.size >= 4) {
+                val oldest = pendingLargeLanBlobs.keys.firstOrNull()
+                if (oldest != null) pendingLargeLanBlobs.remove(oldest)
+            }
+            val refId = "lb_${System.currentTimeMillis()}_${largeLanBlobSeq.incrementAndGet()}"
+            pendingLargeLanBlobs[refId] = blob.toByteArray(Charsets.UTF_8)
+            val qMb = JSONObject.quote(mailboxId)
+            val qRef = JSONObject.quote(refId)
+            runOnUiThread {
+                if (this::webView.isInitialized) {
+                    webView.evaluateJavascript("window.__gtOnLanBlobRef && window.__gtOnLanBlobRef($qMb, $qRef)", null)
+                }
+            }
+            return
+        }
         // Delegate straight to JS decryption so silent control packets (theme/ttl) and live frames (GTL.)
         // NEVER trigger false "새 메시지가 도착했습니다" notifications, while real messages notify cleanly once!
         val qMb = JSONObject.quote(mailboxId)
@@ -895,104 +967,54 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         } catch (_: Throwable) {}
     }
 
-    private fun startBgMailboxWatcher() {
-        val ids = bgMailboxIdsCsv
-        val base = bgRelayUrl.trimEnd('/')
-        if (ids.isEmpty() || !base.startsWith("http")) return
-        val gen = bgWatcherGen.incrementAndGet()
-        bgWatcherRunning.set(true)
-        Thread({
-            while (bgWatcherRunning.get() && bgWatcherGen.get() == gen && !isActivityForeground) {
-                val curIds = bgMailboxIdsCsv
-                val curBase = bgRelayUrl.trimEnd('/')
-                if (curIds.isEmpty() || !curBase.startsWith("http")) break
-                var conn: HttpURLConnection? = null
-                try {
-                    val seenCsv = synchronized(bgSeenLock) { bgSeenBlobIds.takeLast(96).joinToString(",") }
-                    val sinceCsv = bgMailboxCursors.entries
-                        .filter { it.value > 0L }
-                        .take(64)
-                        .joinToString(",") { "${it.key}:${it.value}" }
-                    val qs = "ids=${URLEncoder.encode(curIds, "UTF-8")}&bg=1" +
-                        (if (sinceCsv.isNotEmpty()) "&since=${URLEncoder.encode(sinceCsv, "UTF-8")}" else "") +
-                        (if (seenCsv.isNotEmpty()) "&seen=${URLEncoder.encode(seenCsv, "UTF-8")}" else "")
-                    conn = (URL("$curBase/api/mailbox/wait?$qs").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 8000
-                        readTimeout = 28000
-                        useCaches = false
+    private fun syncBgServiceState() {
+        GroundTalkBgService.relayUrl = bgRelayUrl
+        GroundTalkBgService.mailboxIdsCsv = bgMailboxIdsCsv
+        GroundTalkBgService.serverBootEpoch = bgServerBootEpoch
+        GroundTalkBgService.roomMeta.clear()
+        GroundTalkBgService.roomMeta.putAll(bgRoomMeta)
+        for ((k, v) in bgMailboxCursors) {
+            val prev = GroundTalkBgService.mailboxCursors[k] ?: 0L
+            if (v > prev) GroundTalkBgService.mailboxCursors[k] = v
+        }
+        synchronized(bgSeenLock) {
+            synchronized(GroundTalkBgService.seenLock) {
+                for (id in bgSeenBlobIds) {
+                    if (!GroundTalkBgService.seenBlobIds.contains(id)) {
+                        GroundTalkBgService.seenBlobIds.addLast(id)
+                        while (GroundTalkBgService.seenBlobIds.size > 128) GroundTalkBgService.seenBlobIds.removeFirst()
                     }
-                    bgWatcherConn = conn
-                    if (conn.responseCode == 200) {
-                        val txt = conn.inputStream.bufferedReader().use { it.readText() }
-                        val json = JSONObject(txt)
-                        val srvEpoch = json.optLong("epoch", 0L)
-                        if (srvEpoch > 0L) {
-                            if (bgServerBootEpoch > 0L && bgServerBootEpoch != srvEpoch) {
-                                bgMailboxCursors.clear()
-                            }
-                            bgServerBootEpoch = srvEpoch
-                        }
-                        val itemsObj = json.optJSONObject("items")
-                        var gotAnyItem = false
-                        if (itemsObj != null && !isActivityForeground) {
-                            val keys = itemsObj.keys()
-                            while (keys.hasNext()) {
-                                val mbId = keys.next()
-                                val arr = itemsObj.optJSONArray(mbId) ?: continue
-                                var freshCount = 0
-                                var maxSeq = bgMailboxCursors[mbId] ?: 0L
-                                for (i in 0 until arr.length()) {
-                                    val entry = arr.optJSONObject(i) ?: continue
-                                    gotAnyItem = true
-                                    val seqVal = entry.optLong("seq", 0L)
-                                    if (seqVal > maxSeq) maxSeq = seqVal
-                                    val blobId = entry.optString("id", "")
-                                    val isSilent = entry.optBoolean("silent", false)
-                                    val blobStr = entry.optString("blob", "")
-                                    if (isSilent || blobStr.startsWith("GTL.")) continue
-                                    if (blobId.isNotEmpty()) {
-                                        val isNew = synchronized(bgSeenLock) {
-                                            if (bgSeenBlobIds.contains(blobId)) false
-                                            else {
-                                                bgSeenBlobIds.addLast(blobId)
-                                                while (bgSeenBlobIds.size > 128) bgSeenBlobIds.removeFirst()
-                                                true
-                                            }
-                                        }
-                                        if (isNew) freshCount++
-                                    }
-                                }
-                                if (maxSeq > 0L) bgMailboxCursors[mbId] = maxSeq
-                                if (freshCount > 0 && !isActivityForeground) {
-                                    val meta = bgRoomMeta[mbId]
-                                    val rid = meta?.first ?: ""
-                                    val rname = meta?.second ?: "GroundTalk"
-                                    val msg = if (freshCount > 1) "새 메시지 ${freshCount}개가 도착했습니다" else "새 메시지가 도착했습니다"
-                                    showIncomingMessageNotification(rid, rname, msg)
-                                }
-                            }
-                        }
-                        if (gotAnyItem) Thread.sleep(350)
-                    } else {
-                        Thread.sleep(2500)
-                    }
-                } catch (_: Throwable) {
-                    if (!bgWatcherRunning.get() || bgWatcherGen.get() != gen || isActivityForeground) break
-                    try { Thread.sleep(2500) } catch (_: Throwable) { break }
-                } finally {
-                    try { conn?.disconnect() } catch (_: Throwable) {}
-                    if (bgWatcherConn === conn) bgWatcherConn = null
                 }
             }
-        }, "gt-bg-mailbox").apply {
-            isDaemon = true
-            start()
+        }
+    }
+
+    private fun startBgMailboxWatcher() {
+        syncBgServiceState()
+        if (bgMailboxIdsCsv.isNotBlank() && bgRelayUrl.startsWith("http")) {
+            GroundTalkBgService.startWatching(applicationContext)
         }
     }
 
     private fun stopBgMailboxWatcher() {
         bgWatcherRunning.set(false)
         bgWatcherGen.incrementAndGet()
+        GroundTalkBgService.pauseWatching(applicationContext)
+        // Pull back any cursors/seen IDs advanced by GroundTalkBgService while in background!
+        for ((k, v) in GroundTalkBgService.mailboxCursors) {
+            val prev = bgMailboxCursors[k] ?: 0L
+            if (v > prev) bgMailboxCursors[k] = v
+        }
+        synchronized(GroundTalkBgService.seenLock) {
+            synchronized(bgSeenLock) {
+                for (id in GroundTalkBgService.seenBlobIds) {
+                    if (!bgSeenBlobIds.contains(id)) {
+                        bgSeenBlobIds.addLast(id)
+                        while (bgSeenBlobIds.size > 128) bgSeenBlobIds.removeFirst()
+                    }
+                }
+            }
+        }
         val c = bgWatcherConn
         bgWatcherConn = null
         if (c != null) {
@@ -1157,6 +1179,23 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     private fun serveEmbeddedAsset(rawPath: String): WebResourceResponse {
+        // One-shot zero-OOM RAM stream for large LAN-direct encrypted blobs (>256KB)
+        if (rawPath.startsWith("/__lan_blob/")) {
+            val refId = rawPath.removePrefix("/__lan_blob/")
+            val bytes = pendingLargeLanBlobs.remove(refId)
+            return if (bytes != null) {
+                WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    200,
+                    "OK",
+                    mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
+                    ByteArrayInputStream(bytes)
+                )
+            } else {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+        }
         val clean = when {
             rawPath == "/" || rawPath == "/pc" || rawPath == "/home" -> "index.html"
             else -> rawPath.trimStart('/')
@@ -1290,19 +1329,22 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 val sw2 = resp[resp.size - 1].toInt() and 0xFF
                 if (sw1 == 0x90 && sw2 == 0x00) {
                     val txt = String(resp, 0, resp.size - 2, Charsets.UTF_8)
-                    if (txt.startsWith("GT:") && txt.length == 9) {
-                        val tok = txt.substring(3)
-                        if (!tok.all { it.isLetterOrDigit() } || tok == autoFlipToken) return
+                    if (txt.startsWith("GT:") && (txt.length == 9 || txt.length == 18)) {
+                        val parts = txt.substring(3).split(':')
+                        val tok = parts[0]
+                        val pubCommit = if (parts.size >= 2 && parts[1].length == 8 && parts[1].all { it.isLetterOrDigit() }) parts[1].lowercase(Locale.US) else ""
+                        if (tok.length != 6 || !tok.all { it.isLetterOrDigit() } || tok == autoFlipToken) return
                         // Physical NFC proximity guard: reject remote Internet NFC relay attacks (>90ms RTT)!
                         val hwRttOk = rttUs > 0.0 && rttUs <= 90_000.0
                         val proxOk = hwRttOk && (!c11Ready || TalkNative.verifyNfcPresence(minOf(rttUs, 7900.0), 0) == 1)
                         if (proxOk) {
                             nfcLockedHandled = true
                             val quotedTok = JSONObject.quote(tok)
+                            val quotedCommit = JSONObject.quote(pubCommit)
                             runOnUiThread {
                                 stopAllNfcModes()
                                 webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode($quotedTok)", null)
+                                webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode($quotedTok, $quotedCommit)", null)
                             }
                         }
                     }
@@ -1819,7 +1861,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
 
         @JavascriptInterface
+        fun setNfcPubCommit(hex8: String?) {
+            val clean = (hex8 ?: "").filter { it.isLetterOrDigit() }.lowercase(Locale.US)
+            GroundTalkHceService.activePubCommit = if (clean.length == 8) clean else ""
+        }
+
+        @JavascriptInterface
         fun stopHardwareNfc() {
+            GroundTalkHceService.activePubCommit = ""
             runOnUiThread { stopAllNfcModes() }
         }
 
@@ -1998,6 +2047,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     lanDirect?.updateRooms(mbToRid)
                 } catch (_: Throwable) {}
             }
+            syncBgServiceState()
         }
 
         @JavascriptInterface
@@ -2014,6 +2064,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                 }
             }
+            syncBgServiceState()
         }
 
         @JavascriptInterface
@@ -2029,7 +2080,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun sendLanBlob(mailboxId: String?, blob: String?): Boolean {
             if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
-            return lanDirect?.sendBlobAsync(mailboxId, blob) == true
+            return lanDirect?.sendBlobAsync(mailboxId, blob, "") == true
+        }
+
+        @JavascriptInterface
+        fun sendLanBlobWithAck(mailboxId: String?, blob: String?, txId: String?): Boolean {
+            if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
+            return lanDirect?.sendBlobAsync(mailboxId, blob, txId ?: "") == true
         }
 
         @JavascriptInterface
@@ -2053,7 +2110,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun sendBleBlob(mailboxId: String?, blob: String?): Boolean {
             if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
-            return bleMesh?.sendBlob(mailboxId, blob) == true
+            return bleMesh?.sendBlob(mailboxId, blob, "") == true
+        }
+
+        @JavascriptInterface
+        fun sendBleBlobWithAck(mailboxId: String?, blob: String?, txId: String?): Boolean {
+            if (mailboxId.isNullOrBlank() || blob.isNullOrBlank()) return false
+            return bleMesh?.sendBlob(mailboxId, blob, txId ?: "") == true
         }
 
         @JavascriptInterface

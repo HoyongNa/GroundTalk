@@ -51,7 +51,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class GroundTalkBleMesh(
     private val context: Context,
     private val onNearbyChanged: (List<String>) -> Unit,
-    private val onBlobReceived: (mailboxId: String, blob: String) -> Unit
+    private val onBlobReceived: (mailboxId: String, blob: String) -> Unit,
+    private val onLocalTxAck: ((txId: String, ok: Boolean) -> Unit)? = null
 ) {
     companion object {
         val SERVICE_UUID: UUID = UUID.fromString("6774616c-6b00-4b1e-a001-000000000001")
@@ -79,7 +80,7 @@ class GroundTalkBleMesh(
         val rssi: Int,
         val lastSeenMs: Long
     )
-    private data class OutboundMsg(val device: BluetoothDevice, val mailboxId: String, val payload: ByteArray)
+    private data class OutboundMsg(val device: BluetoothDevice, val mailboxId: String, val payload: ByteArray, val txId: String = "")
     private class ReassemblySlot(val total: Int, val createdMs: Long) {
         val chunks = arrayOfNulls<ByteArray>(total)
         var receivedCount = 0
@@ -98,10 +99,12 @@ class GroundTalkBleMesh(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val roomsByMailbox = ConcurrentHashMap<String, RoomEntry>()
-    private val nearbyByMailbox = ConcurrentHashMap<String, PeerEntry>()
+    // Multi-peer BLE room map: mailboxId -> (btAddress -> PeerEntry) so 3+ person BLE rooms reach EVERY nearby peer!
+    private val nearbyByMailbox = ConcurrentHashMap<String, ConcurrentHashMap<String, PeerEntry>>()
     private val reassembly = ConcurrentHashMap<String, ReassemblySlot>()
     private val warmSessions = ConcurrentHashMap<String, WarmGattSession>()
-    private val sendQueue = LinkedBlockingQueue<OutboundMsg>(16)
+    private val gattLocks = ConcurrentHashMap<String, Any>()
+    private val sendQueue = LinkedBlockingQueue<OutboundMsg>(32)
     private val prewarmInFlight = ConcurrentHashMap.newKeySet<String>()
     private val msgIdSeq = AtomicInteger(1)
     private val running = AtomicBoolean(false)
@@ -127,8 +130,14 @@ class GroundTalkBleMesh(
             if (!running.get()) return
             val now = System.currentTimeMillis()
             var removed = false
-            for ((mb, peer) in nearbyByMailbox.entries) {
-                if (now - peer.lastSeenMs > PEER_TTL_MS) {
+            for ((mb, peerMap) in nearbyByMailbox.entries) {
+                for ((addr, peer) in peerMap.entries) {
+                    if (now - peer.lastSeenMs > PEER_TTL_MS) {
+                        peerMap.remove(addr)
+                        removed = true
+                    }
+                }
+                if (peerMap.isEmpty()) {
                     nearbyByMailbox.remove(mb)
                     removed = true
                 }
@@ -206,15 +215,22 @@ class GroundTalkBleMesh(
         val en = isBluetoothEnabled()
         val perm = hasPermissions()
         val act = running.get() && en && perm
-        return "{\"supported\":$sup,\"enabled\":$en,\"permitted\":$perm,\"active\":$act,\"nearbyCount\":${nearbyByMailbox.size}}"
+        val now = System.currentTimeMillis()
+        var cnt = 0
+        for (peerMap in nearbyByMailbox.values) {
+            cnt += peerMap.values.count { now - it.lastSeenMs <= PEER_TTL_MS }
+        }
+        return "{\"supported\":$sup,\"enabled\":$en,\"permitted\":$perm,\"active\":$act,\"nearbyCount\":$cnt}"
     }
 
     fun getNearbyRoomIds(): List<String> {
         val now = System.currentTimeMillis()
-        return nearbyByMailbox.values
-            .filter { now - it.lastSeenMs <= PEER_TTL_MS }
-            .map { it.roomId }
-            .distinct()
+        val out = ArrayList<String>()
+        for (peerMap in nearbyByMailbox.values) {
+            val active = peerMap.values.firstOrNull { now - it.lastSeenMs <= PEER_TTL_MS }
+            if (active != null) out.add(active.roomId)
+        }
+        return out.distinct()
     }
 
     fun updateRooms(mailboxToRoomId: Map<String, String>) {
@@ -296,13 +312,21 @@ class GroundTalkBleMesh(
         }
     }
 
-    fun sendBlob(mailboxId: String, blob: String): Boolean {
+    fun sendBlob(mailboxId: String, blob: String, txId: String = ""): Boolean {
         if (!running.get() || !hasPermissions() || !isBluetoothEnabled()) return false
-        val peer = nearbyByMailbox[mailboxId] ?: return false
-        if (System.currentTimeMillis() - peer.lastSeenMs > PEER_TTL_MS) return false
+        val peerMap = nearbyByMailbox[mailboxId] ?: return false
+        val now = System.currentTimeMillis()
+        val livePeers = peerMap.values.filter { now - it.lastSeenMs <= PEER_TTL_MS }
+        if (livePeers.isEmpty()) return false
         val payload = "$mailboxId\n$blob".toByteArray(Charsets.UTF_8)
         if (payload.size > MAX_BLE_PAYLOAD_BYTES) return false
-        return sendQueue.offer(OutboundMsg(peer.device, mailboxId, payload))
+        var queuedAny = false
+        for (peer in livePeers) {
+            if (sendQueue.offer(OutboundMsg(peer.device, mailboxId, payload, txId))) {
+                queuedAny = true
+            }
+        }
+        return queuedAny
     }
 
     private fun getOrBuildTagLookup(): Map<String, RoomEntry> {
@@ -372,13 +396,18 @@ class GroundTalkBleMesh(
             offset: Int,
             value: ByteArray?
         ) {
-            if (responseNeeded) {
-                try {
-                    gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
-                } catch (_: Throwable) {}
+            if (characteristic?.uuid != CHAR_INBOX_UUID || value == null || value.size <= FRAME_HDR_BYTES) {
+                if (responseNeeded) {
+                    try { gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null) } catch (_: Throwable) {}
+                }
+                return
             }
-            if (characteristic?.uuid != CHAR_INBOX_UUID || value == null || value.size <= FRAME_HDR_BYTES) return
-            if (value[0] != FRAME_MAGIC_0 || value[1] != FRAME_MAGIC_1) return
+            if (value[0] != FRAME_MAGIC_0 || value[1] != FRAME_MAGIC_1) {
+                if (responseNeeded) {
+                    try { gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null) } catch (_: Throwable) {}
+                }
+                return
+            }
 
             val msgId = ((value[2].toInt() and 0xFF) shl 8) or (value[3].toInt() and 0xFF)
             val idx = ((value[4].toInt() and 0xFF) shl 8) or (value[5].toInt() and 0xFF)
@@ -399,6 +428,14 @@ class GroundTalkBleMesh(
                 slot.chunks[idx] = value.copyOfRange(FRAME_HDR_BYTES, value.size)
                 slot.receivedCount += 1
             }
+            if (responseNeeded) {
+                val isFinalChunk = (idx == total - 1)
+                val completeOk = !isFinalChunk || (slot.receivedCount == slot.total)
+                val status = if (completeOk) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+                try {
+                    gattServer?.sendResponse(device, requestId, status, 0, null)
+                } catch (_: Throwable) {}
+            }
             if (slot.receivedCount == slot.total) {
                 reassembly.remove(slotKey)
                 val out = ByteArrayOutputStream()
@@ -415,8 +452,10 @@ class GroundTalkBleMesh(
                     val mbId = text.substring(0, nl)
                     val blob = text.substring(nl + 1)
                     val entry = roomsByMailbox[mbId]
-                    if (entry != null && device != null) {
-                        nearbyByMailbox[mbId] = PeerEntry(device, entry.roomId, mbId, -55, System.currentTimeMillis())
+                    val addr = device?.address
+                    if (entry != null && device != null && !addr.isNullOrBlank()) {
+                        val pm = nearbyByMailbox.computeIfAbsent(mbId) { ConcurrentHashMap() }
+                        pm[addr] = PeerEntry(device, entry.roomId, mbId, -55, System.currentTimeMillis())
                         emitNearbyIfChanged()
                     }
                     onBlobReceived(mbId, blob)
@@ -533,11 +572,13 @@ class GroundTalkBleMesh(
 
             var matchedAny = false
             var pos = 0
+            val addr = device.address ?: return
             while (pos + TAG_BYTES <= data.size) {
                 val hex = tagHex(data, pos)
                 val entry = tagLookup[hex]
                 if (entry != null) {
-                    nearbyByMailbox[entry.mailboxId] = PeerEntry(device, entry.roomId, entry.mailboxId, result.rssi, now)
+                    val pm = nearbyByMailbox.computeIfAbsent(entry.mailboxId) { ConcurrentHashMap() }
+                    pm[addr] = PeerEntry(device, entry.roomId, entry.mailboxId, result.rssi, now)
                     matchedAny = true
                 }
                 pos += TAG_BYTES
@@ -574,10 +615,14 @@ class GroundTalkBleMesh(
             while (true) {
                 try {
                     val msg = sendQueue.take()
-                    if (!transmitOnWarmSession(msg)) {
+                    var ok = transmitOnWarmSession(msg)
+                    if (!ok) {
                         // One clean reconnect retry if cached link went stale
                         closeWarmSession(msg.device.address)
-                        transmitOnWarmSession(msg)
+                        ok = transmitOnWarmSession(msg)
+                    }
+                    if (msg.txId.isNotEmpty()) {
+                        try { onLocalTxAck?.invoke(msg.txId, ok) } catch (_: Throwable) {}
                     }
                 } catch (_: InterruptedException) {
                     break
@@ -591,97 +636,103 @@ class GroundTalkBleMesh(
 
     @SuppressLint("MissingPermission")
     private fun closeWarmSession(address: String) {
-        val sess = warmSessions.remove(address) ?: return
-        sess.ready = false
-        sess.readyLatch?.countDown()
-        sess.writeLatch?.countDown()
-        try { sess.gatt?.disconnect() } catch (_: Throwable) {}
-        try { sess.gatt?.close() } catch (_: Throwable) {}
-        sess.gatt = null
-        sess.inboxChar = null
+        val lock = gattLocks.computeIfAbsent(address) { Any() }
+        synchronized(lock) {
+            val sess = warmSessions.remove(address) ?: return
+            sess.ready = false
+            sess.readyLatch?.countDown()
+            sess.writeLatch?.countDown()
+            try { sess.gatt?.disconnect() } catch (_: Throwable) {}
+            try { sess.gatt?.close() } catch (_: Throwable) {}
+            sess.gatt = null
+            sess.inboxChar = null
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun ensureWarmSession(device: BluetoothDevice): WarmGattSession? {
         val addr = device.address
-        val existing = warmSessions[addr]
-        if (existing != null && existing.ready && existing.gatt != null && existing.inboxChar != null) {
-            existing.lastUsedMs = System.currentTimeMillis()
-            return existing
-        }
-        closeWarmSession(addr)
+        val lock = gattLocks.computeIfAbsent(addr) { Any() }
+        synchronized(lock) {
+            val existing = warmSessions[addr]
+            if (existing != null && existing.ready && existing.gatt != null && existing.inboxChar != null) {
+                existing.lastUsedMs = System.currentTimeMillis()
+                return existing
+            }
+            closeWarmSession(addr)
 
-        val sess = WarmGattSession(addr)
-        val latch = CountDownLatch(1)
-        sess.readyLatch = latch
-        warmSessions[addr] = sess
+            val sess = WarmGattSession(addr)
+            val latch = CountDownLatch(1)
+            sess.readyLatch = latch
+            warmSessions[addr] = sess
 
-        val cb = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    sess.ready = false
+            val cb = object : BluetoothGattCallback() {
+                override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        sess.ready = false
+                        sess.writeLatch?.countDown()
+                        sess.readyLatch?.countDown()
+                        warmSessions.remove(addr, sess)
+                        try { gatt.close() } catch (_: Throwable) {}
+                        return
+                    }
+                    if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        try { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Throwable) {}
+                        try {
+                            if (!gatt.requestMtu(517)) gatt.discoverServices()
+                        } catch (_: Throwable) {
+                            try { gatt.discoverServices() } catch (_: Throwable) { latch.countDown() }
+                        }
+                    }
+                }
+
+                override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                    if (status == BluetoothGatt.GATT_SUCCESS && mtu > 23) {
+                        sess.chunkPayloadBytes = maxOf(12, minOf(480, mtu - 3 - FRAME_HDR_BYTES))
+                    }
+                    try { gatt.discoverServices() } catch (_: Throwable) { latch.countDown() }
+                }
+
+                override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                    if (status == BluetoothGatt.GATT_SUCCESS) {
+                        val ch = gatt.getService(SERVICE_UUID)?.getCharacteristic(CHAR_INBOX_UUID)
+                        if (ch != null) {
+                            sess.inboxChar = ch
+                            sess.ready = true
+                        }
+                    }
+                    latch.countDown()
+                }
+
+                override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                    sess.lastWriteStatus = status
                     sess.writeLatch?.countDown()
-                    sess.readyLatch?.countDown()
+                }
+            }
+
+            return try {
+                val g = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
+                } else {
+                    device.connectGatt(context, false, cb)
+                }
+                if (g == null) {
                     warmSessions.remove(addr, sess)
-                    try { gatt.close() } catch (_: Throwable) {}
-                    return
+                    return null
                 }
-                if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    try { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Throwable) {}
-                    try {
-                        if (!gatt.requestMtu(517)) gatt.discoverServices()
-                    } catch (_: Throwable) {
-                        try { gatt.discoverServices() } catch (_: Throwable) { latch.countDown() }
-                    }
+                sess.gatt = g
+                latch.await(5, TimeUnit.SECONDS)
+                if (sess.ready && sess.inboxChar != null) {
+                    sess.lastUsedMs = System.currentTimeMillis()
+                    sess
+                } else {
+                    closeWarmSession(addr)
+                    null
                 }
-            }
-
-            override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-                if (status == BluetoothGatt.GATT_SUCCESS && mtu > 23) {
-                    sess.chunkPayloadBytes = maxOf(12, minOf(480, mtu - 3 - FRAME_HDR_BYTES))
-                }
-                try { gatt.discoverServices() } catch (_: Throwable) { latch.countDown() }
-            }
-
-            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    val ch = gatt.getService(SERVICE_UUID)?.getCharacteristic(CHAR_INBOX_UUID)
-                    if (ch != null) {
-                        sess.inboxChar = ch
-                        sess.ready = true
-                    }
-                }
-                latch.countDown()
-            }
-
-            override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-                sess.lastWriteStatus = status
-                sess.writeLatch?.countDown()
-            }
-        }
-
-        return try {
-            val g = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
-            } else {
-                device.connectGatt(context, false, cb)
-            }
-            if (g == null) {
-                warmSessions.remove(addr, sess)
-                return null
-            }
-            sess.gatt = g
-            latch.await(5, TimeUnit.SECONDS)
-            if (sess.ready && sess.inboxChar != null) {
-                sess.lastUsedMs = System.currentTimeMillis()
-                sess
-            } else {
+            } catch (_: Throwable) {
                 closeWarmSession(addr)
                 null
             }
-        } catch (_: Throwable) {
-            closeWarmSession(addr)
-            null
         }
     }
 
@@ -711,9 +762,10 @@ class GroundTalkBleMesh(
             frame[7] = (totalChunks and 0xFF).toByte()
             System.arraycopy(msg.payload, start, frame, FRAME_HDR_BYTES, len)
 
-            // Pipelined fast streaming: WRITE_TYPE_NO_RESPONSE for intermediate chunks, ACK on final chunk only!
+            // Flow-controlled ACK every 8 chunks + guaranteed completeness ACK on final chunk!
             val isLast = idx == totalChunks - 1
-            val writeType = if (isLast) {
+            val needAck = isLast || ((idx + 1) % 8 == 0)
+            val writeType = if (needAck) {
                 BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             } else {
                 BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -736,7 +788,7 @@ class GroundTalkBleMesh(
                 false
             }
             if (!issued) return false
-            if (isLast) {
+            if (needAck) {
                 if (!wl.await(3, TimeUnit.SECONDS) || sess.lastWriteStatus != BluetoothGatt.GATT_SUCCESS) {
                     return false
                 }

@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class GroundTalkLanDirect(
     private val context: Context,
     private val onNearbyChanged: (List<String>) -> Unit,
-    private val onBlobReceived: (mailboxId: String, blob: String) -> Unit
+    private val onBlobReceived: (mailboxId: String, blob: String) -> Unit,
+    private val onLocalTxAck: ((txId: String, ok: Boolean) -> Unit)? = null
 ) {
     companion object {
         private const val UDP_DISCOVERY_PORT = 38798
@@ -44,7 +45,7 @@ class GroundTalkLanDirect(
         private const val BUCKET_SEC = 300L
         private const val PEER_TTL_MS = 10_000L
         private const val BEACON_INTERVAL_MS = 1_500L
-        private const val MAX_LAN_BLOB_BYTES = 64 * 1024 * 1024
+        private const val MAX_LAN_BLOB_BYTES = 24 * 1024 * 1024 // Capped to prevent 4x64MB unauthenticated OOM DoS
         private const val MAX_MAILBOX_BYTES = 192
     }
 
@@ -157,7 +158,13 @@ class GroundTalkLanDirect(
         udpFastSendSocket = null
     }
 
-    fun sendBlobAsync(mailboxId: String, blob: String): Boolean {
+    fun destroy() {
+        stop()
+        try { txPool.shutdownNow() } catch (_: Throwable) {}
+        try { rxPool.shutdownNow() } catch (_: Throwable) {}
+    }
+
+    fun sendBlobAsync(mailboxId: String, blob: String, txId: String = ""): Boolean {
         if (!running.get()) return false
         val peerMap = nearbyByMailbox[mailboxId] ?: return false
         val now = System.currentTimeMillis()
@@ -168,16 +175,27 @@ class GroundTalkLanDirect(
         if (mbBytes.size > MAX_MAILBOX_BYTES || blobBytes.size > MAX_LAN_BLOB_BYTES) return false
 
         val fastUdpTotal = 10 + mbBytes.size + blobBytes.size
+        val remaining = java.util.concurrent.atomic.AtomicInteger(livePeers.size)
+        val anyOk = AtomicBoolean(false)
+        val notifyDone: (Boolean) -> Unit = { ok ->
+            if (ok) anyOk.set(true)
+            if (remaining.decrementAndGet() == 0 && txId.isNotEmpty()) {
+                try { onLocalTxAck?.invoke(txId, anyOk.get()) } catch (_: Throwable) {}
+            }
+        }
         for (peer in livePeers) {
-            if (fastUdpTotal <= MAX_UDP_FAST_BYTES) {
-                // 0-RTT Ultra-Low-Latency LAN UDP (2-6ms phone-to-phone fan-out to ALL room peers!)
+            if (fastUdpTotal <= MAX_UDP_FAST_BYTES && txId.isEmpty()) {
+                // 0-RTT Ultra-Low-Latency LAN UDP for ephemeral live frames (2-6ms phone-to-phone)
                 txPool.execute {
-                    val ok = transmitOverFastUdp(peer.ip, mbBytes, blobBytes)
-                    if (!ok) transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                    val ok = transmitOverFastUdp(peer.ip, mbBytes, blobBytes) ||
+                        transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                    notifyDone(ok)
                 }
             } else {
+                // Real-ACK LAN TCP for chat/file messages (waits for peer "OK" ACK!)
                 txPool.execute {
-                    transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                    val ok = transmitOverLanTcp(peer.ip, peer.port, mbBytes, blobBytes)
+                    notifyDone(ok)
                 }
             }
         }
@@ -414,7 +432,7 @@ class GroundTalkLanDirect(
         if (port <= 0 || roomsByMailbox.isEmpty()) return
         val targets = collectBroadcastTargets()
         if (targets.isEmpty()) return
-        val rooms = roomsByMailbox.values.take(32)
+        val rooms = roomsByMailbox.values.take(64)
         val bucket = System.currentTimeMillis() / 1000L / BUCKET_SEC
         val payload = ByteArray(11 + rooms.size * TAG_BYTES)
         payload[0] = ((UDP_MAGIC ushr 24) and 0xFF).toByte()

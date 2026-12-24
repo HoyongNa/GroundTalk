@@ -284,7 +284,23 @@ async function unpackPaddedPayload<T>(buf: Uint8Array): Promise<T | null> {
 export interface SenderRatchetState {
   seq: number;
   ckB64: string;
+  epoch?: string;
   skipped?: Record<string, string>; // seq -> single-use mkB64 (max 32, deleted on use)
+}
+
+export async function deriveEpochChainKeyB64(
+  roomSecretB64: string,
+  senderId: string,
+  prevCkB64: string,
+  dhPubB64: string,
+  epoch: string
+): Promise<string> {
+  const mixed = await sha256Bytes(
+    enc.encode(`GT_DH_EPOCH_V2:${roomSecretB64}:${senderId}:${prevCkB64}:${dhPubB64}:${epoch}`)
+  );
+  const out = bytesToB64u(mixed);
+  zeroizeBytes(mixed);
+  return out;
 }
 
 async function initSenderChainKeyBytes(roomSecretB64: string, senderId: string): Promise<Uint8Array> {
@@ -345,6 +361,7 @@ interface Gt2Envelope {
   sid: string;
   seq: number;
   tb: number;
+  ep?: string;
   iv: string;
   ct: string;
   wm: string;
@@ -383,6 +400,7 @@ export async function sealRatchetEnvelope(
     sid: senderId,
     seq: nextSeq,
     tb,
+    ...(sendState?.epoch ? { ep: sendState.epoch } : {}),
     iv: bytesToB64u(iv),
     ct: ctB64,
     wm: bytesToB64u(wmBytes),
@@ -391,7 +409,7 @@ export async function sealRatchetEnvelope(
   zeroizeBytes(nextCk);
   return {
     blob: GT2_PREFIX + bytesToB64u(enc.encode(JSON.stringify(env))),
-    nextState: { seq: nextSeq, ckB64: nextCkB64 },
+    nextState: { seq: nextSeq, ckB64: nextCkB64, ...(sendState?.epoch ? { epoch: sendState.epoch } : {}) },
     seq: nextSeq,
   };
 }
@@ -427,10 +445,15 @@ export async function openRatchetEnvelope<T>(
   if (!ctEqual(expectedWm, gotWm)) return null;
 
   const existing = recvStates?.[env.sid];
-  const skipped: Record<string, string> = { ...(existing?.skipped || {}) };
+  const envEpoch = env.ep || '';
+  const sameEpoch = (existing?.epoch || '') === envEpoch;
+  const skipped: Record<string, string> = sameEpoch ? { ...(existing?.skipped || {}) } : {};
   let mk: Uint8Array | null = null;
-  let nextSeq = existing?.seq ?? 0;
-  let nextCkB64 = existing?.ckB64 || '';
+  let nextSeq = sameEpoch ? (existing?.seq ?? 0) : 0;
+  let nextCkB64 = sameEpoch ? (existing?.ckB64 || '') : '';
+  if (!sameEpoch && envEpoch) {
+    nextCkB64 = await deriveEpochChainKeyB64(roomSecretB64, env.sid, '', '', envEpoch);
+  }
 
   const skipKey = String(env.seq);
   if (skipped[skipKey]) {
@@ -493,6 +516,7 @@ export async function openRatchetEnvelope<T>(
       nextRecvState: {
         seq: nextSeq,
         ckB64: nextCkB64,
+        ...(envEpoch ? { epoch: envEpoch } : {}),
         ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
       },
       isRatchet: true,
@@ -825,7 +849,7 @@ export async function openLiveFrame(
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'receipt';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'live_key_req' | 'dh_ratchet' | 'receipt';
   id: string;
   seq: number;
   text: string;
@@ -843,20 +867,60 @@ export interface TalkWirePayload {
   liveSid?: string;
   liveKeyB64?: string;
   liveRevoke?: boolean;
+  dhPubB64?: string;
+  dhEpoch?: string;
   stickerId?: string;
   file?: TalkFilePayload;
   senderId?: string;
   senderName?: string;
+  hashV?: number;
   prevHash: string;
   msgHash: string;
   ts: number;
+}
+
+async function computePayloadHashV2(p: {
+  prevHash: string;
+  seq: number;
+  kind: string;
+  ts: number;
+  text: string;
+  senderId?: string;
+  file?: TalkFilePayload;
+  ttlMs?: number;
+  bgSlot?: string;
+  bg?: RoomBgConfig | null;
+  forkMailboxId?: string;
+  forkSecretB64?: string;
+  liveSid?: string;
+  liveKeyB64?: string;
+  liveRevoke?: boolean;
+  dhPubB64?: string;
+  dhEpoch?: string;
+  trText?: string;
+  trLang?: string;
+  rcptType?: string;
+  rcptIds?: string[];
+}): Promise<string> {
+  const fileDigest = p.file?.dataB64 ? (await sha256Hex(p.file.dataB64)).slice(0, 16) : '';
+  const fileTag = p.file ? `|${p.file.name}|${p.file.size}|${fileDigest}` : '';
+  const ttlTag = typeof p.ttlMs === 'number' ? `|ttl:${p.ttlMs}` : '';
+  const bgValDigest = p.bg?.value ? (await sha256Hex(p.bg.value)).slice(0, 16) : '';
+  const bgTag = p.bgSlot ? `|bg:${p.bgSlot}:${p.bg ? `${p.bg.kind}:${bgValDigest}` : 'none'}` : '';
+  const forkTag = p.forkMailboxId ? `|fork:${p.forkMailboxId}:${p.forkSecretB64 ? (await sha256Hex(p.forkSecretB64)).slice(0, 12) : ''}` : '';
+  const liveTag = p.liveSid ? `|lkey:${p.liveSid}:${p.liveRevoke ? '0' : '1'}:${p.liveKeyB64 ? (await sha256Hex(p.liveKeyB64)).slice(0, 12) : ''}` : '';
+  const dhTag = p.dhEpoch ? `|dh:${p.dhEpoch}:${p.dhPubB64 || ''}` : '';
+  const trTag = p.trText && p.trLang ? `|tr:${p.trLang}:${p.trText}` : '';
+  const rcptTag = p.rcptType && p.rcptIds?.length ? `|rcpt:${p.rcptType}:${p.rcptIds.join(',')}` : '';
+  const sidTag = p.senderId ? `|sid:${p.senderId}` : '';
+  return sha256Hex(`${p.prevHash}|${p.seq}|${p.kind}|${p.ts}|${p.text}${sidTag}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${dhTag}${trTag}${rcptTag}`);
 }
 
 export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'receipt' = 'msg',
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'live_key_req' | 'dh_ratchet' | 'receipt' = 'msg',
   extra?: {
     senderId?: string;
     senderName?: string;
@@ -876,18 +940,35 @@ export async function buildHashChainedPayload(
     liveSid?: string;
     liveKeyB64?: string;
     liveRevoke?: boolean;
+    dhPubB64?: string;
+    dhEpoch?: string;
   }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
   const id = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
-  const fileTag = extra?.file ? `|${extra.file.name}|${extra.file.size}` : '';
-  const ttlTag = typeof extra?.ttlMs === 'number' ? `|ttl:${extra.ttlMs}` : '';
-  const bgTag = extra?.bgSlot ? `|bg:${extra.bgSlot}:${extra.bg ? `${extra.bg.kind}:${extra.bg.value.length}` : 'none'}` : '';
-  const forkTag = extra?.forkMailboxId ? `|fork:${extra.forkMailboxId}` : '';
-  const liveTag = extra?.liveSid ? `|lkey:${extra.liveSid}:${extra.liveRevoke ? '0' : '1'}` : '';
-  const trTag = extra?.trText && extra?.trLang ? `|tr:${extra.trLang}:${extra.trText.length}` : '';
-  const rcptTag = extra?.rcptType && extra?.rcptIds?.length ? `|rcpt:${extra.rcptType}:${extra.rcptIds.length}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}${rcptTag}`);
+  const msgHash = await computePayloadHashV2({
+    prevHash,
+    seq,
+    kind,
+    ts,
+    text,
+    senderId: extra?.senderId,
+    file: extra?.file,
+    ttlMs: extra?.ttlMs,
+    bgSlot: extra?.bgSlot,
+    bg: extra?.bg,
+    forkMailboxId: extra?.forkMailboxId,
+    forkSecretB64: extra?.forkSecretB64,
+    liveSid: extra?.liveSid,
+    liveKeyB64: extra?.liveKeyB64,
+    liveRevoke: extra?.liveRevoke,
+    dhPubB64: extra?.dhPubB64,
+    dhEpoch: extra?.dhEpoch,
+    trText: extra?.trText,
+    trLang: extra?.trLang,
+    rcptType: extra?.rcptType,
+    rcptIds: extra?.rcptIds,
+  });
   return {
     kind,
     id,
@@ -907,10 +988,13 @@ export async function buildHashChainedPayload(
     liveSid: extra?.liveSid,
     liveKeyB64: extra?.liveKeyB64,
     liveRevoke: extra?.liveRevoke,
+    dhPubB64: extra?.dhPubB64,
+    dhEpoch: extra?.dhEpoch,
     stickerId: extra?.stickerId,
     file: extra?.file,
     senderId: extra?.senderId,
     senderName: extra?.senderName,
+    hashV: 2,
     prevHash,
     msgHash,
     ts,
@@ -919,6 +1003,10 @@ export async function buildHashChainedPayload(
 
 export async function verifyHashChainedPayload(payload: TalkWirePayload): Promise<boolean> {
   if (!payload || !payload.id || !payload.msgHash || !payload.prevHash) return false;
+  if (payload.hashV === 2) {
+    const expectedV2 = await computePayloadHashV2(payload);
+    return expectedV2 === payload.msgHash;
+  }
   const fileTag = payload.file ? `|${payload.file.name}|${payload.file.size}` : '';
   const ttlTag = typeof payload.ttlMs === 'number' ? `|ttl:${payload.ttlMs}` : '';
   const bgTag = payload.bgSlot ? `|bg:${payload.bgSlot}:${payload.bg ? `${payload.bg.kind}:${payload.bg.value.length}` : 'none'}` : '';

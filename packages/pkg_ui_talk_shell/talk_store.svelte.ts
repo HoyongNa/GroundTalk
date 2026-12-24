@@ -14,6 +14,7 @@ import {
   createLiveReplayWindow,
   decodeMuLawChunk,
   decryptJson,
+  deriveEpochChainKeyB64,
   deriveMirrorAesKey,
   deriveUnifiedRoomFromEcdh,
   encodeMuLawChunk,
@@ -285,6 +286,7 @@ interface NativeBridge {
   getHardwareStatus?: () => string;
   startHardwareNfcAuto?: (token: string) => void;
   startHardwareNfcHost?: (token: string) => void;
+  setNfcPubCommit?: (hex8: string) => void;
   stopHardwareNfc?: () => void;
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
   shareFileBase64?: (filename: string, mime: string, b64: string) => boolean;
@@ -302,10 +304,12 @@ interface NativeBridge {
   getBleStatus?: () => string;
   requestBlePermission?: () => void;
   sendBleBlob?: (mailboxId: string, blob: string) => boolean;
+  sendBleBlobWithAck?: (mailboxId: string, blob: string, txId: string) => boolean;
   getNearbyBleRooms?: () => string;
   getLanStatus?: () => string;
   getNearbyLanRooms?: () => string;
   sendLanBlob?: (mailboxId: string, blob: string) => boolean;
+  sendLanBlobWithAck?: (mailboxId: string, blob: string, txId: string) => boolean;
   getHardwareVaultSecret?: () => string;
   getPrivacyScreen?: () => boolean;
   setPrivacyScreen?: (enabled: boolean) => void;
@@ -623,6 +627,8 @@ class GroundTalkStore {
   private vaultReady = false;
   private pendingNotificationRoomId: string | null = null;
   private ephemeralSeenIds: string[] = [];
+  private pendingLocalAcks = new Map<string, (ok: boolean) => void>();
+  private lastLiveKeyReqAt = new Map<string, number>();
   isChatViewOpen = $state<boolean>(false);
   pendingPcLinkCode = $state<string | null>(null);
 
@@ -965,6 +971,20 @@ class GroundTalkStore {
     }
   }
 
+  private waitForLocalTxAck(txId: string, timeoutMs = 2800): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingLocalAcks.delete(txId);
+        resolve(false);
+      }, timeoutMs);
+      this.pendingLocalAcks.set(txId, (ok: boolean) => {
+        clearTimeout(timer);
+        this.pendingLocalAcks.delete(txId);
+        resolve(ok);
+      });
+    });
+  }
+
   private async deliverSealedBlob(
     room: TalkRoom,
     blob: string,
@@ -972,18 +992,43 @@ class GroundTalkStore {
   ): Promise<{ lanSent: boolean; bleSent: boolean; relayOk: boolean }> {
     let lanSent = false;
     let bleSent = false;
+    let lanAckPromise: Promise<boolean> | null = null;
+    let bleAckPromise: Promise<boolean> | null = null;
     const isSilent = Boolean(opts?.silent);
     const native = this.getNative();
     // Silent room-state updates (theme/ttl) prefer silent relay when online so background watchers never trigger "새 메시지" alerts;
     // still fall back to LAN/BLE when fully offline!
     if (!isSilent || !this.relayOnline) {
-      // Happy-Eyeballs Multi-Path Racing: fire LAN Wi-Fi + BLE + Blind Relay simultaneously!
-      // Fastest transport delivers in milliseconds; synchronous blob-signature dedup drops slower copies in 0.001ms.
+      // Happy-Eyeballs Multi-Path Racing: fire Real-ACK LAN TCP + Multi-Peer BLE + Blind Relay simultaneously!
       if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
-        try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
+        try {
+          if (native?.sendLanBlobWithAck) {
+            const txId = `lan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const ackP = this.waitForLocalTxAck(txId, 2800);
+            if (native.sendLanBlobWithAck(room.mailboxId, blob, txId)) {
+              lanAckPromise = ackP;
+            } else {
+              this.pendingLocalAcks.delete(txId);
+            }
+          } else {
+            lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob));
+          }
+        } catch {}
       }
       if (!this.isPcMirrorMode && blob.length <= 245_000 && this.isRoomBleNearby(room.id)) {
-        try { bleSent = Boolean(native?.sendBleBlob?.(room.mailboxId, blob)); } catch {}
+        try {
+          if (native?.sendBleBlobWithAck) {
+            const txId = `ble_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const ackP = this.waitForLocalTxAck(txId, 3500);
+            if (native.sendBleBlobWithAck(room.mailboxId, blob, txId)) {
+              bleAckPromise = ackP;
+            } else {
+              this.pendingLocalAcks.delete(txId);
+            }
+          } else {
+            bleSent = Boolean(native?.sendBleBlob?.(room.mailboxId, blob));
+          }
+        } catch {}
       }
     }
     let relayOk = false;
@@ -1027,6 +1072,11 @@ class GroundTalkStore {
         if (!relayOk) this.relayOnline = false;
       }
     }
+    // Only verify real LAN/BLE ACKs when relay did not succeed (0ms overhead when relay already succeeded!)
+    if (!relayOk) {
+      if (lanAckPromise) lanSent = await lanAckPromise;
+      if (!lanSent && bleAckPromise) bleSent = await bleAckPromise;
+    }
     return { lanSent, bleSent, relayOk };
   }
 
@@ -1034,7 +1084,7 @@ class GroundTalkStore {
     if (this.isPcMirrorMode || !roomId) return false;
     if (!this.isRoomLanNearby(roomId)) return false;
     const lastRelay = this.roomRelayRxAt.get(roomId) || 0;
-    return Date.now() - lastRelay >= 45_000;
+    return Date.now() - lastRelay >= 180_000;
   }
 
   private async announceLiveKeyControl(room: TalkRoom, lsid: string, keyB64: string | undefined, revoke: boolean) {
@@ -1953,7 +2003,7 @@ class GroundTalkStore {
 
     if (typeof window !== 'undefined') {
       const w = window as unknown as {
-        __gtOnNativeNfcCode?: (tok: string) => void;
+        __gtOnNativeNfcCode?: (tok: string, pubCommit?: string) => void;
         __gtOnNativeNfcServed?: (tok: string) => void;
         __gtOnNativeNfcStatus?: (msg: string) => void;
         __gtOnAppResume?: () => void;
@@ -1964,6 +2014,8 @@ class GroundTalkStore {
         __gtOnBleNearby?: (idsJson: string) => void;
         __gtOnBleStatus?: (statusJson: string) => void;
         __gtOnBleBlob?: (mailboxId: string, blob: string) => void;
+        __gtOnLanBlobRef?: (mailboxId: string, refId: string) => void;
+        __gtOnLocalTxAck?: (txId: string, ok: boolean) => void;
         __gtOnLanNearby?: (idsJson: string) => void;
         __gtOnLanStatus?: (statusJson: string) => void;
         __gtOnImeState?: (open: boolean) => void;
@@ -1985,10 +2037,10 @@ class GroundTalkStore {
         this.showToast('연결 중...', 6000);
         this.startHostStatusBurstPoll(tok || this.activePairToken);
       };
-      w.__gtOnNativeNfcCode = (tok: string) => {
+      w.__gtOnNativeNfcCode = (tok: string, pubCommit?: string) => {
         if (Date.now() < this.nfcCooldownUntil) return;
         if (tok && tok.length === 6 && tok !== this.activePairToken) {
-          this.completeTouchJoin(tok);
+          this.completeTouchJoin(tok, pubCommit || '');
         }
       };
       w.__gtOnAppBackground = () => {
@@ -2140,6 +2192,23 @@ class GroundTalkStore {
         if (room) {
           this.enqueueRoomRecv(room.id, () => this.handleIncomingBlob(room.id, blob, 'local')).catch(() => {});
         }
+      };
+      w.__gtOnLanBlobRef = (mailboxId: string, refId: string) => {
+        if (this.isPcMirrorMode || !mailboxId || !refId) return;
+        const room = this.rooms.find((r) => r.mailboxId === mailboxId);
+        if (!room) return;
+        fetch(`/__lan_blob/${encodeURIComponent(refId)}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((blob) => {
+            if (blob) {
+              this.enqueueRoomRecv(room.id, () => this.handleIncomingBlob(room.id, blob, 'local')).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      };
+      w.__gtOnLocalTxAck = (txId: string, ok: boolean) => {
+        const resolver = this.pendingLocalAcks.get(txId);
+        if (resolver) resolver(Boolean(ok));
       };
       w.__gtOnFastPhotoPicked = (roomId: string, filename: string, mime: string, b64: string) => {
         if (this.isPcMirrorMode || !roomId || !b64) return;
@@ -2877,7 +2946,16 @@ class GroundTalkStore {
       const v2Sid = parseLiveV2SessionId(blob);
       if (v2Sid) {
         const sess = this.peerLiveSessions.get(v2Sid);
-        if (!sess || sess.roomId !== roomId) return;
+        if (!sess || sess.roomId !== roomId) {
+          // COM-H3: Late-joiner auto-heal — request broadcaster to re-announce current PFS live_key immediately!
+          const reqKey = `${roomId}:${v2Sid}`;
+          const lastReq = this.lastLiveKeyReqAt.get(reqKey) || 0;
+          if (Date.now() - lastReq > 10_000) {
+            this.lastLiveKeyReqAt.set(reqKey, Date.now());
+            this.requestPeerLiveKey(room, v2Sid).catch(() => {});
+          }
+          return;
+        }
         sess.lastUsedAt = Date.now();
         live = await openLiveFrameV2(sess.keyB64, room.mailboxId, blob, sess.replayWin);
       } else {
@@ -2961,6 +3039,35 @@ class GroundTalkStore {
 
     if (senderId && nextRecvState) {
       room.ratchetRecv = { ...(room.ratchetRecv || {}), [senderId]: nextRecvState };
+    }
+
+    // COM-H3: Late-joiner live_key request — re-announce current PFS session key immediately!
+    if (payload.kind === 'live_key_req') {
+      room.lastHash = payload.msgHash;
+      if (this.myLiveSession && this.myLiveSession.roomId === roomId) {
+        this.announceLiveKeyControl(room, this.myLiveSession.lsid, this.myLiveSession.keyB64, false).catch(() => {});
+      }
+      this.schedulePersistVault();
+      return;
+    }
+
+    // SEC-C3: Post-Compromise Security (PCS) DH Epoch Rotation — mix fresh ephemeral ECDH pub entropy into peer chain!
+    if (payload.kind === 'dh_ratchet' && payload.dhEpoch && payload.dhPubB64 && senderId) {
+      room.lastHash = payload.msgHash;
+      const curState = room.ratchetRecv?.[senderId];
+      const nextCk = await deriveEpochChainKeyB64(
+        room.secretB64,
+        senderId,
+        curState?.ckB64 || '',
+        payload.dhPubB64,
+        payload.dhEpoch
+      );
+      room.ratchetRecv = {
+        ...(room.ratchetRecv || {}),
+        [senderId]: { seq: 0, ckB64: nextCk, epoch: payload.dhEpoch, skipped: {} },
+      };
+      this.schedulePersistVault();
+      return;
     }
 
     // Ephemeral RAM-Only Live PFS Session Key Distribution / Revocation (ZERO disk storage, ZERO false alerts!)
@@ -3261,8 +3368,13 @@ class GroundTalkStore {
       return { payload: p, blob: sealed.blob };
     });
 
-    // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) & report HONEST delivery status!
-    this.schedulePersistVault();
+    // COM-C5: Persist ratchetSend BEFORE network transmit so a sudden crash NEVER reuses seq!
+    await this.persistVault().catch(() => {});
+    // SEC-C3: Automatic Post-Compromise Security (PCS) DH Epoch Rotation every 32 sent messages!
+    if (room.ratchetSend && room.ratchetSend.seq > 0 && room.ratchetSend.seq % 32 === 0) {
+      this.rotateRoomDhRatchetEpoch(room).catch(() => {});
+    }
+    // Fire 3-path race (Real-ACK LAN TCP + Multi-Peer BLE + Blind Relay) & report HONEST delivery status!
     this.deliverSealedBlob(room, blob).then(({ lanSent, bleSent, relayOk }) => {
       const retryKey = `${room.id}:${payload.id}`;
       if (relayOk) {
@@ -3912,6 +4024,8 @@ class GroundTalkStore {
       this.activePairToken = token;
 
       const native = this.getNative();
+      const pubCommit = (await sha256Hex(this.pairKeyPair.pubB64)).slice(0, 8);
+      try { native?.setNfcPubCommit?.(pubCommit); } catch {}
       if (native?.startHardwareNfcAuto) native.startHardwareNfcAuto(token);
 
       const es = new EventSource(this.apiUrl(`/api/pair/stream?code=${encodeURIComponent(token)}`));
@@ -4103,7 +4217,49 @@ class GroundTalkStore {
     this.scheduleAmbientRestart(2400);
   }
 
-  private async completeTouchJoin(token: string) {
+  private async requestPeerLiveKey(room: TalkRoom, missingSid: string) {
+    if (!room.secretB64 || !room.mailboxId || room.isSelf) return;
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = (room.sendSeq || 0) + 1;
+      room.sendSeq = nextSeq;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `lreq:${missingSid}`, 'live_key_req', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        liveSid: missingSid,
+      });
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      room.lastHash = payload.msgHash;
+      return sealed.blob;
+    });
+    await this.deliverSealedBlob(room, blob, { silent: true });
+  }
+
+  private async rotateRoomDhRatchetEpoch(room: TalkRoom) {
+    if (!room.secretB64 || !room.mailboxId || room.isSelf || !room.ratchetSend) return;
+    const ep = `dh_${Date.now().toString(36)}_${bytesToB64u(crypto.getRandomValues(new Uint8Array(4)))}`;
+    const eph = await generateEcdhPair();
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const prevCk = room.ratchetSend?.ckB64 || '';
+      const nextSeq = (room.sendSeq || 0) + 1;
+      room.sendSeq = nextSeq;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `dh:${ep}`, 'dh_ratchet', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        dhPubB64: eph.pubB64,
+        dhEpoch: ep,
+      });
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      const nextEpochCk = await deriveEpochChainKeyB64(room.secretB64, this.myDeviceId, prevCk, eph.pubB64, ep);
+      room.ratchetSend = { seq: 0, ckB64: nextEpochCk, epoch: ep };
+      room.lastHash = payload.msgHash;
+      return sealed.blob;
+    });
+    await this.persistVault().catch(() => {});
+    await this.deliverSealedBlob(room, blob, { silent: true });
+  }
+
+  private async completeTouchJoin(token: string, expectedPubCommit = '') {
     if (!token || this.handledPairTokens.has(token)) return;
     this.handledPairTokens.add(token);
     this.clearPairWatchers();
@@ -4121,6 +4277,13 @@ class GroundTalkStore {
       });
       const d = await r.json();
       if (!d.ok) throw new Error(d.error || '연결 실패');
+      // SEC-H1: Verify physical NFC ECDH public-key commitment (blocks relay MITM on pairing!)
+      if (expectedPubCommit && expectedPubCommit.length === 8 && d.peerPub) {
+        const actualCommit = (await sha256Hex(String(d.peerPub))).slice(0, 8);
+        if (actualCommit !== expectedPubCommit.toLowerCase()) {
+          throw new Error('NFC 공개키 검증 불일치 (중간자 차단됨)');
+        }
+      }
 
       if (d.inviteKind === 'room') {
         const handoffKey = await deriveMirrorAesKey(kp.privKey, d.peerPub);

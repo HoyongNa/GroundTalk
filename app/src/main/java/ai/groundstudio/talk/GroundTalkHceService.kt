@@ -13,6 +13,10 @@ class GroundTalkHceService : HostApduService() {
         @Volatile
         var activeToken: String = ""
 
+        /** Optional 8-hex SHA-256 prefix of initiator ECDH pubKey (blocks relay MITM over physical NFC!) */
+        @Volatile
+        var activePubCommit: String = ""
+
         @Volatile
         var onTokenServed: (() -> Unit)? = null
 
@@ -37,7 +41,9 @@ class GroundTalkHceService : HostApduService() {
                 if (commandApdu[i] != SELECT_APDU_PREFIX[i]) { match = false; break }
             }
             if (match) {
-                val payload = "GT:$tok".toByteArray(Charsets.UTF_8)
+                val commit = activePubCommit
+                val text = if (commit.length == 8) "GT:$tok:$commit" else "GT:$tok"
+                val payload = text.toByteArray(Charsets.UTF_8)
                 try { onTokenServed?.invoke() } catch (_: Throwable) {}
                 return payload + SW_OK
             }
