@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **82** AI moments
+- **Totals**: **60** commits · **82** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
 - [[Daily/2026-12-23|2026-12-23]] 23:53 `b133d7f` — GroundTalk v3.6.1: Happy-Eyeballs 3-path parallel racing (LAN Wi-Fi + Turbo BLE + Blind Relay) with synchronous 0.001ms dedup
 - [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
-- [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
+  - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
   - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was 

@@ -342,6 +342,15 @@ check('GT-30', 'My Memo Built-In C11 POSIX PTY Terminal + Multi-AI Icon Orchestr
   aiOrchTxt.includes('isShellCommandText') &&
   chatSvelteTxt.includes('SelfTerminalStage') &&
   !chatSvelteTxt.includes('메모, 할 일(- [ ]), 링크 또는 파일...'));
+const notepadSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfNotepadStage.svelte'), 'utf8');
+check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, Side-Swipe Notepad + Command Pad + Save to Phone + Last-Opened Pane Memory)',
+  notepadSvelteTxt.includes('gt_dev_freq_cmds_v1') &&
+  notepadSvelteTxt.includes('onSaveToPhone') &&
+  notepadSvelteTxt.includes('onPromptText') &&
+  chatSvelteTxt.includes('SelfNotepadStage') &&
+  chatSvelteTxt.includes('loadLastTopPane') &&
+  chatSvelteTxt.includes('onTopStagePointerUp') &&
+  chatSvelteTxt.includes('saveMemoTextFile'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

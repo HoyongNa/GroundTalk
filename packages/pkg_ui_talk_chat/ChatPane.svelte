@@ -16,6 +16,7 @@
   } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
+  import SelfNotepadStage from '../pkg_ui_talk_stage/SelfNotepadStage.svelte';
   import SelfTerminalStage from '../pkg_ui_talk_stage/SelfTerminalStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
@@ -89,13 +90,58 @@
         talk.getRoomEnabledGpsPeers(room.id).length > 0)
     )
   );
+  type TopPaneId = 'media' | 'notepad' | 'terminal';
   let showLiveMatrix = $state(false);
-  let selfTerminalMode = $state(true);
+  let topPane = $state<TopPaneId>('media');
+  let selfTerminalMode = $derived(isSelfRoom && topPane === 'terminal');
   let selfAiTool = $state<AiToolId>('shell');
   let selfAgyOnline = $state(false);
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
+  let topSwipeStart: { x: number; y: number } | null = null;
+
+  function loadLastTopPane(rid: string, selfRm: boolean): TopPaneId {
+    try {
+      const saved = localStorage.getItem(`gt_top_pane_v1_${rid}`);
+      if (saved === 'notepad') return 'notepad';
+      if (saved === 'terminal' && selfRm) return 'terminal';
+      if (saved === 'media') return 'media';
+    } catch {}
+    return 'media';
+  }
+
+  function setTopPane(next: TopPaneId) {
+    const allowed: TopPaneId = (!isSelfRoom && next === 'terminal') ? 'notepad' : next;
+    topPane = allowed;
+    if (room?.id) {
+      try { localStorage.setItem(`gt_top_pane_v1_${room.id}`, allowed); } catch {}
+    }
+    if (allowed !== 'media' && splitRatio < 0.28) {
+      splitterRef?.glideTo(0.5, 0);
+    }
+  }
+
+  function onTopStagePointerDown(e: PointerEvent) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    topSwipeStart = { x: e.clientX, y: e.clientY };
+  }
+
+  function onTopStagePointerUp(e: PointerEvent) {
+    const st = topSwipeStart;
+    topSwipeStart = null;
+    if (!st) return;
+    const dx = e.clientX - st.x;
+    const dy = e.clientY - st.y;
+    if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    const order: TopPaneId[] = isSelfRoom ? ['media', 'notepad', 'terminal'] : ['media', 'notepad'];
+    const idx = order.indexOf(topPane);
+    if (dx < 0 && idx < order.length - 1) {
+      setTopPane(order[idx + 1]);
+    } else if (dx > 0 && idx > 0) {
+      setTopPane(order[idx - 1]);
+    }
+  }
   let liveBarVisible = $derived(
     Boolean(room && !talk.isPcMirrorMode && !isSelfRoom && (showLiveMatrix || myOutgoingLive || roomLivePeers.length > 0))
   );
@@ -120,6 +166,7 @@
       draft = '';
       confirmLeaveRoom = false;
       showRoomMenu = false;
+      if (rid) topPane = loadLastTopPane(rid, Boolean(room?.isSelf));
     }
   });
   let curtainLipColor = $derived.by(() => {
@@ -389,7 +436,12 @@
 
   function runCommandInSelfTerminal(cmd: string) {
     if (!cmd.trim()) return;
-    selfTerminalMode = true;
+    if (!isSelfRoom) {
+      draft = draft ? `${draft} ${cmd}` : cmd;
+      inputEl?.focus({ preventScroll: true });
+      return;
+    }
+    setTopPane('terminal');
     if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
     const native = getNativePtyBridge();
     if (selfAiTool === 'agy' && selfAgyOnline && native?.agyBridgeSend) {
@@ -397,6 +449,21 @@
     } else {
       native?.ptyStart?.(22, 68);
       native?.ptyWrite?.(cmd, true);
+    }
+  }
+
+  async function handleNotepadPrompt(text: string) {
+    const clean = text.trim();
+    if (!clean || !room) return;
+    if (isSelfRoom) {
+      setTopPane('terminal');
+      await submitSelfTerminalOrAi(clean, room.id);
+    } else {
+      draft = clean;
+      tick().then(() => {
+        syncComposerHeight();
+        inputEl?.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -677,12 +744,19 @@
           {#if !talk.isPcMirrorMode && isSelfRoom}
             <button
               type="button"
-              onclick={() => {
-                selfTerminalMode = !selfTerminalMode;
-                if (selfTerminalMode && splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
-              }}
-              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${selfTerminalMode ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.22)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
-              style={selfTerminalMode ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+              onclick={() => setTopPane(topPane === 'notepad' ? 'media' : 'notepad')}
+              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${topPane === 'notepad' ? 'bg-amber-500 text-white shadow-[0_2px_8px_rgba(245,158,11,0.28)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+              style={topPane === 'notepad' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+              title="메모장 · 자주 쓰는 명령어"
+            >
+              <TalkIcons name="note" size={13} />
+              <span>메모장</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => setTopPane(topPane === 'terminal' ? 'media' : 'terminal')}
+              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${topPane === 'terminal' ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.22)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+              style={topPane === 'terminal' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
               title="내장 터미널 · AI 오케스트레이션"
             >
               <TalkIcons name="terminal" size={13} />
@@ -1042,37 +1116,78 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Built-In Terminal & Multi-AI Hub in My Memo, or Photos/Video/GPS in Peer Rooms -->
-      {#if isSelfRoom && selfTerminalMode}
-        <SelfTerminalStage
-          heightPx={mediaHeightPx}
-          activeTool={selfAiTool}
-          agyOnline={selfAgyOnline}
-          busy={selfAiBusy}
-          peerLangLabel={peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : ''}
-          onSelectTool={(t) => {
-            selfAiTool = t;
-            if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
-          }}
-          onAgyOnlineChange={(ok) => { selfAgyOnline = ok; }}
-          onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
-          onVaultChange={(v) => { selfAiVault = v; }}
-        />
-      {:else}
-        <PhotoBgStage
-          roomId={room.id}
-          heightPx={mediaHeightPx}
-          {containerHeight}
-          {mediaItems}
-          topBg={room.topBg || null}
-          onLongPressBg={() => openBgSheet('top')}
-          onPickFile={() => {
-            if (room && talk.openFastPhotoPicker(room.id)) return;
-            talk.markExternalPicker();
-            photoInputEl?.click();
-          }}
-        />
-      {/if}
+      <!-- Backdrop Layer (z-10): Swipeable Top Window (사진/파일 <-> 메모장 <-> 터미널/AI) · Remembers Last Pane -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="absolute inset-x-0 top-0 z-10 overflow-hidden"
+        style={`height: ${Math.max(0, Math.round(mediaHeightPx))}px;`}
+        onpointerdown={onTopStagePointerDown}
+        onpointerup={onTopStagePointerUp}
+        onpointercancel={() => { topSwipeStart = null; }}
+      >
+        {#if isSelfRoom && topPane === 'terminal'}
+          <SelfTerminalStage
+            heightPx={mediaHeightPx}
+            activeTool={selfAiTool}
+            agyOnline={selfAgyOnline}
+            busy={selfAiBusy}
+            peerLangLabel={peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : ''}
+            onSelectTool={(t) => {
+              selfAiTool = t;
+              if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
+            }}
+            onAgyOnlineChange={(ok) => { selfAgyOnline = ok; }}
+            onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
+            onVaultChange={(v) => { selfAiVault = v; }}
+          />
+        {:else if topPane === 'notepad'}
+          <SelfNotepadStage
+            roomId={room.id}
+            heightPx={mediaHeightPx}
+            {isSelfRoom}
+            onRunCommand={runCommandInSelfTerminal}
+            onPromptText={handleNotepadPrompt}
+            onSaveToPhone={(title, body) => talk.saveMemoTextFile(title, body)}
+          />
+        {:else}
+          <PhotoBgStage
+            roomId={room.id}
+            heightPx={mediaHeightPx}
+            {containerHeight}
+            {mediaItems}
+            topBg={room.topBg || null}
+            onLongPressBg={() => openBgSheet('top')}
+            onPickFile={() => {
+              if (room && talk.openFastPhotoPicker(room.id)) return;
+              talk.markExternalPicker();
+              photoInputEl?.click();
+            }}
+          />
+        {/if}
+
+        {#if mediaHeightPx > 56}
+          <!-- Minimal Horizontal Swipe Page Indicator (사진/파일 · 메모장 · 터미널) -->
+          <div class="pointer-events-auto absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold text-white/85">
+            <button
+              type="button"
+              onclick={() => setTopPane('media')}
+              class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'media' ? 'bg-white text-slate-900' : 'text-white/75 hover:text-white'}`}
+            >파일</button>
+            <button
+              type="button"
+              onclick={() => setTopPane('notepad')}
+              class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'notepad' ? 'bg-amber-400 text-slate-950' : 'text-white/75 hover:text-white'}`}
+            >메모장</button>
+            {#if isSelfRoom}
+              <button
+                type="button"
+                onclick={() => setTopPane('terminal')}
+                class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'terminal' ? 'bg-emerald-400 text-slate-950' : 'text-white/75 hover:text-white'}`}
+              >터미널</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
 
       <!-- Rising Chat Curtain Layer (z-20): Dedicated 120Hz GPU Compositor Sheet (0.000px Bubble Shift on Drag!) -->
       <div class={`gt-gpu-curtain absolute inset-0 z-20 flex flex-col overflow-hidden transition-colors duration-300 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>

@@ -3552,6 +3552,15 @@ class GroundTalkStore {
     this.deliverExportedText(`GroundTalk_${safeName}_${stamp}.txt`, 'text/plain; charset=utf-8', lines.join('\n'), share);
   }
 
+  saveMemoTextFile(title: string, content: string) {
+    const clean = content.trim();
+    if (!clean) return;
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    const safeTitle = title.replace(/[^\w가-힣-]+/g, '_').slice(0, 24) || 'GroundTalk_Memo';
+    this.deliverExportedText(`${safeTitle}_${stamp}.txt`, 'text/plain; charset=utf-8', clean, false);
+  }
+
   async importEncryptedBackup(file: File, passphrase: string): Promise<{ ok: boolean; roomCount: number; msgCount: number }> {
     if (this.isPcMirrorMode) return { ok: false, roomCount: 0, msgCount: 0 };
     try {

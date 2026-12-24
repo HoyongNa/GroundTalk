@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **51** commits · **69** AI moments
+- **Totals**: **51** commits · **70** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-23|2026-12-23]] 22:13 `e1f39da` — GroundTalk v3.3.0 (GTALK-05): SMS-style vibration-only heads-up notifications (zero sound), lockscreen privacy, native Zero-Knowledge background watcher, tap-to-open-room
 - [[Daily/2026-12-23|2026-12-23]] 03:25 `e0b24f0` — GroundTalk v3.2.6: per-room hardware fingerprint gate on entry + masked home previews + biometric guard to disable
 - [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
-- [[Daily/2026-12-23|2026-12-23]] 02:52 `f6f1976` — GroundTalk v3.2.2: hide splitter percentage + per-room shared top/bottom backgrounds (anyone in room can customize with E2E sync)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
+  - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
   - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was 
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
@@ -110,6 +112,4 @@
   - 기본 셀프 메모장 **`내 메모`**와 **PC ↔ 휴대폰 양방향 보안 파일·사진·메모 전송**을 탑재한 **GroundTalk `v3.8.0`**을 **APK 재설치 없는 즉시 OTA**로 배포 완료했습니다. ### 적용 내용 (`GTALK-10`) 1. **기본 셀프방 `내 메모` 자동 생성 (외부 송출 `0 B`)** - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/p
 - [[Daily/2026-12-23|2026-12-23]] 23:59 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **카톡보다 느린데요? 그리고 같은 대화방에 있을 때는 진동이 울리면 안됩니다.**
   - 카톡보다 느렸던 **4대 병목 원인을 전부 제거**하고, **같은 대화방 무진동**까지 반영한 **GroundTalk `v3.7.0` (`vc 370`)** 배포를 완료했습니다. ### 카톡보다 느렸던 원인 4가지 & 해결 (`GTALK-09`) 1. **매 메시지마다 전체 사진 금고(`IndexedDB`) 동기 암호화 대기 (`200~800 ms` 병목)** - 기존에는 짧은 텍스트 1줄을 보내고 받을 때마다 모든 방의 사진까지 포함한 전체 금고를 AES 암호화·디스크 기록(`await pers
-- [[Daily/2026-12-23|2026-12-23]] 23:52 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **둘다보내서 빠른놈으로 하죠?**
-  - 바로 적용해서 **GroundTalk `v3.6.1` (APK 재설치 없는 즉시 OTA 배포)**까지 완료했습니다! ### 적용 내용 (`Happy-Eyeballs 3경로 동시 레이싱`) - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts)의 `deliverSealedBlob()`에서 `!la
 <!-- AUTO-CM-END -->

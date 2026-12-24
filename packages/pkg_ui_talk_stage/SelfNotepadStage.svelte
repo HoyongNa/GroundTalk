@@ -1,0 +1,220 @@
+<script lang="ts">
+  // 1. IN: GroundTalk v3.27.0 — Swipeable Top Notepad & Frequently-Used Command Pad (Mobile Dev Notes + Prompting)
+  import { onMount } from 'svelte';
+  import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+
+  interface Props {
+    roomId: string;
+    heightPx: number;
+    isSelfRoom: boolean;
+    onRunCommand: (cmd: string) => void;
+    onPromptText: (text: string) => void;
+    onSaveToPhone: (title: string, content: string) => void;
+  }
+  let {
+    roomId,
+    heightPx,
+    isSelfRoom,
+    onRunCommand,
+    onPromptText,
+    onSaveToPhone,
+  }: Props = $props();
+
+  const DEFAULT_CMDS = ['agy', 'git status', 'ls -la', 'pwd'];
+  const CMD_STORAGE_KEY = 'gt_dev_freq_cmds_v1';
+
+  let noteText = $state('');
+  let freqCmds = $state<string[]>([...DEFAULT_CMDS]);
+  let addingCmd = $state(false);
+  let newCmdDraft = $state('');
+  let savedLabel = $state('');
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastLoadedRoom = $state('');
+
+  function noteKey(rid: string): string {
+    return `gt_top_notepad_v1_${rid}`;
+  }
+
+  function loadForRoom(rid: string) {
+    try {
+      noteText = localStorage.getItem(noteKey(rid)) || '';
+    } catch {
+      noteText = '';
+    }
+    try {
+      const raw = localStorage.getItem(CMD_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          freqCmds = parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 24);
+        }
+      }
+    } catch {}
+  }
+
+  function persistNoteNow(showBadge = true) {
+    try {
+      localStorage.setItem(noteKey(roomId), noteText);
+      if (showBadge) {
+        savedLabel = '저장됨';
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => { savedLabel = ''; }, 1400);
+      }
+    } catch {}
+  }
+
+  function persistCmds(next: string[]) {
+    freqCmds = next;
+    try { localStorage.setItem(CMD_STORAGE_KEY, JSON.stringify(next)); } catch {}
+  }
+
+  function addFreqCommand() {
+    const clean = newCmdDraft.trim();
+    if (!clean) { addingCmd = false; return; }
+    const next = [clean, ...freqCmds.filter((c) => c !== clean)].slice(0, 24);
+    persistCmds(next);
+    newCmdDraft = '';
+    addingCmd = false;
+  }
+
+  function removeFreqCommand(cmd: string) {
+    persistCmds(freqCmds.filter((c) => c !== cmd));
+  }
+
+  function handleSaveFile() {
+    persistNoteNow(true);
+    const body = noteText.trim() || freqCmds.join('\n');
+    if (!body) return;
+    onSaveToPhone(isSelfRoom ? 'GroundTalk_MyMemo' : `GroundTalk_Note_${roomId.slice(-4)}`, body);
+  }
+
+  function handleCopy() {
+    const txt = noteText.trim();
+    if (!txt) return;
+    try { navigator.clipboard?.writeText(txt); } catch {}
+    savedLabel = '복사됨';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { savedLabel = ''; }, 1200);
+  }
+
+  function handlePromptSend() {
+    const txt = noteText.trim();
+    if (!txt) return;
+    persistNoteNow(false);
+    onPromptText(txt);
+  }
+
+  onMount(() => {
+    return () => { if (saveTimer) clearTimeout(saveTimer); };
+  });
+
+  $effect(() => {
+    if (roomId && roomId !== lastLoadedRoom) {
+      lastLoadedRoom = roomId;
+      loadForRoom(roomId);
+    }
+  });
+</script>
+
+<!-- 3. OUT: Clean Mobile Notepad & Frequently-Used Command Pad -->
+<div
+  class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#fafaf8] text-slate-800"
+  style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
+>
+  {#if heightPx > 36}
+    <!-- Header Action Strip -->
+    <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-1.5 bg-white/95 px-2.5 py-1.5">
+      <div class="flex items-center gap-1.5">
+        <TalkIcons name="note" size={14} class="text-amber-600" />
+        <span class="text-[12px] font-bold text-slate-800">메모장</span>
+        {#if savedLabel}
+          <span class="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
+        {/if}
+      </div>
+      <div class="flex items-center gap-1">
+        {#if noteText.trim()}
+          <button
+            type="button"
+            onclick={handlePromptSend}
+            class="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white transition hover:bg-blue-500 active:scale-95"
+            title={isSelfRoom ? '메모 내용을 AI/터미널 프롬프트로 바로 보내기' : '입력창으로 보내기'}
+          >
+            <TalkIcons name="send" size={11} />
+            <span>{isSelfRoom ? '프롬프트' : '입력'}</span>
+          </button>
+          <button
+            type="button"
+            onclick={handleCopy}
+            class="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg bg-slate-100 px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
+          >복사</button>
+        {/if}
+        <button
+          type="button"
+          onclick={handleSaveFile}
+          class="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg bg-[#111113] px-2 text-[11px] font-bold text-white transition hover:bg-zinc-800 active:scale-95"
+          title="메모 기기에 저장 (.txt)"
+        >
+          <TalkIcons name="download" size={11} />
+          <span>저장</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Frequently-Used Command Chips (1-Tap Run or Insert) -->
+    <div class="gt-hairline-b flex shrink-0 items-center gap-1 overflow-x-auto bg-white/75 px-2.5 py-1.5">
+      {#each freqCmds as cmd (cmd)}
+        <div class="inline-flex shrink-0 items-center overflow-hidden rounded-lg bg-slate-900 text-emerald-200">
+          <button
+            type="button"
+            onclick={() => onRunCommand(cmd)}
+            class="cursor-pointer px-2 py-1 font-mono text-[11px] font-semibold transition hover:bg-slate-800 active:scale-95"
+            title={isSelfRoom ? '터미널에서 바로 실행' : '입력창에 넣기'}
+          >{cmd}</button>
+          <button
+            type="button"
+            onclick={() => removeFreqCommand(cmd)}
+            aria-label="명령어 삭제"
+            class="cursor-pointer px-1 py-1 text-[10px] text-slate-400 hover:bg-rose-600 hover:text-white"
+          >×</button>
+        </div>
+      {/each}
+
+      {#if addingCmd}
+        <form
+          class="inline-flex shrink-0 items-center gap-1"
+          onsubmit={(e) => { e.preventDefault(); addFreqCommand(); }}
+        >
+          <input
+            type="text"
+            bind:value={newCmdDraft}
+            placeholder="명령어..."
+            class="h-6.5 w-28 rounded-lg bg-white px-2 font-mono text-[11px] text-slate-900 outline-none"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          />
+          <button
+            type="submit"
+            class="h-6.5 cursor-pointer rounded-lg bg-emerald-600 px-2 text-[11px] font-bold text-white"
+          >추가</button>
+        </form>
+      {:else}
+        <button
+          type="button"
+          onclick={() => { addingCmd = true; }}
+          class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-0.5 rounded-lg bg-white px-2 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+          style="border: var(--gt-px) solid var(--gt-line-strong);"
+          title="자주 쓰는 명령어 추가"
+        >+ 명령어</button>
+      {/if}
+    </div>
+
+    <!-- Clean Mobile Notepad Textarea (Auto-Saved Locally) -->
+    <textarea
+      bind:value={noteText}
+      oninput={() => persistNoteNow(false)}
+      onblur={() => persistNoteNow(true)}
+      spellcheck={false}
+      placeholder="자주 쓰는 명령어 · 개발 메모 · 프롬프트 초안..."
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[13px] leading-[1.55] text-slate-800 outline-none placeholder:text-slate-400"
+    ></textarea>
+  {/if}
+</div>

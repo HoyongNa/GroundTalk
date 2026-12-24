@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **83** AI moments
+- **Totals**: **60** commits · **84** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
 - [[Daily/2026-12-23|2026-12-23]] 23:53 `b133d7f` — GroundTalk v3.6.1: Happy-Eyeballs 3-path parallel racing (LAN Wi-Fi + Turbo BLE + Blind Relay) with synchronous 0.001ms dedup
 - [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
-- [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
+  - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
   - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was 
@@ -107,6 +109,4 @@
   - **`GroundTalk v3.12.1` (`vc 411`, `312 KB` R8 서명 APK)** 배포 완료했습니다! 이제 상대방이 배경이나 자동소거 설정만 바꿨을 때 `"새 메시지가 도착했습니다"` 오알림이 더 이상 뜨지 않습니다. - **수정 파일**: [serve_talk_hub.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_blind_relay/serve_talk_h
 - [[Daily/2026-12-24|2026-12-24]] 01:04 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 실제로 전화하는 느낌으로 할 수는 없나요? 전화하듯하는 모드 있고 지금처럼 그냥 스피커모드가 있구요**
   - **`GroundTalk v3.12.0` (`vc 410`, `312 KB` R8 서명 APK)** — **실제 전화 수화기 모드 ↔ 스피커 모드** 구현·검증·배포 완료했습니다. --- ### 1. 실제 전화 느낌 구현 ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/talk/MainActivity.kt), [Android
-- [[Daily/2026-12-24|2026-12-24]] 00:52 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 음성도 그냥 쌩으로 보내죠? 전화가 아니라, 음성 자체를 전송하는 걸로 간단하게 생각하는게 어떨까요?**
-  - **`GroundTalk v3.11.0` (`vc 400`, `311 KB` R8 서명 APK)** 빌드·검증·배포까지 모두 완료했습니다. --- ### 1. 방 복제 시 상대방에게 방이 안 뜨던 원인 및 수정 ([talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_webcrypto/talk_crypto.ts), [talk_store.svelte.ts](file
 <!-- AUTO-CM-END -->
