@@ -13,7 +13,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.media.AudioAttributes
@@ -61,6 +64,7 @@ import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -132,7 +136,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 421
+        private const val CURRENT_APK_VERSION_CODE = 422
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -141,7 +145,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val REQ_NOTIF = 9404
         private const val REQ_BLE = 9405
         private const val REQ_LOCATION = 9406
+        private const val REQ_FAST_PHOTO = 9407
     }
+
+    @Volatile private var pendingFastPhotoRoomId: String = ""
 
     @Volatile private var lastUpdateCheckMs = 0L
     @Volatile private var pendingApkUpdateFile: File? = null
@@ -297,16 +304,30 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     pendingFileChooser = filePathCallback
                     return try {
                         val accept = fileChooserParams?.acceptTypes?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "*/*"
-                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = if (accept.contains("image")) "image/*" else "*/*"
+                        val intent = if (accept.contains("image")) {
+                            buildFastPhotoPickerIntent()
+                        } else {
+                            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
                         }
-                        startActivityForResult(Intent.createChooser(intent, "파일 선택"), REQ_FILE_CHOOSER)
+                        // Launch directly WITHOUT Intent.createChooser() to eliminate 400~900ms resolver/DocumentsUI cold lag!
+                        startActivityForResult(intent, REQ_FILE_CHOOSER)
                         true
                     } catch (_: Throwable) {
-                        pendingFileChooser?.onReceiveValue(null)
-                        pendingFileChooser = null
-                        false
+                        try {
+                            val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                            startActivityForResult(fallback, REQ_FILE_CHOOSER)
+                            true
+                        } catch (_: Throwable) {
+                            pendingFileChooser?.onReceiveValue(null)
+                            pendingFileChooser = null
+                            false
+                        }
                     }
                 }
             }
@@ -916,9 +937,86 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun buildFastPhotoPickerIntent(): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+                type = "image/*"
+            }
+        } else {
+            Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                type = "image/*"
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun processFastPickedPhotoAsync(roomId: String, uri: Uri) {
+        Thread {
+            try {
+                val bmp: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val src = ImageDecoder.createSource(contentResolver, uri)
+                    ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        val w = info.size.width
+                        val h = info.size.height
+                        val maxDim = 1600
+                        if (w > maxDim || h > maxDim) {
+                            val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
+                            decoder.setTargetSize(
+                                (w * scale).toInt().coerceAtLeast(1),
+                                (h * scale).toInt().coerceAtLeast(1)
+                            )
+                        }
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } else {
+                    val optsBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, optsBounds) }
+                    var sample = 1
+                    val maxSrc = maxOf(optsBounds.outWidth, optsBounds.outHeight)
+                    while (maxSrc / sample > 1600) sample *= 2
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                    if (raw != null && maxOf(raw.width, raw.height) > 1600) {
+                        val scale = 1600f / maxOf(raw.width, raw.height).toFloat()
+                        val scaled = Bitmap.createScaledBitmap(
+                            raw,
+                            (raw.width * scale).toInt().coerceAtLeast(1),
+                            (raw.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                        if (scaled !== raw) raw.recycle()
+                        scaled
+                    } else raw
+                }
+                if (bmp == null) return@Thread
+                val baos = ByteArrayOutputStream(65536)
+                val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    Bitmap.CompressFormat.WEBP
+                }
+                bmp.compress(fmt, 84, baos)
+                bmp.recycle()
+                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                val filename = "photo_${System.currentTimeMillis()}.webp"
+                val js = "window.__gtOnFastPhotoPicked && window.__gtOnFastPhotoPicked(${JSONObject.quote(roomId)}, ${JSONObject.quote(filename)}, 'image/webp', ${JSONObject.quote(b64)})"
+                runOnUiThread {
+                    if (this::webView.isInitialized) webView.evaluateJavascript(js, null)
+                }
+            } catch (_: Throwable) {}
+        }.start()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_FILE_CHOOSER) {
+        if (requestCode == REQ_FAST_PHOTO) {
+            val rid = pendingFastPhotoRoomId
+            pendingFastPhotoRoomId = ""
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            if (uri != null && rid.isNotBlank()) {
+                processFastPickedPhotoAsync(rid, uri)
+            }
+        } else if (requestCode == REQ_FILE_CHOOSER) {
             val cb = pendingFileChooser
             pendingFileChooser = null
             if (cb != null) {
@@ -1876,6 +1974,28 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             } catch (_: Throwable) {
                 false
             }
+        }
+
+        @JavascriptInterface
+        fun openFastPhotoPicker(roomId: String?): Boolean {
+            val rid = (roomId ?: "").trim()
+            if (rid.isBlank()) return false
+            pendingFastPhotoRoomId = rid
+            runOnUiThread {
+                try {
+                    startActivityForResult(buildFastPhotoPickerIntent(), REQ_FAST_PHOTO)
+                } catch (_: Throwable) {
+                    try {
+                        val fallback = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                            type = "image/*"
+                        }
+                        startActivityForResult(fallback, REQ_FAST_PHOTO)
+                    } catch (_: Throwable) {
+                        pendingFastPhotoRoomId = ""
+                    }
+                }
+            }
+            return true
         }
 
         @JavascriptInterface

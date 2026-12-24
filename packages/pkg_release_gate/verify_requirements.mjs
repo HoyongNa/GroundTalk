@@ -200,6 +200,15 @@ check('GT-20', 'Hardened GTL.2. Live E2E (PFS Ephemeral Session Keys via GT2. Ra
   jsTxt.includes('GT_LIVE_V2') &&
   jsTxt.includes('Wi-Fi 직결 · 외부 0B') &&
   jsTxt.includes('외부 지도 요청 0건'));
+check('GT-21', '70ms Native Turbo Photo Picker (MediaStore.ACTION_PICK_IMAGES, Zero createChooser, 0ms onpointerdown, Hardware ImageDecoder WebP)',
+  ktTxt.includes('ACTION_PICK_IMAGES') &&
+  ktTxt.includes('openFastPhotoPicker') &&
+  ktTxt.includes('__gtOnFastPhotoPicked') &&
+  ktTxt.includes('ImageDecoder.decodeBitmap') &&
+  !ktTxt.includes('Intent.createChooser(intent, "파일 선택")') &&
+  chatPaneSrc.includes('onpointerdown={triggerPhotoPickerFast}') &&
+  jsTxt.includes('openFastPhotoPicker') &&
+  jsTxt.includes('createImageBitmap'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

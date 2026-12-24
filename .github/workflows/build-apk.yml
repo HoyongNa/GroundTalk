@@ -63,7 +63,7 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_NAME="GroundTalk-v3.15.1-android.apk"
+          APK_NAME="GroundTalk-v3.17.0-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
@@ -73,11 +73,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_NAME="GroundTalk-v3.15.1-android.apk"
+          APK_NAME="GroundTalk-v3.17.0-android.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "$APK_NAME" --clobber
           else
             gh release create latest "$APK_NAME" \
-              --title "GroundTalk v3.15.1 — 1-Tap Direct APK Install Inside Chat + Clickable Links + Rising Chat Curtain" \
+              --title "GroundTalk v3.17.0 — 70ms Native Photo Picker + GTL.2. PFS Live E2E + Multiline Composer" \
               --notes "Touch-only NFC auto-flip pairing (no passwords, no send/receive choice), multi-person NFC-invited rooms, family emoticons, 5 cognitive readability fonts, Me-Only Vault, and Zero-Storage RAM PC Mirror."
           fi

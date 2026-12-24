@@ -30,9 +30,11 @@
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
   let inputEl = $state<HTMLTextAreaElement | null>(null);
+  let photoInputEl = $state<HTMLInputElement | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let bgPhotoInputEl = $state<HTMLInputElement | null>(null);
   let bgEditSlot = $state<'top' | 'bottom'>('top');
+  let fastPickerFiredAt = 0;
 
   let room = $derived(talk.activeRoom);
   let isSelfRoom = $derived(Boolean(room && room.isSelf));
@@ -252,6 +254,30 @@
     await talk.sendMessage(`${em.glyph} ${em.caption}`, room.id, em.id);
   }
 
+  function triggerPhotoPickerFast(e?: PointerEvent) {
+    if (!room || talk.fileSending) return;
+    if (e && e.button !== 0 && e.pointerType === 'mouse') return;
+    showEmoticons = false;
+    if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
+    // 0ms Native MediaStore.ACTION_PICK_IMAGES (no click release delay, no WebView IPC, no DocumentsUI!)
+    if (talk.openFastPhotoPicker(room.id)) {
+      fastPickerFiredAt = Date.now();
+      return;
+    }
+    if (!e) {
+      talk.markExternalPicker();
+      photoInputEl?.click();
+    }
+  }
+
+  function onAttachClick() {
+    if (!room || talk.fileSending) return;
+    if (Date.now() - fastPickerFiredAt < 650) return;
+    showEmoticons = false;
+    talk.markExternalPicker();
+    photoInputEl?.click();
+  }
+
   function onFilePick(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const f = input.files?.[0];
@@ -348,6 +374,7 @@
   }
 </script>
 
+<input bind:this={photoInputEl} type="file" accept="image/*" class="hidden" onchange={onFilePick} />
 <input bind:this={fileInputEl} type="file" class="hidden" onchange={onFilePick} />
 <input bind:this={bgPhotoInputEl} type="file" accept="image/*" class="hidden" onchange={onBgPhotoPick} />
 
@@ -466,6 +493,14 @@
       <div class="fixed inset-0 z-40" onclick={() => { showRoomMenu = false; }}></div>
       <div class="gt-sheet fixed right-3 top-14 z-50 max-h-[calc(100dvh-76px)] w-[264px] overflow-y-auto p-2.5">
         {#if !talk.isPcMirrorMode}
+          <button
+            type="button"
+            onclick={() => { showRoomMenu = false; talk.markExternalPicker(); fileInputEl?.click(); }}
+            class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+          >
+            <span>파일 보내기</span>
+            <TalkIcons name="attach" size={14} class="text-slate-400" />
+          </button>
           <button
             type="button"
             onclick={beginRename}
@@ -821,7 +856,11 @@
         {containerHeight}
         {mediaItems}
         topBg={room.topBg || null}
-        onPickFile={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
+        onPickFile={() => {
+          if (room && talk.openFastPhotoPicker(room.id)) return;
+          talk.markExternalPicker();
+          photoInputEl?.click();
+        }}
       />
 
       <!-- Rising Chat Curtain Layer (z-20): Continuous Curved Sheet Over Backdrop (0.000px Bubble Shift on Drag!) -->
@@ -967,8 +1006,9 @@
         <button
           type="button"
           disabled={talk.fileSending}
-          onclick={() => { talk.markExternalPicker(); fileInputEl?.click(); }}
-          aria-label="사진·파일 보내기"
+          onpointerdown={triggerPhotoPickerFast}
+          onclick={onAttachClick}
+          aria-label="사진 보내기"
           class="flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--gt-surface)] text-slate-700 transition hover:bg-[var(--gt-surface-2)] active:scale-95 disabled:opacity-40"
           style="border: var(--gt-px) solid var(--gt-line-strong);"
         >

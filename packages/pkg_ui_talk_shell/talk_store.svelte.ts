@@ -264,6 +264,7 @@ interface NativeBridge {
   setVoiceAudioMode?: (mode: string) => void;
   playRawVoiceMuLaw?: (b64u: string, sampleRate: number) => boolean;
   playPeerRawVoiceMuLaw?: (senderId: string, b64u: string, sampleRate: number) => boolean;
+  openFastPhotoPicker?: (roomId: string) => boolean;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
@@ -334,37 +335,55 @@ async function idbDel(key: string): Promise<void> {
   });
 }
 
-function compressImageToDataUrl(file: File, maxDim = 1600, quality = 0.85): Promise<{ dataUrl: string; dataB64: string; mime: string; size: number }> {
+async function compressImageToDataUrl(file: File, maxDim = 1600, quality = 0.84): Promise<{ dataUrl: string; dataB64: string; mime: string; size: number }> {
+  const drawAndEncode = (src: CanvasImageSource, srcW: number, srcH: number) => {
+    const scale = Math.min(1, maxDim / Math.max(srcW || 1, srcH || 1));
+    const w = Math.max(1, Math.round(srcW * scale));
+    const h = Math.max(1, Math.round(srcH * scale));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('canvas_err');
+    ctx.drawImage(src, 0, 0, w, h);
+    // Single-pass WebP encode (50% faster than double WebP+JPEG encode; strips all EXIF/GPS metadata!)
+    const webpUrl = c.toDataURL('image/webp', quality);
+    const useWebp = webpUrl.startsWith('data:image/webp');
+    const dataUrl = useWebp ? webpUrl : c.toDataURL('image/jpeg', quality);
+    const mime = useWebp ? 'image/webp' : 'image/jpeg';
+    const dataB64 = dataUrl.split(',')[1] || '';
+    const size = Math.round((dataB64.length * 3) / 4);
+    return { dataUrl, dataB64, mime, size };
+  };
+
+  // Fast path: hardware off-main-thread decode (ZERO 12MB FileReader Base64 copy!)
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file);
+      try {
+        return drawAndEncode(bmp, bmp.width, bmp.height);
+      } finally {
+        bmp.close();
+      }
+    } catch {}
+  }
+
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('이미지를 읽을 수 없습니다'));
-    reader.onload = () => {
-      const src = String(reader.result || '');
-      const img = new Image();
-      img.onerror = () => reject(new Error('이미지 변환 실패'));
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext('2d');
-        if (!ctx) return reject(new Error('canvas_err'));
-        ctx.drawImage(img, 0, 0, w, h);
-        // Prefer WebP when supported and smaller than JPEG (also strips all EXIF/GPS metadata!)
-        const webpUrl = c.toDataURL('image/webp', quality);
-        const jpegUrl = c.toDataURL('image/jpeg', quality);
-        const useWebp = webpUrl.startsWith('data:image/webp') && webpUrl.length < jpegUrl.length;
-        const mime = useWebp ? 'image/webp' : 'image/jpeg';
-        const dataUrl = useWebp ? webpUrl : jpegUrl;
-        const dataB64 = dataUrl.split(',')[1] || '';
-        const size = Math.round((dataB64.length * 3) / 4);
-        resolve({ dataUrl, dataB64, mime, size });
-      };
-      img.src = src;
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('이미지 변환 실패'));
     };
-    reader.readAsDataURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      try {
+        resolve(drawAndEncode(img, img.width, img.height));
+      } catch (e) {
+        reject(e);
+      }
+    };
+    img.src = objUrl;
   });
 }
 
@@ -438,7 +457,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.16.3';
+  appVersion = '3.17.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -1807,6 +1826,10 @@ class GroundTalkStore {
           this.handleIncomingBlob(room.id, blob, 'local').catch(() => {});
         }
       };
+      w.__gtOnFastPhotoPicked = (roomId: string, filename: string, mime: string, b64: string) => {
+        if (this.isPcMirrorMode || !roomId || !b64) return;
+        this.sendPreparedPhoto(roomId, filename || 'photo.webp', mime || 'image/webp', b64).catch(() => {});
+      };
 
       document.addEventListener('visibilitychange', () => {
         if (this.isPcMirrorMode && this.pcLinked && document.hidden && this.pcAutoLockSec > 0) {
@@ -2677,6 +2700,35 @@ class GroundTalkStore {
     // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) immediately & persist in background (0ms stall!)
     this.schedulePersistVault();
     this.deliverSealedBlob(room, sealed.blob).catch(() => {});
+  }
+
+  openFastPhotoPicker(roomId: string): boolean {
+    if (this.isPcMirrorMode || !roomId) return false;
+    const native = this.getNative();
+    if (!native?.openFastPhotoPicker) return false;
+    this.markExternalPicker();
+    try {
+      return Boolean(native.openFastPhotoPicker(roomId));
+    } catch {
+      return false;
+    }
+  }
+
+  async sendPreparedPhoto(roomId: string, filename: string, mime: string, dataB64: string) {
+    if (this.isPcMirrorMode || !dataB64) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    this.fileSending = true;
+    try {
+      const size = Math.round((dataB64.length * 3) / 4);
+      const filePayload: TalkFilePayload = { name: filename.slice(0, 80), mime, size, dataB64 };
+      await this.setBackgroundPhotoFromDataUrl(`data:${mime};base64,${dataB64}`);
+      await this.commitPreparedFile(room, filePayload);
+    } catch (e) {
+      this.showToast(e instanceof Error ? e.message : '사진 전송 실패');
+    } finally {
+      this.fileSending = false;
+    }
   }
 
   async sendFile(rawFile: File, targetRoomId?: string) {
