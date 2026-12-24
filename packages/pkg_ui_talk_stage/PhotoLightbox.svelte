@@ -1,13 +1,59 @@
 <script lang="ts">
-  // 1. IN: Commercial Full-Screen Interactive Photo Lightbox (Pinch-Zoom 1x..5x · Double-Tap · Save · Export)
+  // 1. IN: Commercial Full-Screen Interactive Photo Lightbox (120Hz Ruckig+acados Smooth Zoom · Pinch 1x..5x · Save · Export)
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+  import {
+    init_acados_talk_stage,
+    reset_acados_talk_stage,
+    step_acados_talk_stage,
+  } from './step_acados_talk_stage';
 
   let item = $derived(talk.lightboxPhoto);
   let scale = $state(1);
   let panX = $state(0);
   let panY = $state(0);
   let lastTapAt = 0;
+  let zoomRafId = 0;
+
+  function stopZoomGlide() {
+    if (zoomRafId) { cancelAnimationFrame(zoomRafId); zoomRafId = 0; }
+  }
+
+  function glideZoomTo(targetScale: number) {
+    stopZoomGlide();
+    init_acados_talk_stage();
+    reset_acados_talk_stage(18000, 3200, 900000);
+    let p = scale * 100;
+    let v = 0;
+    let a = 0;
+    const targetP = targetScale * 100;
+    const startPanX = panX;
+    const startPanY = panY;
+    const totalDist = Math.max(1, Math.abs(targetP - p));
+    let prevTs = performance.now();
+    let frames = 0;
+    const step = (now: number) => {
+      const dt = Math.max(0.004, Math.min(0.033, (now - prevTs) / 1000));
+      prevTs = now;
+      frames += 1;
+      const out = step_acados_talk_stage(p, v, a, targetP, 100, 500, dt);
+      p = out.p; v = out.v; a = out.a;
+      scale = p / 100;
+      const progress = Math.min(1, Math.abs(p - targetP) / totalDist);
+      if (targetScale <= 1.05) {
+        panX = startPanX * progress;
+        panY = startPanY * progress;
+      }
+      if (Math.abs(targetP - p) < 0.8 || frames >= 48) {
+        scale = targetScale;
+        if (targetScale <= 1.05) { panX = 0; panY = 0; }
+        zoomRafId = 0;
+        return;
+      }
+      zoomRafId = requestAnimationFrame(step);
+    };
+    zoomRafId = requestAnimationFrame(step);
+  }
 
   let ptrs = new Map<number, { x: number; y: number }>();
   let dragging = false;
@@ -20,14 +66,17 @@
 
   $effect(() => {
     void item?.dataUrl;
+    stopZoomGlide();
     scale = 1;
     panX = 0;
     panY = 0;
     ptrs.clear();
     dragging = false;
+    return () => stopZoomGlide();
   });
 
   function onPointerDown(e: PointerEvent) {
+    stopZoomGlide();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size === 2) {
@@ -38,8 +87,7 @@
     } else if (ptrs.size === 1) {
       const now = Date.now();
       if (now - lastTapAt < 280) {
-        if (scale > 1.15) { scale = 1; panX = 0; panY = 0; }
-        else { scale = 2.5; panX = 0; panY = 0; }
+        glideZoomTo(scale > 1.15 ? 1 : 2.5);
         lastTapAt = 0;
         dragging = false;
         return;

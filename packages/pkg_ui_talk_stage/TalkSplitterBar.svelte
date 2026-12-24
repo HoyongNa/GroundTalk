@@ -31,6 +31,8 @@
   let moved = false;
   let lastTs = 0;
   let rafId = 0;
+  let dragRafId = 0;
+  let pendingDragRatio: number | null = null;
   const ringY = new Float64Array(8);
   const ringT = new Float64Array(8);
   let ringHead = 0;
@@ -47,6 +49,8 @@
 
   function stopGlide() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0; }
+    pendingDragRatio = null;
   }
 
   export function glideTo(targetRatio: number, initVelPx = 0) {
@@ -111,7 +115,18 @@
     const dy = filtY - startY;
     if (Math.abs(dy) > 4) moved = true;
     const totalH = Math.max(100, containerHeight);
-    onChangeRatio(Math.max(MIN_R, Math.min(MAX_R, startRatio + dy / totalH)));
+    pendingDragRatio = Math.max(MIN_R, Math.min(MAX_R, startRatio + dy / totalH));
+    // VSync-coalesce 240Hz raw touch onto 120Hz frame boundary (zero duplicate Svelte updates per VSync!)
+    if (!dragRafId) {
+      dragRafId = requestAnimationFrame(() => {
+        dragRafId = 0;
+        if (pendingDragRatio !== null) {
+          const next = pendingDragRatio;
+          pendingDragRatio = null;
+          onChangeRatio(next);
+        }
+      });
+    }
     ringHead = (ringHead + 1) & 7;
     ringY[ringHead] = filtY;
     ringT[ringHead] = now;
@@ -121,6 +136,14 @@
   function onPointerUp() {
     if (!dragging) return;
     dragging = false;
+    if (dragRafId) {
+      cancelAnimationFrame(dragRafId);
+      dragRafId = 0;
+    }
+    if (pendingDragRatio !== null) {
+      onChangeRatio(pendingDragRatio);
+      pendingDragRatio = null;
+    }
     if (!moved) {
       // 1-Tap clean 3-detent cycle: 50% -> 82% (full media/video) -> 0% (full chat) -> 50%
       const snap = ratio < 0.20 ? 0.50 : ratio < 0.66 ? 0.82 : 0.0;

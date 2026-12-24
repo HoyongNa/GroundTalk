@@ -170,11 +170,24 @@ html, body, #root {
 }
 
 .gt-sheet {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.98);
   border: var(--gt-px) solid var(--gt-line-strong);
   border-radius: 18px;
-  box-shadow: 0 16px 42px rgba(17, 17, 19, 0.12), 0 2px 8px rgba(17, 17, 19, 0.05);
-  backdrop-filter: blur(18px);
+  box-shadow: 0 14px 36px rgba(17, 17, 19, 0.12), 0 2px 6px rgba(17, 17, 19, 0.05);
+  transform: translateZ(0);
+  contain: layout style paint;
+}
+
+/* Dedicated 120Hz GPU Compositor Layers for Stationary Curtain & Chat Message Isolation */
+.gt-gpu-curtain {
+  transform: translate3d(0, 0, 0);
+  will-change: clip-path;
+  contain: layout paint style;
+  backface-visibility: hidden;
+}
+
+.gt-msg-row {
+  contain: layout style;
 }
 
 .gt-seg-track {
@@ -235,30 +248,36 @@ html, body, #root {
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.08);
 }
 
-/* ── Luminous Sapphire Blue Direct-Bluetooth Room Aesthetic (Pure, Radiant, Zero Clutter) ── */
-@keyframes gt-ble-glow {
-  0%, 100% {
-    box-shadow:
-      0 0 0 var(--gt-px) rgba(37, 99, 235, 0.34),
-      0 6px 20px -4px rgba(37, 99, 235, 0.24),
-      inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  }
-  50% {
-    box-shadow:
-      0 0 0 var(--gt-px) rgba(56, 189, 248, 0.56),
-      0 8px 28px -3px rgba(14, 165, 233, 0.34),
-      inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  }
+/* ── Luminous Sapphire Blue Direct-Bluetooth Room Aesthetic (100% GPU Compositor — Zero CPU Shadow/Bg Repaints!) ── */
+@keyframes gt-ble-pulse-opacity {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
 }
 
-@keyframes gt-ble-beam-shift {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+@keyframes gt-ble-beam-gpu {
+  0% { transform: translate3d(-50%, 0, 0); }
+  100% { transform: translate3d(0%, 0, 0); }
 }
 
 .gt-ble-room-card {
+  position: relative;
   background: linear-gradient(135deg, #edf6ff 0%, #dbeeff 52%, #e8f5ff 100%);
-  animation: gt-ble-glow 3.4s ease-in-out infinite;
+  box-shadow:
+    0 0 0 var(--gt-px) rgba(37, 99, 235, 0.36),
+    0 6px 20px -4px rgba(37, 99, 235, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  contain: layout style;
+}
+.gt-ble-room-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.55), 0 8px 26px -4px rgba(14, 165, 233, 0.32);
+  will-change: opacity;
+  transform: translateZ(0);
+  animation: gt-ble-pulse-opacity 3.4s ease-in-out infinite;
 }
 
 .gt-ble-avatar {
@@ -268,13 +287,21 @@ html, body, #root {
 }
 
 .gt-ble-top-beam {
+  position: relative;
   height: 2.5px;
   width: 100%;
   flex-shrink: 0;
-  background: linear-gradient(90deg, #2563eb 0%, #38bdf8 35%, #60a5fa 55%, #0284c7 80%, #2563eb 100%);
-  background-size: 200% 100%;
-  animation: gt-ble-beam-shift 3.6s linear infinite;
-  box-shadow: 0 1px 12px rgba(37, 99, 235, 0.48);
+  overflow: hidden;
+  box-shadow: 0 1px 10px rgba(37, 99, 235, 0.42);
+}
+.gt-ble-top-beam::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 200%;
+  background: linear-gradient(90deg, #2563eb 0%, #38bdf8 18%, #60a5fa 28%, #0284c7 40%, #2563eb 50%, #38bdf8 68%, #60a5fa 78%, #0284c7 90%, #2563eb 100%);
+  will-change: transform;
+  animation: gt-ble-beam-gpu 3.6s linear infinite;
 }
 
 .gt-ble-header {

@@ -15,3 +15,11 @@ file = "talk_store.svelte.ts"
 [[functions]]
 name = "render_talk_shell"
 file = "App.svelte"
+
+[[functions]]
+name = "store_encrypted_blobs"
+file = "talk_blob_store.ts"
+
+[[functions]]
+name = "rank_room_importance"
+file = "room_importance.ts"

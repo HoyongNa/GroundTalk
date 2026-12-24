@@ -113,7 +113,7 @@
   onpointerup={cancelTopBgPress}
   onpointercancel={cancelTopBgPress}
   oncontextmenu={onTopBgContextMenu}
-  class="absolute inset-0 z-10 flex select-none flex-col overflow-hidden bg-[var(--gt-surface)]"
+  class="gt-gpu-curtain absolute inset-0 z-10 flex select-none flex-col overflow-hidden bg-[var(--gt-surface)]"
 >
   {#if isPhotoBg}
     <div class="pointer-events-none absolute inset-0 bg-white/38 backdrop-blur-[1px]"></div>

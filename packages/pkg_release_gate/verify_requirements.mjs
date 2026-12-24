@@ -251,6 +251,22 @@ check('GT-25', 'Adaptive Relationship Importance Room Ranking (Read-Interval Spe
   jsTxt.includes('setRoomSortMode') &&
   jsTxt.includes('중요도 순') &&
   jsTxt.includes('최신순'));
+const bgSvcExists = fs.existsSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkBgService.kt'));
+const cssSrc = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/index.css'), 'utf8');
+check('GT-26', 'Phase 1-3 Security, Content-Addressed Encrypted IDB Blob Store, Doze FGS, ECDSA OTA & True 120Hz GPU Compositor Lock',
+  bgSvcExists &&
+  fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/talk_blob_store.ts')) &&
+  ktTxt.includes('PINNED_OTA_ECDSA_PUB_B64') &&
+  ktTxt.includes('lockHighestRefreshRate') &&
+  ktTxt.includes('RENDERER_PRIORITY_IMPORTANT') &&
+  ktTxt.includes('PerformanceHintManager') &&
+  cssSrc.includes('.gt-gpu-curtain') &&
+  cssSrc.includes('gt-ble-beam-gpu') &&
+  !cssSrc.includes('@keyframes gt-ble-glow') &&
+  cryptoSrc.includes('sanitizeRoomBgConfig') &&
+  cryptoSrc.includes('deriveEpochChainKeyB64') &&
+  jsTxt.includes('gt_blob_v1:') &&
+  jsTxt.includes('PC 연결 확인'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

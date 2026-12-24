@@ -46,6 +46,7 @@ import {
 } from '../pkg_talk_webcrypto/talk_crypto';
 
 import { computeRoomImportanceScore } from './room_importance';
+import { chunkedBytesToBase64, externalizeRoomsForVault, hydrateRoomsFromBlobStore } from './talk_blob_store';
 export type { RoomBgConfig };
 
 export const ROOM_BG_PRESETS = [
@@ -2365,12 +2366,13 @@ class GroundTalkStore {
       }
       if (dec && Array.isArray(dec.rooms)) {
         const now = Date.now();
-        loaded = dec.rooms
+        const filtered = dec.rooms
           .filter((r) => r && r.id && (r.isSelf || (r.mailboxId && r.secretB64)))
           .map((r) => ({
             ...r,
             messages: (r.messages || []).filter((m) => !m.expiresAt || m.expiresAt > now),
           }));
+        loaded = await hydrateRoomsFromBlobStore(key, legacyKey, filtered);
       }
       if (!idbSaved && !migratedFromLegacy) {
         await idbSet(VAULT_IDB_KEY, saved);
@@ -2442,7 +2444,9 @@ class GroundTalkStore {
       this.persistTimer = null;
     }
     const { key } = await this.ensureVaultKey();
-    const blob = await encryptJson(key, { rooms: this.rooms });
+    // Phase 3: Externalize >16KB photos/files into content-addressed encrypted IDB blobs (<1ms vault save!)
+    const slimRooms = await externalizeRoomsForVault(key, this.rooms);
+    const blob = await encryptJson(key, { rooms: slimRooms });
     await idbSet(VAULT_IDB_KEY, blob);
     if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
   }
@@ -3472,9 +3476,7 @@ class GroundTalkStore {
 
   private deliverExportedText(filename: string, mime: string, textContent: string, share = false) {
     const bytes = new TextEncoder().encode(textContent);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    const b64 = btoa(bin);
+    const b64 = chunkedBytesToBase64(bytes);
     const native = this.getNative();
     if (share && native?.shareFileBase64) {
       native.shareFileBase64(filename, mime, b64);

@@ -949,8 +949,8 @@
         }}
       />
 
-      <!-- Rising Chat Curtain Layer (z-20): Continuous Curved Sheet Over Backdrop (0.000px Bubble Shift on Drag!) -->
-      <div class={`absolute inset-0 z-20 flex flex-col overflow-hidden transition-colors duration-300 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
+      <!-- Rising Chat Curtain Layer (z-20): Dedicated 120Hz GPU Compositor Sheet (0.000px Bubble Shift on Drag!) -->
+      <div class={`gt-gpu-curtain absolute inset-0 z-20 flex flex-col overflow-hidden transition-colors duration-300 ${isBleLive && !bottomBg ? 'gt-ble-room-aura' : ''}`} style={bottomBgStyle()}>
         {#if isPhotoBottom}
           <div class="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[1px]"></div>
         {/if}
@@ -1067,7 +1067,7 @@
                   </div>
                 </div>
               {:else}
-              <div class={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
+              <div class={`gt-msg-row flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
                 {#if m.sender === 'peer' && multiPeer() && m.senderName}
                   <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
                 {/if}

@@ -35,7 +35,9 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PerformanceHintManager
 import android.os.PowerManager
+import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -138,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 425
+        private const val CURRENT_APK_VERSION_CODE = 426
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -184,6 +186,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private val largeLanBlobSeq = AtomicInteger(1)
     private var bleMesh: GroundTalkBleMesh? = null
     private var lanDirect: GroundTalkLanDirect? = null
+    private var perfHintSession: Any? = null
+    private var peakRefreshHz: Float = 60f
 
     // Authentic Handset Call Mode (Earpiece + Proximity Screen-Off) vs Speakerphone + 4-Stream Multi-Peer AudioMixer
     private var voiceAudioMode: String = "off" // "off" | "earpiece" | "speaker"
@@ -201,6 +205,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Lock LTPO OLED to peak native 120Hz refresh rate + URGENT_DISPLAY + ADPF 8.33ms frame hint!
+        lockHighestRefreshRate()
+        init120HzPerformanceHint()
 
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
@@ -245,6 +253,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -500,9 +511,44 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun lockHighestRefreshRate() {
+        try {
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+            val modes = disp?.supportedModes ?: return
+            val cur = disp.mode
+            val best = modes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+                ?: modes.maxByOrNull { it.refreshRate }
+            if (best != null) {
+                peakRefreshHz = best.refreshRate
+                val lp = window.attributes
+                lp.preferredDisplayModeId = best.modeId
+                lp.preferredRefreshRate = best.refreshRate
+                window.attributes = lp
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun init120HzPerformanceHint() {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (_: Throwable) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val phm = getSystemService(PerformanceHintManager::class.java)
+                val targetNs = if (peakRefreshHz >= 110f) 8_333_333L else 16_666_666L
+                perfHintSession = phm?.createHintSession(intArrayOf(Process.myTid()), targetNs)
+            } catch (_: Throwable) {
+                perfHintSession = null
+            }
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev != null && ev.actionMasked == MotionEvent.ACTION_DOWN && this::webView.isInitialized) {
             try { webView.requestUnbufferedDispatch(ev) } catch (_: Throwable) {}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try { (perfHintSession as? PerformanceHintManager.Session)?.reportActualWorkDuration(7_600_000L) } catch (_: Throwable) {}
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
