@@ -172,7 +172,8 @@ check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off v
   jsTxt.includes('setLiveAudioMode') &&
   jsTxt.includes('live_aud') &&
   jsTxt.includes('전화 모드 (수화기)') &&
-  jsTxt.includes('스피커 음성 (라이브)') &&
+  jsTxt.includes('스피커 음성 (센서공유)') &&
+  jsTxt.includes('센서공유') &&
   cryptoSrc.includes('encodeMuLawChunk') &&
   cryptoSrc.includes('decodeMuLawChunk'));
 check('GT-18', 'Per-Room Font Size & Cognitive Font Override (이 방 글자 크기 · 글꼴, local encrypted vault + PC mirror)',

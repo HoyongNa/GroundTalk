@@ -435,10 +435,10 @@
               onclick={() => { showLiveMatrix = !showLiveMatrix; }}
               class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${myOutgoingLive || isVisualLiveInThisRoom || hasAnyAudioEnabled ? 'bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.24)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
               style={myOutgoingLive || isVisualLiveInThisRoom || hasAnyAudioEnabled ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-              title="화상회의 · 음성 · GPS 제어"
+              title="센서공유 (카메라 · 음성 · GPS)"
             >
               <TalkIcons name="video" size={13} />
-              <span>라이브</span>
+              <span>센서공유</span>
             </button>
             <button
               type="button"
@@ -564,7 +564,7 @@
         {#if !talk.isPcMirrorMode}
           {#if !isSelfRoom}
             <div class="gt-hairline-t my-1.5 space-y-1.5 px-2.5 pt-2 pb-1">
-              <div class="text-[11px] font-bold text-slate-400">내 송출 (화상회의 · 직결 공유)</div>
+              <div class="text-[11px] font-bold text-slate-400">내 센서공유 (카메라 · 음성 · GPS)</div>
               <button
                 type="button"
                 onclick={() => {
@@ -601,7 +601,7 @@
               >
                 <span class="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700">
                   <TalkIcons name="mic" size={14} class={talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'speaker' ? 'text-blue-600' : ''} />
-                  <span>스피커 음성 (라이브)</span>
+                  <span>스피커 음성 (센서공유)</span>
                 </span>
                 <span class={`inline-flex h-4.5 w-8 items-center rounded-full p-0.5 transition ${talk.liveAudioSending && talk.liveRoomId === room.id && talk.liveAudioMode === 'speaker' ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'}`}>
                   <span class="h-3.5 w-3.5 rounded-full bg-white shadow-sm"></span>
