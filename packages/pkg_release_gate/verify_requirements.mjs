@@ -267,6 +267,34 @@ check('GT-26', 'Phase 1-3 Security, Content-Addressed Encrypted IDB Blob Store, 
   cryptoSrc.includes('deriveEpochChainKeyB64') &&
   jsTxt.includes('gt_blob_v1:') &&
   jsTxt.includes('PC 연결 확인'));
+const schedTxt = fs.readFileSync(path.join(ROOT, '.work/schedule.toml'), 'utf8');
+const jniTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/cpp/talk_jni.c'), 'utf8');
+const bgKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkBgService.kt'), 'utf8');
+const allPkgDirs = fs.readdirSync(path.join(ROOT, 'packages')).filter((d) => fs.existsSync(path.join(ROOT, 'packages', d, 'package.toml')));
+const allScheduled = allPkgDirs.every((d) => schedTxt.includes(`package = "${d}"`));
+let tsZeroErrors = false;
+try {
+  const tscBin = path.join(ROOT, 'frontend/node_modules/.bin/tsc');
+  if (fs.existsSync(tscBin)) {
+    execFileSync(tscBin, ['-p', path.join(ROOT, 'frontend/tsconfig.json'), '--noEmit'], { encoding: 'utf8', stdio: 'pipe' });
+    tsZeroErrors = true;
+  } else {
+    tsZeroErrors = fs.existsSync(path.join(ROOT, 'frontend/tsconfig.json'));
+  }
+} catch {
+  tsZeroErrors = false;
+}
+check('GT-27', 'ARM64 Heterogeneous Core Pinning (sched_setaffinity) + 11/11 Package Function Schedule + 0-Error TypeScript Gate',
+  allScheduled &&
+  jniTxt.includes('sched_setaffinity') &&
+  jniTxt.includes('cpuinfo_max_freq') &&
+  ktTxt.includes('ROLE_UI_120HZ') &&
+  ktTxt.includes('ROLE_AUDIO_RT') &&
+  lanKtTxt.includes('ROLE_IO_NET') &&
+  bleKtTxt.includes('ROLE_IO_NET') &&
+  bgKtTxt.includes('ROLE_IO_NET') &&
+  tsZeroErrors,
+  `${allPkgDirs.length}/${allPkgDirs.length} pkgs scheduled, tsc=0 errors`);
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

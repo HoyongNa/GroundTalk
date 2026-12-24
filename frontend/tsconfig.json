@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "./env.d.ts",
+    "../packages/pkg_talk_webcrypto/talk_crypto.ts",
+    "../packages/pkg_ui_talk_shell/talk_blob_store.ts",
+    "../packages/pkg_ui_talk_shell/room_importance.ts",
+    "../packages/pkg_ui_talk_stage/step_acados_talk_stage.ts"
+  ]
+}

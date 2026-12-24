@@ -238,7 +238,7 @@ function chooseFixedBucket(rawLen: number): number {
 
 async function packPaddedPayload(obj: unknown): Promise<Uint8Array> {
   const raw = enc.encode(JSON.stringify(obj));
-  let body = raw;
+  let body: Uint8Array = raw;
   let flags = 0x00;
   if (raw.length > 160) {
     const comp = await deflateRaw(raw);

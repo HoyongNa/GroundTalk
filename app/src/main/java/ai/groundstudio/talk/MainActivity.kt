@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 426
+        private const val CURRENT_APK_VERSION_CODE = 427
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -532,6 +532,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     private fun init120HzPerformanceHint() {
         try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (_: Throwable) {}
+        TalkNative.pinSafe(TalkNative.ROLE_UI_120HZ)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 val phm = getSystemService(PerformanceHintManager::class.java)
@@ -593,6 +594,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
         lastUpdateCheckMs = now
         Thread {
+            TalkNative.pinSafe(TalkNative.ROLE_MEDIA_CRYPTO)
             try {
                 val conn = (URL("$OTA_MANIFEST_URL?_t=$now").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 6000
@@ -1690,6 +1692,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         val slot = PeerVoiceSlot(key)
         slot.alive = true
         slot.thread = Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_AUDIO_RT)
             while (slot.alive) {
                 try {
                     val item = slot.queue.take()

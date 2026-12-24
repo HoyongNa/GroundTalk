@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 // GroundTalk v3.0.0 — Genuine Pixel-Space 120Hz Error-State Ruckig -> acados/HPIPM/BLASFEO WASM 0.35kg Splitter
 // Direct 1:1 port of Ground Studio / GroundBus precision splitter physics:
 //   - Feather-light 0.35kg mass (a_max=62,857 px/s^2, j_max=3,800,000 px/s^3)

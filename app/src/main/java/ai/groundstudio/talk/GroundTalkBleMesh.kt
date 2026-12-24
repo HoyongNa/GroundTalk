@@ -597,6 +597,7 @@ class GroundTalkBleMesh(
         if (existing != null && existing.ready) return
         if (!prewarmInFlight.add(addr)) return
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 ensureWarmSession(device)
             } catch (_: Throwable) {
@@ -612,6 +613,7 @@ class GroundTalkBleMesh(
     private fun ensureSenderThread() {
         if (senderStarted.getAndSet(true)) return
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             while (true) {
                 try {
                     val msg = sendQueue.take()

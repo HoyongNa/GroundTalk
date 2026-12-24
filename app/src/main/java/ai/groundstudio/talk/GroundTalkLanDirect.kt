@@ -76,8 +76,12 @@ class GroundTalkLanDirect(
     private var udpDataRecvSocket: DatagramSocket? = null
     private var udpFastSendSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val txPool = Executors.newFixedThreadPool(4)
-    private val rxPool = Executors.newFixedThreadPool(4)
+    private val txPool = Executors.newFixedThreadPool(4) { r ->
+        Thread({ TalkNative.pinSafe(TalkNative.ROLE_IO_NET); r.run() }, "gt-lan-tx").apply { isDaemon = true }
+    }
+    private val rxPool = Executors.newFixedThreadPool(4) { r ->
+        Thread({ TalkNative.pinSafe(TalkNative.ROLE_IO_NET); r.run() }, "gt-lan-rx").apply { isDaemon = true }
+    }
 
     fun isActive(): Boolean = running.get() && tcpPort > 0 && hasLanIpv4()
 
@@ -231,6 +235,7 @@ class GroundTalkLanDirect(
 
     private fun startUdpFastDataListener() {
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 val ds = DatagramSocket(null).apply {
                     reuseAddress = true
@@ -294,6 +299,7 @@ class GroundTalkLanDirect(
 
     private fun startTcpServer() {
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 val ss = ServerSocket()
                 ss.reuseAddress = true
@@ -341,6 +347,7 @@ class GroundTalkLanDirect(
 
     private fun startUdpListener() {
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 val ds = DatagramSocket(null).apply {
                     reuseAddress = true
@@ -396,6 +403,7 @@ class GroundTalkLanDirect(
 
     private fun startBeaconAndSweepLoop() {
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             while (running.get()) {
                 try {
                     if (foregroundMode && roomsByMailbox.isNotEmpty() && tcpPort > 0) {

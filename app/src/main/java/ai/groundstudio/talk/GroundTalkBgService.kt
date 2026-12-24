@@ -232,6 +232,7 @@ class GroundTalkBgService : Service() {
         val gen = watcherGen.incrementAndGet()
         watcherRunning.set(true)
         Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             var failStreak = 0
             while (watcherRunning.get() && watcherGen.get() == gen) {
                 val curIds = mailboxIdsCsv
