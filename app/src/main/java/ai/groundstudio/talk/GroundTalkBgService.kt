@@ -165,7 +165,7 @@ class GroundTalkBgService : Service() {
             Notification.Builder(this)
         }
         val notif = b
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("GroundTalk")
             .setContentText("암호화 메시지 수신 대기 중")
             .setOngoing(true)
@@ -218,7 +218,7 @@ class GroundTalkBgService : Service() {
                 Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH).setVibrate(longArrayOf(0L, 180L, 90L, 180L))
             }
             val n = b
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(roomName.ifBlank { "GroundTalk" })
                 .setContentText(body)
                 .setAutoCancel(true)
