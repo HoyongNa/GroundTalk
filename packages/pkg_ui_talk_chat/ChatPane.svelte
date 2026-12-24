@@ -69,7 +69,9 @@
   let callClockNow = $state(Date.now());
   let mediaItems = $derived(room ? room.messages.filter((m) => Boolean(m.file)) : []);
   let textItems = $derived(room ? room.messages.filter((m) => !m.file) : []);
+  let stagedItems = $derived(room ? talk.getRoomStagedAttachments(room.id) : []);
   let hasText = $derived(draft.trim().length > 0);
+  let canSend = $derived(hasText || stagedItems.length > 0);
   let usableHeight = $derived(Math.max(0, containerHeight));
   let mediaHeightPx = $derived(
     splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 52), usableHeight * splitRatio))
@@ -233,19 +235,28 @@
 
   async function submit() {
     const txt = draft.trim();
-    if (!txt || !room) {
+    const hasStaged = stagedItems.length > 0;
+    if ((!txt && !hasStaged) || !room) {
       inputEl?.focus({ preventScroll: true });
       return;
     }
     draft = '';
     showEmoticons = false;
     tick().then(syncComposerHeight);
-    inputEl?.focus({ preventScroll: true });
-    requestAnimationFrame(() => {
-      syncComposerHeight();
+    if (txt) {
       inputEl?.focus({ preventScroll: true });
-    });
-    await talk.sendMessage(txt, room.id);
+      requestAnimationFrame(() => {
+        syncComposerHeight();
+        inputEl?.focus({ preventScroll: true });
+      });
+    }
+    if (hasStaged) {
+      if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
+      await talk.sendStagedAttachments(room.id);
+    }
+    if (txt) {
+      await talk.sendMessage(txt, room.id);
+    }
   }
 
   async function sendSticker(em: TalkEmoticon) {
@@ -284,8 +295,7 @@
     input.value = '';
     if (!f || !room) return;
     showEmoticons = false;
-    if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
-    talk.sendFile(f, room.id);
+    talk.stageFile(f, room.id);
   }
 
   function onBgPhotoPick(e: Event) {
@@ -319,8 +329,7 @@
         const f = it.getAsFile();
         if (f) {
           e.preventDefault();
-          if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
-          talk.sendFile(f, room.id);
+          talk.stageFile(f, room.id);
           return;
         }
       }
@@ -333,8 +342,7 @@
     if (!room) return;
     const f = e.dataTransfer?.files?.[0];
     if (f) {
-      if (splitRatio < 0.16) splitterRef?.glideTo(0.5, 0);
-      talk.sendFile(f, room.id);
+      talk.stageFile(f, room.id);
     }
   }
 
@@ -1000,8 +1008,40 @@
       </div>
     {/if}
 
-    <!-- Commercial One-Hand Composer: Zero Bottom Gap + 0ms Isolated Input -->
+    <!-- Commercial One-Hand Composer: Zero Bottom Gap + Staged Preview Tray + 0ms Isolated Input -->
     <div class={`${talk.isNativeApk ? '' : 'gt-safe-bottom'} gt-composer-bar gt-hairline-t shrink-0 bg-white px-2.5 py-1.5 sm:px-5`}>
+      {#if stagedItems.length > 0}
+        <div class="mb-2 flex items-center gap-2 overflow-x-auto pt-0.5 pb-0.5">
+          {#each stagedItems as st (st.id)}
+            {#if st.previewUrl}
+              <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-slate-100" style="border: var(--gt-px) solid var(--gt-line-strong);">
+                <img src={st.previewUrl} alt={st.name} class="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  onclick={() => talk.removeStagedAttachment(st.id)}
+                  aria-label="첨부 취소"
+                  class="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-xs"
+                >
+                  <TalkIcons name="close" size={10} />
+                </button>
+              </div>
+            {:else}
+              <div class="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--gt-surface)] pl-2.5 pr-1.5 text-[12px] font-semibold text-slate-700" style="border: var(--gt-px) solid var(--gt-line-strong);">
+                <TalkIcons name="file" size={14} class="text-slate-400" />
+                <span class="max-w-[140px] truncate">{st.name}</span>
+                <button
+                  type="button"
+                  onclick={() => talk.removeStagedAttachment(st.id)}
+                  aria-label="첨부 취소"
+                  class="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <TalkIcons name="close" size={10} />
+                </button>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
       <div class="flex items-end gap-1.5">
         <button
           type="button"
@@ -1026,34 +1066,34 @@
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder={isSelfRoom ? '메모, 할 일(- [ ]), 링크 또는 파일...' : '메시지'}
+          placeholder={stagedItems.length > 0 ? '함께 보낼 메시지 (선택)' : isSelfRoom ? '메모, 할 일(- [ ]), 링크 또는 파일...' : '메시지'}
           class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 
         <button
           type="button"
           tabindex="-1"
-          onpointerdown={(e) => { if (hasText) e.preventDefault(); }}
-          onmousedown={(e) => { if (hasText) e.preventDefault(); }}
+          onpointerdown={(e) => { if (canSend) e.preventDefault(); }}
+          onmousedown={(e) => { if (canSend) e.preventDefault(); }}
           onclick={() => {
-            if (hasText) {
+            if (canSend) {
               submit();
             } else {
               showEmoticons = !showEmoticons;
               if (showEmoticons) inputEl?.blur();
             }
           }}
-          aria-label={hasText ? '전송' : '이모티콘'}
+          aria-label={canSend ? '전송' : '이모티콘'}
           class={`flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full transition active:scale-95 ${
-            hasText
+            canSend
               ? (isBleLive ? 'gt-ble-send-btn hover:brightness-105' : 'bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.24)] hover:bg-blue-500')
               : showEmoticons
                 ? 'bg-slate-800 text-white'
                 : 'bg-[var(--gt-surface)] text-slate-600 hover:bg-[var(--gt-surface-2)]'
           }`}
-          style={hasText || showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+          style={canSend || showEmoticons ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
         >
-          {#if hasText}
+          {#if canSend}
             <TalkIcons name="send" size={17} />
           {:else}
             <TalkIcons name="smile" size={19} />

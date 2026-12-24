@@ -164,6 +164,16 @@ export interface BgPhotoState {
   scale: number;
 }
 
+export interface StagedAttachment {
+  id: string;
+  roomId: string;
+  name: string;
+  mime: string;
+  size: number;
+  dataB64: string;
+  previewUrl?: string;
+}
+
 export interface LivePeerLoc {
   lat: number;
   lon: number;
@@ -448,6 +458,7 @@ class GroundTalkStore {
   toastMsg = $state<string>('');
   roomOpenedSeq = $state<number>(0);
   bgPhoto = $state<BgPhotoState | null>(null);
+  stagedAttachments = $state<StagedAttachment[]>([]);
   fileSending = $state<boolean>(false);
   imeOpen = $state<boolean>(false);
   lightboxPhoto = $state<{ file: TalkFilePayload; dataUrl: string } | null>(null);
@@ -457,7 +468,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.17.0';
+  appVersion = '3.17.1';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -1828,7 +1839,7 @@ class GroundTalkStore {
       };
       w.__gtOnFastPhotoPicked = (roomId: string, filename: string, mime: string, b64: string) => {
         if (this.isPcMirrorMode || !roomId || !b64) return;
-        this.sendPreparedPhoto(roomId, filename || 'photo.webp', mime || 'image/webp', b64).catch(() => {});
+        this.stagePreparedPhoto(roomId, filename || 'photo.webp', mime || 'image/webp', b64);
       };
 
       document.addEventListener('visibilitychange', () => {
@@ -2711,6 +2722,121 @@ class GroundTalkStore {
       return Boolean(native.openFastPhotoPicker(roomId));
     } catch {
       return false;
+    }
+  }
+
+  getRoomStagedAttachments(roomId: string): StagedAttachment[] {
+    return this.stagedAttachments.filter((a) => a.roomId === roomId);
+  }
+
+  removeStagedAttachment(id: string) {
+    this.stagedAttachments = this.stagedAttachments.filter((a) => a.id !== id);
+  }
+
+  stagePreparedPhoto(roomId: string, filename: string, mime: string, dataB64: string) {
+    if (!roomId || !dataB64) return;
+    const size = Math.round((dataB64.length * 3) / 4);
+    const id = `stg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cleanMime = mime || 'image/webp';
+    const item: StagedAttachment = {
+      id,
+      roomId,
+      name: filename.slice(0, 80),
+      mime: cleanMime,
+      size,
+      dataB64,
+      previewUrl: cleanMime.startsWith('image/') ? `data:${cleanMime};base64,${dataB64}` : undefined,
+    };
+    // Cap staged queue at 6 per room to keep RAM tight
+    const others = this.stagedAttachments.filter((a) => a.roomId !== roomId);
+    const cur = this.stagedAttachments.filter((a) => a.roomId === roomId).slice(-5);
+    this.stagedAttachments = [...others, ...cur, item];
+  }
+
+  async stageFile(rawFile: File, targetRoomId?: string) {
+    const roomId = targetRoomId || (this.isPcMirrorMode ? this.pcActiveRoomId : this.activeRoomId);
+    if (!roomId) return;
+    if (this.isPcMirrorMode) {
+      if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) {
+        this.showToast('PC가 연결되어 있지 않습니다');
+        return;
+      }
+      if (rawFile.size > MAX_SEND_FILE_BYTES && !rawFile.type.startsWith('image/')) {
+        this.showToast('PC에서는 최대 8MB 이하 파일만 보낼 수 있습니다');
+        return;
+      }
+    } else {
+      const room = this.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      const isLanDirect = !room.isSelf && this.isRoomLanNearby(room.id);
+      const maxFileBytes = room.isSelf ? 24 * 1024 * 1024 : (isLanDirect ? 48 * 1024 * 1024 : MAX_SEND_FILE_BYTES);
+      if (rawFile.size > maxFileBytes && !rawFile.type.startsWith('image/')) {
+        this.showToast(room.isSelf ? '내 메모는 최대 24MB 이하 파일을 저장할 수 있습니다' : isLanDirect ? 'Wi-Fi 직통 최대 48MB 이하 파일만 보낼 수 있습니다' : '최대 8MB 이하 파일만 보낼 수 있습니다 (같은 Wi-Fi 직통 시 48MB)');
+        return;
+      }
+    }
+    this.fileSending = true;
+    try {
+      if (rawFile.type.startsWith('image/')) {
+        const comp = await compressImageToDataUrl(rawFile, 1600, 0.84);
+        const ext = comp.mime === 'image/webp' ? '.webp' : '.jpg';
+        const name = (rawFile.name || 'photo').replace(/\.[^.]+$/, '') + ext;
+        this.stagePreparedPhoto(roomId, name, comp.mime, comp.dataB64);
+      } else {
+        const dataB64 = await readFileAsBase64(rawFile);
+        this.stagePreparedPhoto(
+          roomId,
+          rawFile.name.slice(0, 80) || 'file',
+          rawFile.type || 'application/octet-stream',
+          dataB64
+        );
+      }
+    } catch (e) {
+      this.showToast(e instanceof Error ? e.message : '파일 준비 실패');
+    } finally {
+      this.fileSending = false;
+    }
+  }
+
+  async sendStagedAttachments(roomId: string) {
+    const items = this.stagedAttachments.filter((a) => a.roomId === roomId);
+    if (items.length === 0) return;
+    // Clear staged tray immediately for crisp 0ms feedback
+    this.stagedAttachments = this.stagedAttachments.filter((a) => a.roomId !== roomId);
+    this.fileSending = true;
+    try {
+      if (this.isPcMirrorMode) {
+        if (!this.pcLinked || !this.mirrorAesKey || !this.mirrorSid) {
+          this.showToast('PC가 연결되어 있지 않습니다');
+          return;
+        }
+        this.touchPcActivity();
+        for (const it of items) {
+          const filePayload: TalkFilePayload = { name: it.name, mime: it.mime, size: it.size, dataB64: it.dataB64 };
+          const cipher = await encryptJson(this.mirrorAesKey, { cmd: 'file', roomId, file: filePayload });
+          const r = await fetch(this.apiUrl('/api/mirror/send'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sid: this.mirrorSid, to: 'phone', cipher }),
+          });
+          if (!r.ok) throw new Error('전송 용량 초과');
+        }
+        this.showToast('휴대폰으로 안전하게 전송했습니다');
+        return;
+      }
+      const room = this.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      for (const it of items) {
+        const filePayload: TalkFilePayload = { name: it.name, mime: it.mime, size: it.size, dataB64: it.dataB64 };
+        if (it.previewUrl) {
+          await this.setBackgroundPhotoFromDataUrl(it.previewUrl);
+        }
+        await this.commitPreparedFile(room, filePayload);
+      }
+    } catch (e) {
+      this.showToast(e instanceof Error ? e.message : '파일 전송 실패');
+    } finally {
+      this.fileSending = false;
     }
   }
 
