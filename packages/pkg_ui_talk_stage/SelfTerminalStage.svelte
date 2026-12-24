@@ -151,7 +151,7 @@
 >
   {#if heightPx > 32}
     <!-- Minimal Regular Terminal Bar (Compact Icon-Only AI Connectors + Standard ^C / Zoom / Clear) -->
-    <div class="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-[#111622] px-2 py-1">
+    <div data-no-stage-swipe="1" class="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-[#111622] px-2 py-1">
       <div class="flex min-w-0 items-center gap-1 overflow-x-auto">
         {#each TOOL_ITEMS as t (t.id)}
           {@const selected = activeTool === t.id}

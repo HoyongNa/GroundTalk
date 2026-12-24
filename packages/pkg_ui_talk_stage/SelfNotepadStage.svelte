@@ -168,7 +168,7 @@
     </div>
 
     <!-- Frequently-Used Command Chips (1-Tap Copy + Quick Run) -->
-    <div class="gt-hairline-b flex shrink-0 items-center gap-1 overflow-x-auto bg-white/75 px-2.5 py-1.5">
+    <div data-no-stage-swipe="1" class="gt-hairline-b flex shrink-0 items-center gap-1 overflow-x-auto bg-white/75 px-2.5 py-1.5">
       {#each freqCmds as cmd (cmd)}
         <div class="inline-flex shrink-0 items-center overflow-hidden rounded-lg bg-slate-900 text-emerald-200">
           <button

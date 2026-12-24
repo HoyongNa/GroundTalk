@@ -100,7 +100,12 @@
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
-  let topSwipeStart: { x: number; y: number } | null = null;
+  let mouseSwipeStart: { x: number; y: number } | null = null;
+  let touchSwipeStart: { x: number; y: number; fired: boolean } | null = null;
+
+  function isInsideNoSwipe(target: EventTarget | null): boolean {
+    return Boolean((target as HTMLElement | null)?.closest('[data-no-stage-swipe]'));
+  }
 
   function loadLastTopPane(rid: string, selfRm: boolean): TopPaneId {
     try {
@@ -124,27 +129,45 @@
   }
 
   function onTopStagePointerDown(e: PointerEvent) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    topSwipeStart = { x: e.clientX, y: e.clientY };
+    if (e.pointerType !== 'mouse' || e.button !== 0 || isInsideNoSwipe(e.target)) return;
+    mouseSwipeStart = { x: e.clientX, y: e.clientY };
   }
 
   function onTopStagePointerUp(e: PointerEvent) {
-    const st = topSwipeStart;
-    topSwipeStart = null;
+    if (e.pointerType !== 'mouse') return;
+    const st = mouseSwipeStart;
+    mouseSwipeStart = null;
     if (!st) return;
     finishTopSwipe(e.clientX - st.x, e.clientY - st.y);
   }
 
   function onTopStageTouchStart(e: TouchEvent) {
+    if (e.touches.length !== 1 || isInsideNoSwipe(e.target)) {
+      touchSwipeStart = null;
+      return;
+    }
     const t = e.touches[0];
-    if (t) topSwipeStart = { x: t.clientX, y: t.clientY };
+    touchSwipeStart = { x: t.clientX, y: t.clientY, fired: false };
+  }
+
+  function onTopStageTouchMove(e: TouchEvent) {
+    const st = touchSwipeStart;
+    if (!st || st.fired || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      st.fired = true;
+      finishTopSwipe(dx, dy);
+    }
   }
 
   function onTopStageTouchEnd(e: TouchEvent) {
-    const st = topSwipeStart;
-    topSwipeStart = null;
+    const st = touchSwipeStart;
+    touchSwipeStart = null;
+    if (!st || st.fired) return;
     const t = e.changedTouches[0];
-    if (!st || !t) return;
+    if (!t) return;
     finishTopSwipe(t.clientX - st.x, t.clientY - st.y);
   }
 
@@ -154,8 +177,10 @@
     const idx = order.indexOf(topPane);
     if (dx < 0 && idx < order.length - 1) {
       setTopPane(order[idx + 1]);
+      try { navigator.vibrate?.(10); } catch {}
     } else if (dx > 0 && idx > 0) {
       setTopPane(order[idx - 1]);
+      try { navigator.vibrate?.(10); } catch {}
     }
   }
   let liveBarVisible = $derived(
@@ -721,9 +746,11 @@
       class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[48px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}
       onpointerdown={onTopStagePointerDown}
       onpointerup={onTopStagePointerUp}
-      onpointercancel={() => { topSwipeStart = null; }}
+      onpointercancel={() => { mouseSwipeStart = null; }}
       ontouchstart={onTopStageTouchStart}
+      ontouchmove={onTopStageTouchMove}
       ontouchend={onTopStageTouchEnd}
+      ontouchcancel={() => { touchSwipeStart = null; }}
     >
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <button
@@ -1156,9 +1183,11 @@
         style="touch-action: pan-y;"
         onpointerdown={onTopStagePointerDown}
         onpointerup={onTopStagePointerUp}
-        onpointercancel={() => { topSwipeStart = null; }}
+        onpointercancel={() => { mouseSwipeStart = null; }}
         ontouchstart={onTopStageTouchStart}
+        ontouchmove={onTopStageTouchMove}
         ontouchend={onTopStageTouchEnd}
+        ontouchcancel={() => { touchSwipeStart = null; }}
       >
         {#if isSelfRoom && topPane === 'terminal'}
           <SelfTerminalStage

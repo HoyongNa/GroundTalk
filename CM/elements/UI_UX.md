@@ -6,6 +6,7 @@
 - **Totals**: **60** commits · **87** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
-- [[Daily/2026-12-24|2026-12-24]] 00:15 `378c25c` — GroundTalk v3.8.0 (GTALK-10): Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone file/photo/paste transfer
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
+  - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
   - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
 - [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**

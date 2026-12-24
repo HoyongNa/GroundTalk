@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **73** AI moments
+- **Totals**: **52** commits · **74** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
 - [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
 - [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
-- [[Daily/2026-12-23|2026-12-23]] 23:05 `4ae4a4c` — GroundTalk v3.4.0 (GTALK-06): Unpaired Direct BLE GATT Mesh (zero OS pairing, rotating 5m privacy beacons, offline E2E chunked transfer) + Luminous Sapphire Blue Room UI
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
+  - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
   - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
 - [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
@@ -110,6 +112,4 @@
   - **`GroundTalk v3.12.0` (`vc 410`, `312 KB` R8 서명 APK)** — **실제 전화 수화기 모드 ↔ 스피커 모드** 구현·검증·배포 완료했습니다. --- ### 1. 실제 전화 느낌 구현 ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/talk/MainActivity.kt), [Android
 - [[Daily/2026-12-24|2026-12-24]] 00:52 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 음성도 그냥 쌩으로 보내죠? 전화가 아니라, 음성 자체를 전송하는 걸로 간단하게 생각하는게 어떨까요?**
   - **`GroundTalk v3.11.0` (`vc 400`, `311 KB` R8 서명 APK)** 빌드·검증·배포까지 모두 완료했습니다. --- ### 1. 방 복제 시 상대방에게 방이 안 뜨던 원인 및 수정 ([talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_webcrypto/talk_crypto.ts), [talk_store.svelte.ts](file
-- [[Daily/2026-12-24|2026-12-24]] 00:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **데이터 요금에서 나가는게 아니라, 같은 와이파이 내에서 하는거면 나쁘지 않겠네요. 그냥 계속 서로 핸드폰으로 서로의 상황을 보면서 메시지 주고 받는게 가능하겠네요. NFC로 방파고, 통신하고. GPS는 네비게이션 앱 처럼 지도로 표현해주면 좋겠네요. 저희 버스앱수준으로요. 가장 가까운 정류장들 보이는 수준으로 위치표시해주면 좋을 것 같구요. 저희 방복제 기능을 만듭시다. 한번 NFC찍었으면 방 복제. 하는 기능이 있어서 방복제한다음에 다른 사람 초대하는 식으로 **
-  - **GroundTalk `v3.10.0` (네비게이션 GPS 지도 + NFC 방 복제 단체방)** 구현·검증·즉시 OTA 배포까지 완료했습니다. (`v3.9.0` APK가 설치된 폰은 재설치 없이 상단 바 **`지금 적용`** 1탭으로 0.1초 만에 `v3.10.0`이 적용됩니다.) --- ### 1. GroundBus급 네비게이션 GPS 지도 ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobi
 <!-- AUTO-CM-END -->
