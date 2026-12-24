@@ -658,8 +658,14 @@
                           <span class="shrink-0 text-[10.5px] font-bold text-blue-600">✓✓ 읽음</span>
                         {:else if last.deliveredBy && last.deliveredBy.length > 0}
                           <span class="shrink-0 text-[10.5px] font-semibold text-sky-600">✓ 수신</span>
+                        {:else if last.sendState === 'sending'}
+                          <span class="shrink-0 text-[10.5px] font-medium text-slate-400">전송중…</span>
+                        {:else if last.sendState === 'failed'}
+                          <span class="shrink-0 text-[10.5px] font-bold text-rose-600">전송실패</span>
+                        {:else if last.sendState === 'local_ok'}
+                          <span class="shrink-0 text-[10.5px] font-semibold text-teal-600">근거리전송</span>
                         {:else}
-                          <span class="shrink-0 text-[10.5px] font-medium text-slate-400">전송</span>
+                          <span class="shrink-0 text-[10.5px] font-medium text-slate-400">전송됨</span>
                         {/if}
                       {/if}
                     </div>

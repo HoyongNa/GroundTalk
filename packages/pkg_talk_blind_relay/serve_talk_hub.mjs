@@ -23,7 +23,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.19.1';
+const VERSION = '3.19.2';
+const SERVER_BOOT_EPOCH = Date.now();
+let totalDrops = 0;
+let totalWaits = 0;
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
@@ -202,7 +205,7 @@ function getOrCreateMailbox(id) {
       const oldestKey = mailboxes.keys().next().value;
       if (oldestKey) mailboxes.delete(oldestKey);
     }
-    mb = { blobs: [], ephemeral: [], nextSeq: 0, wakeTimer: null, clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
+    mb = { blobs: [], ephemeral: [], nextSeq: SERVER_BOOT_EPOCH * 1000, wakeTimer: null, clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
     mailboxes.set(id, mb);
   }
   mb.lastAccess = Date.now();
@@ -351,12 +354,23 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && p === '/health') {
+      let activeWaiters = 0;
+      let queuedBlobs = 0;
+      for (const mb of mailboxes.values()) {
+        activeWaiters += mb.waiters.size;
+        queuedBlobs += mb.blobs.length;
+      }
       return sendJson(res, 200, {
         ok: true,
         service: 'GroundTalk',
         version: VERSION,
+        bootEpoch: SERVER_BOOT_EPOCH,
         storageBytesOnDisk: 0,
         activeMailboxes: mailboxes.size,
+        activeWaiters,
+        queuedBlobs,
+        totalDrops,
+        totalWaits,
         activeMirrorSessions: mirrorSessions.size,
         lanIps: getLanIps(),
         port: PORT,
@@ -477,6 +491,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'invalid_blind_drop' }, req);
       }
       const mb = getOrCreateMailbox(mailboxId);
+      totalDrops += 1;
       const item = {
         id: crypto.randomBytes(8).toString('hex'),
         seq: ++mb.nextSeq,
@@ -492,7 +507,7 @@ const server = http.createServer(async (req, res) => {
         if (mb.ephemeral.length > 32) mb.ephemeral.shift();
         pushSseEvent(mb.clients, 'blob', item);
         scheduleMailboxWake(mb, true);
-        return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, ephemeral: true, livePushed: mb.clients.size }, req);
+        return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, epoch: SERVER_BOOT_EPOCH, ephemeral: true, livePushed: mb.clients.size }, req);
       }
       mb.blobs.push(item);
       totalMailboxRamBytes += blob.length;
@@ -501,13 +516,15 @@ const server = http.createServer(async (req, res) => {
         totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (dropped?.blob?.length || 0));
       }
       enforceRamBudget();
+      const waitersCount = mb.waiters.size;
       pushSseEvent(mb.clients, 'blob', item);
       scheduleMailboxWake(mb, false);
-      return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, queued: mb.blobs.length, livePushed: mb.clients.size }, req);
+      return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, epoch: SERVER_BOOT_EPOCH, queued: mb.blobs.length, livePushed: mb.clients.size, waitersWoken: waitersCount }, req);
     }
 
     // Event-Driven Multiplexed Long-Poll Push (0ms wake on <=4 users, 90ms coalesced + shared gzip snapshot on 36+ crowds!)
     if (req.method === 'GET' && p === '/api/mailbox/wait') {
+      totalWaits += 1;
       const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
       const seenSet = new Set(String(url.searchParams.get('seen') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 128));
       const sinceMap = new Map();
@@ -532,7 +549,9 @@ const server = http.createServer(async (req, res) => {
           if (!mb) continue;
           mb.lastAccess = now;
           mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3000);
-          const curSince = sinceMap.get(id);
+          const rawSinceVal = sinceMap.get(id);
+          // Self-heal stale cursors after server restarts/clock jumps: if client's since > mb.nextSeq, ignore since & use seenSet!
+          const curSince = rawSinceVal !== undefined && rawSinceVal <= mb.nextSeq ? rawSinceVal : undefined;
           const freshBlobs = mb.blobs.filter((b) => {
             if (!isForeground && b.silent) return false;
             if (curSince !== undefined && typeof b.seq === 'number') return b.seq > curSince && !seenSet.has(b.id);
@@ -552,7 +571,7 @@ const server = http.createServer(async (req, res) => {
       };
       const immediate = collect();
       if (immediate.total > 0 || rawIds.length === 0) {
-        return sendJson(res, 200, { ok: true, items: immediate.items }, req);
+        return sendJson(res, 200, { ok: true, epoch: SERVER_BOOT_EPOCH, items: immediate.items }, req);
       }
       let finished = false;
       const mbs = rawIds.map((id) => getOrCreateMailbox(id));
@@ -569,7 +588,7 @@ const server = http.createServer(async (req, res) => {
           let cached = sharedSnapCache.get(cKey);
           if (!cached) {
             const snap = collect();
-            const rawBuf = Buffer.from(JSON.stringify({ ok: true, items: snap.items }), 'utf8');
+            const rawBuf = Buffer.from(JSON.stringify({ ok: true, epoch: SERVER_BOOT_EPOCH, items: snap.items }), 'utf8');
             const gzBuf = rawBuf.length > 512 ? zlib.gzipSync(rawBuf, { level: 5 }) : null;
             cached = { rawBuf, gzBuf };
             sharedSnapCache.set(cKey, cached);
@@ -577,7 +596,7 @@ const server = http.createServer(async (req, res) => {
           return sendPreparedJsonBuffer(res, cached.rawBuf, cached.gzBuf, req);
         }
         const snap = collect();
-        sendJson(res, 200, { ok: true, items: snap.items }, req);
+        sendJson(res, 200, { ok: true, epoch: SERVER_BOOT_EPOCH, items: snap.items }, req);
       };
       for (const mb of mbs) mb.waiters.add(finish);
       timer = setTimeout(finish, 20000);

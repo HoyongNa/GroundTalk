@@ -187,6 +187,7 @@ export interface TalkMessage {
   msgHash: string;
   prevHash: string;
   expiresAt?: number;
+  sendState?: 'sending' | 'relay_ok' | 'local_ok' | 'failed';
   deliveredBy?: string[];
   readBy?: string[];
 }
@@ -567,6 +568,10 @@ class GroundTalkStore {
   private mailboxWaitGen = 0;
   private seenBlobIds: string[] = this.loadSeenBlobs();
   private mailboxCursor = new Map<string, number>();
+  private serverBootEpoch = 0;
+  private roomSendQueues = new Map<string, Promise<unknown>>();
+  private roomRecvQueues = new Map<string, Promise<unknown>>();
+  private pendingRetries = new Map<string, { roomId: string; msgId: string; blob: string }>();
   private seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private clientTranslateCache = new Map<string, string>();
   private ackedDeliveredIds = new Set<string>();
@@ -816,6 +821,112 @@ class GroundTalkStore {
     } catch {}
   }
 
+  private enqueueRoomSend<T>(roomId: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.roomSendQueues.get(roomId) || Promise.resolve();
+    const run = prev.catch(() => {}).then(task);
+    this.roomSendQueues.set(roomId, run.catch(() => {}));
+    return run;
+  }
+
+  private enqueueRoomRecv(roomId: string, task: () => Promise<void>): Promise<void> {
+    const prev = this.roomRecvQueues.get(roomId) || Promise.resolve();
+    const run = prev.catch(() => {}).then(task);
+    this.roomRecvQueues.set(roomId, run.catch(() => {}));
+    return run;
+  }
+
+  private setMessageSendState(roomId: string, msgId: string, sendState: 'sending' | 'relay_ok' | 'local_ok' | 'failed') {
+    const rm = this.rooms.find((r) => r.id === roomId);
+    if (!rm) return;
+    let changed = false;
+    rm.messages = rm.messages.map((m) => {
+      if (m.id !== msgId || m.sendState === sendState) return m;
+      changed = true;
+      return { ...m, sendState };
+    });
+    if (changed) {
+      this.rooms = [...this.rooms];
+      this.schedulePersistVault();
+      if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+    }
+  }
+
+  async retryFailedMessage(roomId: string, msgId: string) {
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf) return;
+    const key = `${roomId}:${msgId}`;
+    const pending = this.pendingRetries.get(key);
+    this.setMessageSendState(roomId, msgId, 'sending');
+    if (pending) {
+      const res = await this.deliverSealedBlob(room, pending.blob);
+      if (res.relayOk) {
+        this.pendingRetries.delete(key);
+        this.setMessageSendState(roomId, msgId, 'relay_ok');
+        this.showToast('재전송 완료', 1800);
+      } else if (res.lanSent || res.bleSent) {
+        this.pendingRetries.delete(key);
+        this.setMessageSendState(roomId, msgId, 'local_ok');
+        this.showToast('근거리 직결 재전송 완료', 1800);
+      } else {
+        this.setMessageSendState(roomId, msgId, 'failed');
+        this.showToast('재전송 실패 · 인터넷 연결을 확인해 주세요', 2600);
+      }
+      return;
+    }
+    // Fallback if app restarted and raw blob is no longer in RAM: re-seal message text cleanly!
+    const msg = room.messages.find((m) => m.id === msgId && m.sender === 'me');
+    if (!msg) return;
+    const sealed = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = (room.sendSeq || 0) + 1;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, msg.text, msg.stickerId ? 'sticker' : 'msg', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        trText: msg.trText,
+        trLang: msg.trLang,
+        stickerId: msg.stickerId,
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = payload.msgHash;
+      const s = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = s.nextState;
+      return { payload, blob: s.blob };
+    });
+    const res = await this.deliverSealedBlob(room, sealed.blob);
+    if (res.relayOk) {
+      this.setMessageSendState(roomId, msgId, 'relay_ok');
+      this.showToast('재전송 완료', 1800);
+    } else if (res.lanSent || res.bleSent) {
+      this.setMessageSendState(roomId, msgId, 'local_ok');
+    } else {
+      this.pendingRetries.set(key, { roomId, msgId, blob: sealed.blob });
+      this.setMessageSendState(roomId, msgId, 'failed');
+      this.showToast('재전송 실패 · 인터넷 연결을 확인해 주세요', 2600);
+    }
+  }
+
+  private async flushPendingRetries() {
+    if (this.pendingRetries.size === 0) return;
+    const entries = Array.from(this.pendingRetries.entries());
+    for (const [key, item] of entries) {
+      const room = this.rooms.find((r) => r.id === item.roomId);
+      if (!room) {
+        this.pendingRetries.delete(key);
+        continue;
+      }
+      this.setMessageSendState(item.roomId, item.msgId, 'sending');
+      const res = await this.deliverSealedBlob(room, item.blob);
+      if (res.relayOk) {
+        this.pendingRetries.delete(key);
+        this.setMessageSendState(item.roomId, item.msgId, 'relay_ok');
+      } else if (res.lanSent || res.bleSent) {
+        this.pendingRetries.delete(key);
+        this.setMessageSendState(item.roomId, item.msgId, 'local_ok');
+      } else {
+        this.setMessageSendState(item.roomId, item.msgId, 'failed');
+      }
+    }
+  }
+
   private async deliverSealedBlob(
     room: TalkRoom,
     blob: string,
@@ -838,22 +949,45 @@ class GroundTalkStore {
       }
     }
     let relayOk = false;
-    // Only send to blind relay when within server RAM limit (12MB); huge LAN-direct files stay 100% phone-to-phone!
-    if (blob.length <= 12 * 1024 * 1024) {
+    const postToRelay = async (): Promise<boolean> => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
       try {
         const r = await fetch(this.apiUrl('/api/mailbox/drop'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ mailboxId: room.mailboxId, blob, ...(isSilent ? { silent: true } : {}) }),
+          signal: ac.signal,
         });
         if (r.ok) {
-          relayOk = true;
+          this.relayOnline = true;
           try {
-            const d = await r.json() as { id?: string };
+            const d = await r.json() as { id?: string; epoch?: number };
             if (d?.id) this.rememberSeenBlob(d.id);
+            if (typeof d?.epoch === 'number' && d.epoch > 0) {
+              if (this.serverBootEpoch && this.serverBootEpoch !== d.epoch) this.mailboxCursor.clear();
+              this.serverBootEpoch = d.epoch;
+            }
           } catch {}
+          return true;
         }
       } catch {}
+      finally {
+        clearTimeout(timer);
+      }
+      return false;
+    };
+    // Only send to blind relay when within server RAM limit (12MB); huge LAN-direct files stay 100% phone-to-phone!
+    if (blob.length <= 12 * 1024 * 1024) {
+      relayOk = await postToRelay();
+      if (!relayOk) {
+        // Self-heal stale tunnel/Wi-Fi↔5G transition: rediscover relay once & retry immediately!
+        await this.discoverLiveRelay();
+        if (this.relayOnline) {
+          relayOk = await postToRelay();
+        }
+        if (!relayOk) this.relayOnline = false;
+      }
     }
     return { lanSent, bleSent, relayOk };
   }
@@ -867,26 +1001,29 @@ class GroundTalkStore {
 
   private async announceLiveKeyControl(room: TalkRoom, lsid: string, keyB64: string | undefined, revoke: boolean) {
     if (!room.secretB64 || !room.mailboxId || room.isSelf) return;
-    const nextSeq = (room.sendSeq || 0) + 1;
-    room.sendSeq = nextSeq;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, revoke ? 'lkey:0' : 'lkey:1', 'live_key', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      liveSid: lsid,
-      ...(keyB64 ? { liveKeyB64: keyB64 } : {}),
-      ...(revoke ? { liveRevoke: true } : {}),
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = (room.sendSeq || 0) + 1;
+      room.sendSeq = nextSeq;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, revoke ? 'lkey:0' : 'lkey:1', 'live_key', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        liveSid: lsid,
+        ...(keyB64 ? { liveKeyB64: keyB64 } : {}),
+        ...(revoke ? { liveRevoke: true } : {}),
+      });
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      room.lastHash = payload.msgHash;
+      return sealed.blob;
     });
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
-    room.lastHash = payload.msgHash;
     // Prefer local LAN direct if all peers are local; otherwise silent relay + LAN so remote peers get the PFS key!
     const native = this.getNative();
     let lanSent = false;
     if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
-      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, sealed.blob)); } catch {}
+      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
     }
     if (!lanSent || !this.isLiveLocalOnly(room.id)) {
-      await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+      await this.deliverSealedBlob(room, blob, { silent: true });
     }
   }
 
@@ -1922,7 +2059,7 @@ class GroundTalkStore {
         if (this.isPcMirrorMode || !mailboxId || !blob) return;
         const room = this.rooms.find((r) => r.mailboxId === mailboxId);
         if (room) {
-          this.handleIncomingBlob(room.id, blob, 'local').catch(() => {});
+          this.enqueueRoomRecv(room.id, () => this.handleIncomingBlob(room.id, blob, 'local')).catch(() => {});
         }
       };
       w.__gtOnFastPhotoPicked = (roomId: string, filename: string, mime: string, b64: string) => {
@@ -1940,7 +2077,19 @@ class GroundTalkStore {
             this.lastBackgroundAt = Date.now();
           } else {
             this.privacyVeil = false;
+            this.discoverLiveRelay().then(() => {
+              this.connectAllMailboxes();
+              this.flushPendingRetries().catch(() => {});
+            }).catch(() => {});
           }
+        }
+      });
+      window.addEventListener('online', () => {
+        if (!this.isPcMirrorMode) {
+          this.discoverLiveRelay().then(() => {
+            this.connectAllMailboxes();
+            this.flushPendingRetries().catch(() => {});
+          }).catch(() => {});
         }
       });
       window.addEventListener('blur', () => {
@@ -1991,22 +2140,33 @@ class GroundTalkStore {
 
   private async discoverLiveRelay() {
     const tryHealth = async (base: string) => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 5000);
       try {
-        const r = await fetch(`${base}/health`, { cache: 'no-store' });
+        const r = await fetch(`${base}/health`, { cache: 'no-store', signal: ac.signal });
         if (!r.ok) return false;
         const d = await r.json();
         if (d?.ok) {
           this.relayBase = base;
           this.relayOnline = true;
+          if (typeof d.bootEpoch === 'number' && d.bootEpoch > 0) {
+            if (this.serverBootEpoch && this.serverBootEpoch !== d.bootEpoch) this.mailboxCursor.clear();
+            this.serverBootEpoch = d.bootEpoch;
+          }
           this.syncNativeMailboxWatch();
           return true;
         }
       } catch {}
+      finally {
+        clearTimeout(timer);
+      }
       return false;
     };
     if (await tryHealth(this.relayBase)) return;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 5000);
     try {
-      const r = await fetch(`${RELAY_DISCOVERY_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+      const r = await fetch(`${RELAY_DISCOVERY_URL}?_t=${Date.now()}`, { cache: 'no-store', signal: ac.signal });
       if (r.ok) {
         const cfg = await r.json();
         if (cfg?.relayUrl) {
@@ -2015,6 +2175,10 @@ class GroundTalkStore {
         }
       }
     } catch {}
+    finally {
+      clearTimeout(timer);
+    }
+    this.relayOnline = false;
   }
 
   private async ensureVaultKey(): Promise<{ key: CryptoKey; legacyKey: CryptoKey | null }> {
@@ -2267,18 +2431,21 @@ class GroundTalkStore {
       return;
     }
 
-    const nextSeq = room.sendSeq + 1;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `ttl:${cleanTtl}`, 'ttl', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      ttlMs: cleanTtl,
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = room.sendSeq + 1;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `ttl:${cleanTtl}`, 'ttl', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        ttlMs: cleanTtl,
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = payload.msgHash;
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      return sealed.blob;
     });
-    room.sendSeq = nextSeq;
-    room.lastHash = payload.msgHash;
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
     await this.persistVault();
-    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+    await this.deliverSealedBlob(room, blob, { silent: true });
   }
 
   async setRoomBackgroundColor(roomId: string, slot: 'top' | 'bottom', colorHex: string) {
@@ -2327,19 +2494,22 @@ class GroundTalkStore {
       return;
     }
 
-    const nextSeq = room.sendSeq + 1;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `theme:${slot}`, 'theme', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      bgSlot: slot,
-      bg,
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = room.sendSeq + 1;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `theme:${slot}`, 'theme', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        bgSlot: slot,
+        bg,
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = payload.msgHash;
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      return sealed.blob;
     });
-    room.sendSeq = nextSeq;
-    room.lastHash = payload.msgHash;
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
     await this.persistVault();
-    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+    await this.deliverSealedBlob(room, blob, { silent: true });
   }
 
   async setBackgroundPhoto(file: File) {
@@ -2475,19 +2645,22 @@ class GroundTalkStore {
   private async sendReceiptPacket(room: TalkRoom, rcptType: 'delivered' | 'read', ids: string[]) {
     if (this.isPcMirrorMode || room.isSelf || !room.secretB64 || !room.mailboxId || ids.length === 0) return;
     const batch = ids.slice(-32);
-    const nextSeq = (room.sendSeq || 0) + 1;
-    room.sendSeq = nextSeq;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `rcpt:${rcptType}`, 'receipt', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      rcptType,
-      rcptIds: batch,
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = (room.sendSeq || 0) + 1;
+      room.sendSeq = nextSeq;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `rcpt:${rcptType}`, 'receipt', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        rcptType,
+        rcptIds: batch,
+      });
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      room.lastHash = payload.msgHash;
+      return sealed.blob;
     });
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
-    room.lastHash = payload.msgHash;
     this.schedulePersistVault();
-    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+    await this.deliverSealedBlob(room, blob, { silent: true });
   }
 
   async sendReadReceiptsForRoom(room: TalkRoom) {
@@ -2515,6 +2688,7 @@ class GroundTalkStore {
     if (activeIds.length === 0) return;
 
     const runLoop = async () => {
+      let consecutiveFails = 0;
       while (gen === this.mailboxWaitGen) {
         const ids = Array.from(new Set(this.rooms.map((r) => r.mailboxId).filter(Boolean)));
         if (ids.length === 0) return;
@@ -2527,7 +2701,8 @@ class GroundTalkStore {
             if (cur !== undefined && cur > 0) sinceParts.push(`${mbId}:${cur}`);
           }
           const needLegacySeen = sinceParts.length < ids.length;
-          const seenParam = needLegacySeen ? this.seenBlobIds.slice(-64).join(',') : '';
+          // Always send recent seen IDs (32 when cursor active, 64 otherwise) so server restart epoch resets never replay duplicates!
+          const seenParam = this.seenBlobIds.slice(needLegacySeen ? -64 : -32).join(',');
           const sinceParam = sinceParts.join(',');
           const qs = `ids=${encodeURIComponent(ids.join(','))}&fg=1${sinceParam ? `&since=${encodeURIComponent(sinceParam)}` : ''}${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
           const res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
@@ -2536,7 +2711,15 @@ class GroundTalkStore {
           });
           if (gen !== this.mailboxWaitGen) return;
           if (res.ok) {
-            const d = await res.json() as { ok: boolean; items?: Record<string, Array<{ id: string; seq?: number; blob: string }>> };
+            consecutiveFails = 0;
+            this.relayOnline = true;
+            const d = await res.json() as { ok: boolean; epoch?: number; items?: Record<string, Array<{ id: string; seq?: number; blob: string }>> };
+            if (typeof d?.epoch === 'number' && d.epoch > 0) {
+              if (this.serverBootEpoch && this.serverBootEpoch !== d.epoch) {
+                this.mailboxCursor.clear();
+              }
+              this.serverBootEpoch = d.epoch;
+            }
             if (d?.ok && d.items) {
               for (const [mbId, list] of Object.entries(d.items)) {
                 const room = this.rooms.find((r) => r.mailboxId === mbId);
@@ -2546,17 +2729,21 @@ class GroundTalkStore {
                   if (typeof item.seq === 'number' && item.seq > maxSeq) maxSeq = item.seq;
                   const isEph = isLiveTelemetryBlob(item.blob);
                   this.rememberSeenBlob(item.id, isEph);
-                  this.handleIncomingBlob(room.id, item.blob, 'relay').catch(() => {});
+                  this.enqueueRoomRecv(room.id, () => this.handleIncomingBlob(room.id, item.blob, 'relay')).catch(() => {});
                 }
                 if (maxSeq > 0) this.mailboxCursor.set(mbId, maxSeq);
               }
             }
           } else {
+            consecutiveFails += 1;
+            if (consecutiveFails >= 2) await this.discoverLiveRelay();
             await new Promise((r) => setTimeout(r, 1500));
           }
         } catch (e) {
           if (gen !== this.mailboxWaitGen) return;
           if ((e as Error)?.name !== 'AbortError') {
+            consecutiveFails += 1;
+            if (consecutiveFails >= 2) await this.discoverLiveRelay();
             await new Promise((r) => setTimeout(r, 1800));
           }
         }
@@ -2900,6 +3087,7 @@ class GroundTalkStore {
       msgHash: '',
       prevHash,
       expiresAt,
+      sendState: room.isSelf ? undefined : 'sending',
     };
     room.messages = [...room.messages, optimisticMsg];
     this.resortRooms();
@@ -2946,32 +3134,52 @@ class GroundTalkStore {
       }
     }
 
-    const payload = await buildHashChainedPayload(nextSeq, prevHash, text, kind, {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      trText,
-      trLang,
-      stickerId,
+    const { payload, blob } = await this.enqueueRoomSend(room.id, async () => {
+      const p = await buildHashChainedPayload(nextSeq, room.lastHash, text, kind, {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        trText,
+        trLang,
+        stickerId,
+      });
+      const rmLive = this.rooms.find((r) => r.id === room.id);
+      if (rmLive) {
+        rmLive.messages = rmLive.messages.map((m) =>
+          m.id === tempId
+            ? { ...m, id: p.id, ts: p.ts, msgHash: p.msgHash, trText, trLang, trPending: false }
+            : m
+        );
+        rmLive.lastHash = p.msgHash;
+        this.rooms = [...this.rooms];
+      } else {
+        room.lastHash = p.msgHash;
+      }
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, p);
+      room.ratchetSend = sealed.nextState;
+      return { payload: p, blob: sealed.blob };
     });
-    const rmLive = this.rooms.find((r) => r.id === room.id);
-    if (rmLive) {
-      rmLive.messages = rmLive.messages.map((m) =>
-        m.id === tempId
-          ? { ...m, id: payload.id, ts: payload.ts, msgHash: payload.msgHash, trText, trLang, trPending: false }
-          : m
-      );
-      rmLive.lastHash = payload.msgHash;
-      this.rooms = [...this.rooms];
-    } else {
-      room.lastHash = payload.msgHash;
-    }
 
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
-
-    // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) immediately & persist in background (0ms stall!)
+    // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) & report HONEST delivery status!
     this.schedulePersistVault();
-    this.deliverSealedBlob(room, sealed.blob).catch(() => {});
+    this.deliverSealedBlob(room, blob).then(({ lanSent, bleSent, relayOk }) => {
+      const retryKey = `${room.id}:${payload.id}`;
+      if (relayOk) {
+        this.pendingRetries.delete(retryKey);
+        this.setMessageSendState(room.id, payload.id, 'relay_ok');
+      } else if (lanSent || bleSent) {
+        this.pendingRetries.delete(retryKey);
+        this.setMessageSendState(room.id, payload.id, 'local_ok');
+      } else {
+        this.pendingRetries.set(retryKey, { roomId: room.id, msgId: payload.id, blob });
+        this.setMessageSendState(room.id, payload.id, 'failed');
+        this.showToast('전송 실패 · 네트워크를 확인해 주세요', 3200);
+      }
+    }).catch(() => {
+      const retryKey = `${room.id}:${payload.id}`;
+      this.pendingRetries.set(retryKey, { roomId: room.id, msgId: payload.id, blob });
+      this.setMessageSendState(room.id, payload.id, 'failed');
+      this.showToast('전송 실패 · 네트워크를 확인해 주세요', 3200);
+    });
   }
 
   async translateText(text: string, from: string, to: string): Promise<string | null> {
@@ -3444,37 +3652,49 @@ class GroundTalkStore {
       return;
     }
 
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, label, 'file', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      file: filePayload,
-    });
-    room.sendSeq = nextSeq;
-    room.lastHash = payload.msgHash;
-    room.updatedAt = payload.ts;
-    room.messages = [
-      ...room.messages,
-      {
-        id: payload.id,
-        sender: 'me',
+    const { payload, blob } = await this.enqueueRoomSend(room.id, async () => {
+      const p = await buildHashChainedPayload(nextSeq, room.lastHash, label, 'file', {
         senderId: this.myDeviceId,
         senderName: this.myAlias || '나',
-        text: payload.text,
         file: filePayload,
-        ts: payload.ts,
-        seq: payload.seq,
-        msgHash: payload.msgHash,
-        prevHash: payload.prevHash,
-        expiresAt,
-      },
-    ];
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = p.msgHash;
+      room.updatedAt = p.ts;
+      room.messages = [
+        ...room.messages,
+        {
+          id: p.id,
+          sender: 'me',
+          senderId: this.myDeviceId,
+          senderName: this.myAlias || '나',
+          text: p.text,
+          file: filePayload,
+          ts: p.ts,
+          seq: p.seq,
+          msgHash: p.msgHash,
+          prevHash: p.prevHash,
+          expiresAt,
+          sendState: 'sending',
+        },
+      ];
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, p);
+      room.ratchetSend = sealed.nextState;
+      return { payload: p, blob: sealed.blob };
+    });
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
     await this.persistVault();
 
-    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
-    if (!lanSent && !bleSent && !relayOk) throw new Error('전송 실패 (네트워크 또는 용량 확인)');
+    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, blob);
+    if (relayOk) {
+      this.setMessageSendState(room.id, payload.id, 'relay_ok');
+    } else if (lanSent || bleSent) {
+      this.setMessageSendState(room.id, payload.id, 'local_ok');
+    } else {
+      this.pendingRetries.set(`${room.id}:${payload.id}`, { roomId: room.id, msgId: payload.id, blob });
+      this.setMessageSendState(room.id, payload.id, 'failed');
+      throw new Error('전송 실패 (네트워크 또는 용량 확인)');
+    }
   }
 
   installReceivedApk(file: TalkFilePayload) {
@@ -3672,23 +3892,25 @@ class GroundTalkStore {
     const dupCount = this.rooms.filter((r) => r.name.startsWith(`${baseName} 그룹`)).length;
     const forkName = (dupCount === 0 ? `${baseName} 그룹` : `${baseName} 그룹 ${dupCount + 1}`).slice(0, 24);
 
-    // Send E2E encrypted room_fork over the existing room so current peer(s) join the new isolated room automatically!
-    const nextSeq = room.sendSeq + 1;
-    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `fork:${forkName}`, 'room_fork', {
-      senderId: this.myDeviceId,
-      senderName: this.myAlias || '나',
-      forkRoomName: forkName,
-      forkSecretB64: fresh.secretB64,
-      forkMailboxId: fresh.mailboxId,
-      forkSafetyCode: fresh.safetyCode,
+    const blob = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = room.sendSeq + 1;
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `fork:${forkName}`, 'room_fork', {
+        senderId: this.myDeviceId,
+        senderName: this.myAlias || '나',
+        forkRoomName: forkName,
+        forkSecretB64: fresh.secretB64,
+        forkMailboxId: fresh.mailboxId,
+        forkSafetyCode: fresh.safetyCode,
+      });
+      room.sendSeq = nextSeq;
+      room.lastHash = payload.msgHash;
+      const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+      room.ratchetSend = sealed.nextState;
+      return sealed.blob;
     });
-    room.sendSeq = nextSeq;
-    room.lastHash = payload.msgHash;
-    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
-    room.ratchetSend = sealed.nextState;
 
     await this.openNewRoom(forkName, fresh);
-    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, sealed.blob);
+    const { lanSent, bleSent, relayOk } = await this.deliverSealedBlob(room, blob);
     if (!lanSent && !bleSent && !relayOk) {
       this.showToast(`'${forkName}' 생성됨 (상대 전달 지연 — 네트워크 확인)`, 4000);
     } else {

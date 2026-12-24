@@ -506,6 +506,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
                 val json = JSONObject(text)
+                val remoteRelay = json.optString("relayUrl", "").trim().trimEnd('/')
+                if (remoteRelay.startsWith("https://")) {
+                    bgRelayUrl = remoteRelay
+                }
 
                 // Tier 1: Silent Instant OTA Web UI Update (Same Origin, Zero APK Reinstall!)
                 val remoteUiHash = json.optString("uiHash", "").trim()

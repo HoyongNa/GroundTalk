@@ -1102,8 +1102,18 @@
                       >✓✓ {m.readBy.length > 1 ? `${m.readBy.length}명 읽음` : '읽음'}</span>
                     {:else if m.deliveredBy && m.deliveredBy.length > 0}
                       <span class="font-semibold text-sky-600" title={`수신: ${m.deliveredBy.join(', ')}`}>✓ 수신</span>
+                    {:else if m.sendState === 'sending'}
+                      <span class="animate-pulse opacity-65">전송중…</span>
+                    {:else if m.sendState === 'failed'}
+                      <button
+                        type="button"
+                        onclick={() => talk.retryFailedMessage(room.id, m.id)}
+                        class="cursor-pointer rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-600 transition hover:bg-rose-100 active:scale-95"
+                      >전송실패 · 재전송</button>
+                    {:else if m.sendState === 'local_ok'}
+                      <span class="font-semibold text-teal-600">근거리전송</span>
                     {:else}
-                      <span class="opacity-70">전송</span>
+                      <span class="opacity-70">전송됨</span>
                     {/if}
                   {/if}
                 </div>
