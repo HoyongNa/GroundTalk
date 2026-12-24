@@ -716,7 +716,15 @@
     {#if isBleLive}
       <div class="gt-ble-top-beam"></div>
     {/if}
-    <div class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[48px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class={`${isBleLive ? 'gt-ble-header' : 'gt-hairline-b'} flex h-[48px] shrink-0 items-center justify-between gap-2 px-3 transition-colors duration-300 sm:px-5`}
+      onpointerdown={onTopStagePointerDown}
+      onpointerup={onTopStagePointerUp}
+      onpointercancel={() => { topSwipeStart = null; }}
+      ontouchstart={onTopStageTouchStart}
+      ontouchend={onTopStageTouchEnd}
+    >
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
@@ -1141,11 +1149,11 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Ultra-Neat Pure Side-Swipe Top Window (사진/파일 <-> 메모장 <-> 터미널) -->
+      <!-- Backdrop Layer (z-10): Full-Height Wrapper (Zero Double-Clip on PhotoBgStage!) + Side-Swipe (사진/파일 <-> 메모장 <-> 터미널) -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="absolute inset-x-0 top-0 z-10 overflow-hidden"
-        style={`height: ${Math.max(0, Math.round(mediaHeightPx))}px;`}
+        class="absolute inset-0 z-10 overflow-hidden"
+        style="touch-action: pan-y;"
         onpointerdown={onTopStagePointerDown}
         onpointerup={onTopStagePointerUp}
         onpointercancel={() => { topSwipeStart = null; }}
@@ -1193,8 +1201,11 @@
         {/if}
 
         {#if mediaHeightPx > 48}
-          <!-- Ultra-Subtle Micro-Dot Swipe Indicator (Zero Clutter) -->
-          <div class="pointer-events-auto absolute bottom-1.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 px-2 py-1">
+          <!-- Ultra-Subtle Micro-Dot Swipe Indicator Positioned Just Above Curtain Rim -->
+          <div
+            class="pointer-events-auto absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 px-2 py-0.5"
+            style={`top: ${Math.max(4, Math.round(mediaHeightPx - 16))}px;`}
+          >
             <button
               type="button"
               onclick={() => setTopPane('media')}

@@ -358,13 +358,14 @@ check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + 1-T
   notepadSvelteTxt.includes('copyFreqCommand') &&
   chatSvelteTxt.includes('executeSelfMemoCommand') &&
   chatSvelteTxt.includes('isShellCommandText'));
-check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh (Zero /dev/ptmx SELinux Fail) + Ultra-Neat Pure Side-Swipe Top Stage',
+check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Height Non-Clipped Top Backdrop + Header/Stage Side-Swipe',
   ptyKtTxt.includes('ProcessBuilder') &&
   ptyKtTxt.includes('SENTINEL_PREFIX') &&
   ptyKtTxt.includes('redirectErrorStream(true)') &&
   aiOrchTxt.includes('normalizeShellCommand') &&
   chatSvelteTxt.includes('onTopStageTouchEnd') &&
   chatSvelteTxt.includes('finishTopSwipe') &&
+  chatSvelteTxt.includes('class="absolute inset-0 z-10 overflow-hidden"') &&
   !chatSvelteTxt.includes('title="메모장 · 자주 쓰는 명령어"'));
 
 for (const c of checks) {

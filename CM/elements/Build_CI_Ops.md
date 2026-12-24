@@ -6,6 +6,7 @@
 - **Totals**: **58** commits · **86** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 - [[Daily/2026-12-24|2026-12-24]] 00:15 `378c25c` — GroundTalk v3.8.0 (GTALK-10): Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone file/photo/paste transfer
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
-- [[Daily/2026-12-23|2026-12-23]] 23:53 `b133d7f` — GroundTalk v3.6.1: Happy-Eyeballs 3-path parallel racing (LAN Wi-Fi + Turbo BLE + Blind Relay) with synchronous 0.001ms dedup
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
+  - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
 - [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
   - ### Done — `GroundTalk v3.28.0` (`vc 432` · `370 KB`): 1-Tap Copy Commands, Clean Regular Terminal & Auto Command Execution in MemoTalk --- ### Visual Flow (Copy Command → Paste in MemoTalk → Terminal Runs & Replies) [diagram/code] --- ### What Changed - **1-Tap Copy on Frequentl
 - [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
