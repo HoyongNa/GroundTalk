@@ -5,8 +5,10 @@
     COGNITIVE_FONTS,
     ROOM_BG_PRESETS,
     TALK_EMOTICONS,
+    TALK_PEER_LANGS,
     buildTypographyCssVars,
     formatTtlLabel,
+    getPeerLangSpec,
     talk,
     type CognitiveFontId,
     type FontScaleLevel,
@@ -23,6 +25,10 @@
   let showEmoticons = $state(false);
   let showRoomMenu = $state(false);
   let showBgSheet = $state(false);
+  let showLangSheet = $state(false);
+  let showRoomBackupSheet = $state(false);
+  let roomBackupPass = $state('');
+  let roomBackupBusy = $state(false);
   let msgAction = $state<{ id: string; text: string; mode: 'actions' | 'font' } | null>(null);
   let editingName = $state(false);
   let bgPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -105,6 +111,7 @@
   let effFontScale = $derived<FontScaleLevel>(room?.fontScale || talk.fontScale);
   let effFontFamily = $derived<CognitiveFontId>(room?.fontFamily || talk.fontFamily);
   let hasCustomTypo = $derived(Boolean(room?.fontScale || room?.fontFamily));
+  let peerLangSpec = $derived(room && !isSelfRoom ? getPeerLangSpec(room.peerLang) : null);
   let roomTypoStyle = $derived(buildTypographyCssVars(effFontScale, effFontFamily));
 
   let multiPeer = $derived(() => {
@@ -116,6 +123,8 @@
   onMount(() => {
     talk.chatBackHandler = () => {
       if (msgAction) { msgAction = null; return true; }
+      if (showLangSheet) { showLangSheet = false; return true; }
+      if (showRoomBackupSheet) { showRoomBackupSheet = false; return true; }
       if (showBgSheet) { showBgSheet = false; return true; }
       if (showRoomMenu) { showRoomMenu = false; return true; }
       if (editingName) { editingName = false; return true; }
@@ -165,6 +174,8 @@
     editingName = false;
     showRoomMenu = false;
     showBgSheet = false;
+    showLangSheet = false;
+    showRoomBackupSheet = false;
     msgAction = null;
     showEmoticons = false;
     showLiveMatrix = false;
@@ -534,6 +545,17 @@
                 <span>{directMode === 'lan' || directMode === 'both' ? 'Wi-Fi 직통' : '직통'}</span>
               </span>
             {/if}
+            {#if peerLangSpec}
+              <button
+                type="button"
+                onclick={() => { if (!talk.isPcMirrorMode) showLangSheet = true; }}
+                class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700"
+                title="상대 언어 자동 번역 설정"
+              >
+                <span>{peerLangSpec.flag}</span>
+                <span>{peerLangSpec.label}</span>
+              </button>
+            {/if}
             {#if room.ttlMs && room.ttlMs > 0}
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--gt-surface)] px-2 py-0.5 text-[11px] font-semibold text-zinc-600" style="border: var(--gt-px) solid var(--gt-line-strong);">
                 <TalkIcons name="timer" size={11} />
@@ -596,6 +618,26 @@
             onclick={beginRename}
             class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
           >방 이름 변경</button>
+          {#if !isSelfRoom}
+            <button
+              type="button"
+              onclick={() => { showRoomMenu = false; showLangSheet = true; }}
+              class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+            >
+              <span>상대 언어 · 번역</span>
+              <span class={`text-[11.5px] font-bold ${peerLangSpec ? 'text-indigo-600' : 'text-slate-400'}`}>
+                {peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : '끄기'}
+              </span>
+            </button>
+          {/if}
+          <button
+            type="button"
+            onclick={() => { showRoomMenu = false; roomBackupPass = ''; showRoomBackupSheet = true; }}
+            class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+          >
+            <span>기록 백업</span>
+            <TalkIcons name="download" size={14} class="text-slate-400" />
+          </button>
           {#if !isSelfRoom}
             <button
               type="button"
@@ -991,18 +1033,37 @@
                     style="-webkit-touch-callout: none;"
                     class={`gt-msg-text max-w-[84%] select-none px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}
                   >
-                    {#each splitTextLinks(m.text) as seg}
-                      {#if seg.isUrl}
-                        <a
-                          href={seg.text}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class={`break-all underline underline-offset-2 ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'text-white decoration-white/75' : 'text-blue-600 decoration-blue-300'}`}
-                        >{seg.text}</a>
-                      {:else}
-                        {seg.text}
+                    {#if m.trText && m.sender === 'peer' && m.trLang === talk.myLang}
+                      <div>
+                        {#each splitTextLinks(m.trText) as seg}
+                          {#if seg.isUrl}
+                            <a href={seg.text} target="_blank" rel="noopener noreferrer" class="break-all text-blue-600 underline decoration-blue-300 underline-offset-2">{seg.text}</a>
+                          {:else}
+                            {seg.text}
+                          {/if}
+                        {/each}
+                      </div>
+                      <div class="mt-1.5 border-t border-slate-200/80 pt-1 text-[0.82em] opacity-70">{m.text}</div>
+                    {:else}
+                      {#each splitTextLinks(m.text) as seg}
+                        {#if seg.isUrl}
+                          <a
+                            href={seg.text}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class={`break-all underline underline-offset-2 ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'text-white decoration-white/75' : 'text-blue-600 decoration-blue-300'}`}
+                          >{seg.text}</a>
+                        {:else}
+                          {seg.text}
+                        {/if}
+                      {/each}
+                      {#if m.trText}
+                        <div class={`mt-1.5 border-t pt-1 text-[0.84em] ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'border-white/25 text-white/90' : 'border-slate-200/80 opacity-80'}`}>
+                          <span class="mr-1 font-mono text-[10px] font-bold uppercase opacity-70">{(m.trLang || '').split('-')[0]}</span>
+                          <span>{m.trText}</span>
+                        </div>
                       {/if}
-                    {/each}
+                    {/if}
                   </div>
                 {/if}
                 <span class={`mt-1 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>{fmtTime(m.ts)}</span>
@@ -1025,6 +1086,108 @@
         onChangeRatio={(r) => { splitRatio = r; }}
       />
     </div>
+
+    {#if showLangSheet}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4 backdrop-blur-[1px]" onclick={(e) => e.target === e.currentTarget && (showLangSheet = false)}>
+        <div class="gt-sheet w-full max-w-[292px] p-3.5">
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-[12.5px] font-bold text-slate-600">상대 언어 · 자동 번역</span>
+            <button
+              type="button"
+              onclick={() => { showLangSheet = false; }}
+              aria-label="닫기"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
+            >
+              <TalkIcons name="close" size={13} />
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onclick={() => { talk.setRoomPeerLang(room.id, ''); showLangSheet = false; }}
+              class={`flex h-9 cursor-pointer items-center justify-center rounded-xl text-[12.5px] font-bold transition ${!room.peerLang ? 'bg-[#111113] text-white' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+              style={!room.peerLang ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+            >끄기</button>
+            {#each TALK_PEER_LANGS.filter((l) => l.code !== talk.myLang) as lang (lang.code)}
+              <button
+                type="button"
+                onclick={() => { talk.setRoomPeerLang(room.id, lang.code); showLangSheet = false; }}
+                class={`flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-[12.5px] font-semibold transition ${room.peerLang === lang.code ? 'bg-indigo-600 text-white shadow-sm' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
+                style={room.peerLang === lang.code ? '' : 'border: var(--gt-px) solid var(--gt-line);'}
+              >
+                <span>{lang.flag}</span>
+                <span>{lang.label}</span>
+              </button>
+            {/each}
+          </div>
+          <p class="mt-2.5 text-center text-[10.5px] text-slate-400">설정한 방의 문장만 익명 번역 · 기본 꺼짐</p>
+        </div>
+      </div>
+    {/if}
+
+    {#if showRoomBackupSheet}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4 backdrop-blur-[1px]" onclick={(e) => e.target === e.currentTarget && (showRoomBackupSheet = false)}>
+        <div class="gt-sheet w-full max-w-[292px] p-3.5">
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-[12.5px] font-bold text-slate-600">대화 기록 백업</span>
+            <button
+              type="button"
+              onclick={() => { showRoomBackupSheet = false; roomBackupPass = ''; }}
+              aria-label="닫기"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
+            >
+              <TalkIcons name="close" size={13} />
+            </button>
+          </div>
+          <button
+            type="button"
+            onclick={() => { showRoomBackupSheet = false; talk.exportRoomText(room.id, false); }}
+            class="flex h-9.5 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12.5px] font-bold text-slate-800 hover:bg-[var(--gt-surface-2)]"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >
+            <TalkIcons name="file" size={14} />
+            <span>텍스트로 저장 (.txt)</span>
+          </button>
+          <div class="gt-hairline-t mt-3 pt-3">
+            <div class="mb-1.5 text-[11px] font-bold text-slate-400">암호화 백업 (.gtbak · 복원 가능)</div>
+            <input
+              type="password"
+              bind:value={roomBackupPass}
+              placeholder="백업 암호 (4자 이상)"
+              class="mb-2 w-full rounded-xl bg-[var(--gt-surface)] px-3 py-2 text-[13px] font-semibold text-slate-900 outline-none focus:bg-white"
+              style="border: var(--gt-px) solid var(--gt-line-strong);"
+            />
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={roomBackupBusy || roomBackupPass.trim().length < 4}
+                onclick={async () => {
+                  roomBackupBusy = true;
+                  const ok = await talk.exportEncryptedBackup(roomBackupPass, room.id, false);
+                  roomBackupBusy = false;
+                  if (ok) { showRoomBackupSheet = false; roomBackupPass = ''; }
+                }}
+                class="h-9 cursor-pointer rounded-xl bg-blue-600 text-[12.5px] font-bold text-white disabled:opacity-40"
+              >저장</button>
+              <button
+                type="button"
+                disabled={roomBackupBusy || roomBackupPass.trim().length < 4}
+                onclick={async () => {
+                  roomBackupBusy = true;
+                  const ok = await talk.exportEncryptedBackup(roomBackupPass, room.id, true);
+                  roomBackupBusy = false;
+                  if (ok) { showRoomBackupSheet = false; roomBackupPass = ''; }
+                }}
+                class="h-9 cursor-pointer rounded-xl bg-[var(--gt-surface)] text-[12.5px] font-bold text-slate-800 disabled:opacity-40"
+                style="border: var(--gt-px) solid var(--gt-line-strong);"
+              >공유</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     {#if showBgSheet}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->

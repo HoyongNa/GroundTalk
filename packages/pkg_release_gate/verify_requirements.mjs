@@ -214,6 +214,28 @@ check('GT-21', '70ms Native Turbo Photo Picker + Staged Preview Before Send (Med
   jsTxt.includes('stagePreparedPhoto') &&
   jsTxt.includes('sendStagedAttachments') &&
   jsTxt.includes('createImageBitmap'));
+const hubSrc = fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_blind_relay/serve_talk_hub.mjs'), 'utf8');
+check('GT-22', 'Zero-Knowledge Encrypted Backup/Restore (.gtbak PBKDF2-250k + AES-256-GCM + .txt) & Per-Room Peer Language Auto-Translation (/api/translate, Opt-In Default OFF)',
+  cryptoSrc.includes('sealEncryptedBackup') &&
+  cryptoSrc.includes('openEncryptedBackup') &&
+  cryptoSrc.includes('GT_BACKUP_V1|') &&
+  (cryptoSrc.match(/\|tr:/g) || []).length >= 2 &&
+  hubSrc.includes("'/api/translate'") &&
+  jsTxt.includes('exportEncryptedBackup') &&
+  jsTxt.includes('importEncryptedBackup') &&
+  jsTxt.includes('exportRoomText') &&
+  jsTxt.includes('setRoomPeerLang') &&
+  jsTxt.includes('상대 언어 · 번역') &&
+  jsTxt.includes('전체 백업') &&
+  jsTxt.includes('백업 복원'));
+check('GT-23', 'Multi-User 5-Principles (36~120+ Crowd Storm Shield: Adaptive Coalesced Wakeup + Zero-Copy Shared Gzip Snapshot + Monotonic ?since= Cursor + Deduped Translate Cache + Debounced Seen Flush)',
+  hubSrc.includes('scheduleMailboxWake') &&
+  hubSrc.includes('CROWD_COALESCE_THRESHOLD') &&
+  hubSrc.includes('sendPreparedJsonBuffer') &&
+  hubSrc.includes('translateInFlight') &&
+  hubSrc.includes('sinceMap') &&
+  jsTxt.includes('mailboxCursor') &&
+  jsTxt.includes('seenFlushTimer'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -11,6 +11,11 @@
 
   let mobileShowChat = $state(false);
   let showMenu = $state(false);
+  let backupModal = $state<'none' | 'export' | 'import'>('none');
+  let backupPass = $state('');
+  let backupFile = $state<File | null>(null);
+  let backupBusy = $state(false);
+  let backupRestoreInputEl = $state<HTMLInputElement | null>(null);
   let confirmDeleteRoomId = $state<string | null>(null);
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let pressStartX = 0;
@@ -30,6 +35,13 @@
     // 2. PC QR Camera Modal -> close scanner
     if (talk.modal !== 'none') {
       talk.closeModals();
+      return 'handled';
+    }
+    // 2.5 Backup/Restore modal -> close
+    if (backupModal !== 'none') {
+      backupModal = 'none';
+      backupPass = '';
+      backupFile = null;
       return 'handled';
     }
     // 3. Settings ··· sheet -> close sheet
@@ -257,6 +269,93 @@
     {/if}
 
     <!-- Single Minimal Airy Brand Header + One ··· Button -->
+    <input
+      bind:this={backupRestoreInputEl}
+      type="file"
+      accept=".gtbak,application/octet-stream,*/*"
+      class="hidden"
+      onchange={(e) => {
+        const inp = e.currentTarget as HTMLInputElement;
+        const f = inp.files?.[0];
+        inp.value = '';
+        if (!f) return;
+        backupFile = f;
+        backupPass = '';
+        backupModal = 'import';
+      }}
+    />
+
+    {#if backupModal !== 'none'}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4 backdrop-blur-[1px]" onclick={(e) => e.target === e.currentTarget && (backupModal = 'none')}>
+        <div class="gt-sheet w-full max-w-[304px] p-4">
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-[14px] font-bold text-slate-900">{backupModal === 'export' ? '암호화 전체 백업 (.gtbak)' : '암호화 백업 복원'}</span>
+            <button
+              type="button"
+              onclick={() => { backupModal = 'none'; backupPass = ''; backupFile = null; }}
+              aria-label="닫기"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100"
+            >
+              <TalkIcons name="close" size={14} />
+            </button>
+          </div>
+          <p class="mb-3 text-[12px] leading-relaxed text-slate-500">
+            {backupModal === 'export'
+              ? '모든 대화방과 키를 AES-256-GCM으로 이중 암호화해 파일로 보관합니다. 암호를 잊으면 복구할 수 없습니다.'
+              : `선택한 파일: ${backupFile?.name || ''}`}
+          </p>
+          <input
+            type="password"
+            bind:value={backupPass}
+            placeholder="백업 암호 (4자 이상)"
+            class="mb-3 w-full rounded-xl bg-[var(--gt-surface)] px-3 py-2.5 text-[14px] font-semibold text-slate-900 outline-none focus:bg-white"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          />
+          {#if backupModal === 'export'}
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={backupBusy || backupPass.trim().length < 4}
+                onclick={async () => {
+                  backupBusy = true;
+                  const ok = await talk.exportEncryptedBackup(backupPass, undefined, false);
+                  backupBusy = false;
+                  if (ok) { backupModal = 'none'; backupPass = ''; }
+                }}
+                class="h-10 cursor-pointer rounded-xl bg-blue-600 text-[13px] font-bold text-white disabled:opacity-40"
+              >파일 저장</button>
+              <button
+                type="button"
+                disabled={backupBusy || backupPass.trim().length < 4}
+                onclick={async () => {
+                  backupBusy = true;
+                  const ok = await talk.exportEncryptedBackup(backupPass, undefined, true);
+                  backupBusy = false;
+                  if (ok) { backupModal = 'none'; backupPass = ''; }
+                }}
+                class="h-10 cursor-pointer rounded-xl bg-[var(--gt-surface)] text-[13px] font-bold text-slate-800 disabled:opacity-40"
+                style="border: var(--gt-px) solid var(--gt-line-strong);"
+              >공유하기</button>
+            </div>
+          {:else}
+            <button
+              type="button"
+              disabled={backupBusy || !backupFile || backupPass.trim().length < 4}
+              onclick={async () => {
+                if (!backupFile) return;
+                backupBusy = true;
+                const r = await talk.importEncryptedBackup(backupFile, backupPass);
+                backupBusy = false;
+                if (r.ok) { backupModal = 'none'; backupPass = ''; backupFile = null; }
+              }}
+              class="h-10 w-full cursor-pointer rounded-xl bg-blue-600 text-[13px] font-bold text-white disabled:opacity-40"
+            >{backupBusy ? '복호화 중...' : '복원하기'}</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+
     <header class={`${mobileShowChat ? 'hidden md:flex' : 'flex'} gt-hairline-b h-[48px] shrink-0 items-center justify-between px-4`}>
       <div class="flex items-center gap-2.5">
         <TalkIcons name="brand" size={23} />
@@ -331,6 +430,27 @@
             </span>
             <span class={`h-2 w-2 rounded-full ${talk.mirrorLinked ? 'bg-emerald-500' : 'bg-zinc-300'}`}></span>
           </button>
+
+          <div class="mt-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onclick={() => { showMenu = false; backupPass = ''; backupModal = 'export'; }}
+              class="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12.5px] font-bold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
+              style="border: var(--gt-px) solid var(--gt-line-strong);"
+            >
+              <TalkIcons name="download" size={14} />
+              <span>전체 백업</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => { showMenu = false; talk.markExternalPicker(); backupRestoreInputEl?.click(); }}
+              class="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--gt-surface)] text-[12.5px] font-bold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
+              style="border: var(--gt-px) solid var(--gt-line-strong);"
+            >
+              <TalkIcons name="attach" size={14} />
+              <span>백업 복원</span>
+            </button>
+          </div>
 
           {#if talk.mirrorLinked}
             <button

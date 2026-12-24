@@ -23,12 +23,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.17.2';
+const VERSION = '3.18.0';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
   MAX_MAILBOXES: 512,
-  MAX_BLOBS_PER_MAILBOX: 64,
+  MAX_BLOBS_PER_MAILBOX: 192,
   MAX_BLOB_BYTES: 13 * 1024 * 1024,
   MAX_TOTAL_RAM_BYTES: 96 * 1024 * 1024,
   MAILBOX_TTL_MS: 24 * 60 * 60 * 1000,
@@ -37,6 +37,11 @@ const LIMITS = Object.freeze({
   MAX_MIRROR_SESSIONS: 128,
   MIRROR_TTL_MS: 30 * 60 * 1000,
   SSE_HB_MS: 8000,
+  CROWD_COALESCE_THRESHOLD: 5,
+  CROWD_CHAT_COALESCE_MS: 90,
+  CROWD_LIVE_COALESCE_MS: 140,
+  MAX_TRANSLATE_CACHE: 256,
+  TRANSLATE_CACHE_TTL_MS: 5 * 60 * 1000,
 });
 
 const MIME = {
@@ -197,12 +202,61 @@ function getOrCreateMailbox(id) {
       const oldestKey = mailboxes.keys().next().value;
       if (oldestKey) mailboxes.delete(oldestKey);
     }
-    mb = { blobs: [], ephemeral: [], clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
+    mb = { blobs: [], ephemeral: [], nextSeq: 0, wakeTimer: null, clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
     mailboxes.set(id, mb);
   }
   mb.lastAccess = Date.now();
   return mb;
 }
+
+/* ── Zero-Copy Shared Pre-Serialized Response Helper (Multi-User 5-Principles §3-1) ── */
+function sendPreparedJsonBuffer(res, rawBuf, gzBuf, req) {
+  const ae = req ? String(req.headers['accept-encoding'] || '') : '';
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (gzBuf && ae.includes('gzip')) {
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = gzBuf.length;
+    res.writeHead(200, headers);
+    return res.end(gzBuf);
+  }
+  headers['Content-Length'] = rawBuf.length;
+  res.writeHead(200, headers);
+  return res.end(rawBuf);
+}
+
+/* ── Adaptive Coalescing Waiter Wakeup (0ms for <=4 users, 90~140ms batched for 36+ crowd rooms!) ── */
+function scheduleMailboxWake(mb, isEphemeral = false) {
+  if (!mb || !mb.waiters || mb.waiters.size === 0) return;
+  if (mb.waiters.size < LIMITS.CROWD_COALESCE_THRESHOLD) {
+    if (mb.wakeTimer) { clearTimeout(mb.wakeTimer); mb.wakeTimer = null; }
+    wakeWaiters(mb.waiters);
+    return;
+  }
+  if (mb.wakeTimer) return; // Already coalescing this burst!
+  const delayMs = isEphemeral ? LIMITS.CROWD_LIVE_COALESCE_MS : LIMITS.CROWD_CHAT_COALESCE_MS;
+  mb.wakeTimer = setTimeout(() => {
+    mb.wakeTimer = null;
+    // Share pre-serialized/pre-gzipped snapshot across identical crowd waiters (O(1) gzip instead of O(N)!)
+    const sharedSnapCache = new Map();
+    const copy = Array.from(mb.waiters);
+    mb.waiters.clear();
+    for (const fn of copy) {
+      try { fn(sharedSnapCache); } catch {}
+    }
+  }, delayMs);
+  mb.wakeTimer.unref?.();
+}
+
+/* ── RAM-Only Hashed Translation Cache + In-Flight Deduplication (36 simultaneous users -> 1 upstream call!) ── */
+const translateCache = new Map(); // sha256 -> { translated, detectedLang, ts }
+const translateInFlight = new Map(); // sha256 -> Promise<{ translated, detectedLang }>
 
 function wakeWaiters(set) {
   if (!set || set.size === 0) return;
@@ -425,6 +479,7 @@ const server = http.createServer(async (req, res) => {
       const mb = getOrCreateMailbox(mailboxId);
       const item = {
         id: crypto.randomBytes(8).toString('hex'),
+        seq: ++mb.nextSeq,
         ts: Date.now(),
         blob,
         silent: Boolean(b.silent),
@@ -436,8 +491,8 @@ const server = http.createServer(async (req, res) => {
         mb.ephemeral.push(item);
         if (mb.ephemeral.length > 32) mb.ephemeral.shift();
         pushSseEvent(mb.clients, 'blob', item);
-        wakeWaiters(mb.waiters);
-        return sendJson(res, 200, { ok: true, id: item.id, ephemeral: true, livePushed: mb.clients.size }, req);
+        scheduleMailboxWake(mb, true);
+        return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, ephemeral: true, livePushed: mb.clients.size }, req);
       }
       mb.blobs.push(item);
       totalMailboxRamBytes += blob.length;
@@ -447,14 +502,26 @@ const server = http.createServer(async (req, res) => {
       }
       enforceRamBudget();
       pushSseEvent(mb.clients, 'blob', item);
-      wakeWaiters(mb.waiters);
-      return sendJson(res, 200, { ok: true, id: item.id, queued: mb.blobs.length, livePushed: mb.clients.size }, req);
+      scheduleMailboxWake(mb, false);
+      return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, queued: mb.blobs.length, livePushed: mb.clients.size }, req);
     }
 
-    // Event-Driven Multiplexed Long-Poll Push (0ms wake on message, 0 proxy buffering on Cloudflare/5G!)
+    // Event-Driven Multiplexed Long-Poll Push (0ms wake on <=4 users, 90ms coalesced + shared gzip snapshot on 36+ crowds!)
     if (req.method === 'GET' && p === '/api/mailbox/wait') {
       const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
       const seenSet = new Set(String(url.searchParams.get('seen') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 128));
+      const sinceMap = new Map();
+      const rawSince = String(url.searchParams.get('since') || '');
+      if (rawSince) {
+        for (const pair of rawSince.split(',').slice(0, 32)) {
+          const idx = pair.indexOf(':');
+          if (idx > 0) {
+            const k = pair.slice(0, idx).trim();
+            const v = Number(pair.slice(idx + 1));
+            if (validId(k) && Number.isFinite(v) && v >= 0) sinceMap.set(k, v);
+          }
+        }
+      }
       const isForeground = url.searchParams.get('fg') === '1';
       const collect = () => {
         const now = Date.now();
@@ -465,8 +532,16 @@ const server = http.createServer(async (req, res) => {
           if (!mb) continue;
           mb.lastAccess = now;
           mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3000);
-          const freshBlobs = mb.blobs.filter((b) => !seenSet.has(b.id) && (isForeground || !b.silent));
-          const freshEph = isForeground ? mb.ephemeral.filter((e) => !seenSet.has(e.id)) : [];
+          const curSince = sinceMap.get(id);
+          const freshBlobs = mb.blobs.filter((b) => {
+            if (!isForeground && b.silent) return false;
+            if (curSince !== undefined && typeof b.seq === 'number') return b.seq > curSince && !seenSet.has(b.id);
+            return !seenSet.has(b.id);
+          });
+          const freshEph = isForeground ? mb.ephemeral.filter((e) => {
+            if (curSince !== undefined && typeof e.seq === 'number') return e.seq > curSince && !seenSet.has(e.id);
+            return !seenSet.has(e.id);
+          }) : [];
           const fresh = [...freshBlobs, ...freshEph];
           if (fresh.length > 0) {
             items[id] = fresh;
@@ -482,11 +557,25 @@ const server = http.createServer(async (req, res) => {
       let finished = false;
       const mbs = rawIds.map((id) => getOrCreateMailbox(id));
       let timer = null;
-      const finish = () => {
+      const finish = (sharedSnapCache = null) => {
         if (finished) return;
         finished = true;
         if (timer) { clearTimeout(timer); timer = null; }
         for (const mb of mbs) mb.waiters.delete(finish);
+        // Zero-Copy Shared Snapshot when waking 5+ waiters with identical room/cursor (eliminates 36x redundant gzipSync!)
+        if (sharedSnapCache && rawIds.length === 1 && seenSet.size === 0) {
+          const rid = rawIds[0];
+          const cKey = `${rid}|${sinceMap.get(rid) ?? -1}|${isForeground ? 1 : 0}`;
+          let cached = sharedSnapCache.get(cKey);
+          if (!cached) {
+            const snap = collect();
+            const rawBuf = Buffer.from(JSON.stringify({ ok: true, items: snap.items }), 'utf8');
+            const gzBuf = rawBuf.length > 512 ? zlib.gzipSync(rawBuf, { level: 5 }) : null;
+            cached = { rawBuf, gzBuf };
+            sharedSnapCache.set(cKey, cached);
+          }
+          return sendPreparedJsonBuffer(res, cached.rawBuf, cached.gzBuf, req);
+        }
         const snap = collect();
         sendJson(res, 200, { ok: true, items: snap.items }, req);
       };
@@ -579,6 +668,73 @@ const server = http.createServer(async (req, res) => {
       mirrorSessions.set(sid, ms);
       mirrorByCode.set(code, sid);
       return sendJson(res, 200, { ok: true, sid, code }, req);
+    }
+
+    // Anonymous Zero-Log NMT Translation Proxy (Opt-in per room only; RAM hashed cache + in-flight dedup prevents 36x 429 storms!)
+    if (req.method === 'POST' && p === '/api/translate') {
+      const b = await readJsonBody(req);
+      const text = String(b.text || '').trim().slice(0, 2000);
+      const fromRaw = String(b.from || 'auto').trim();
+      const toRaw = String(b.to || 'en').trim();
+      const langOk = (s) => s === 'auto' || /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,4})?$/.test(s);
+      if (!text || !langOk(fromRaw) || !langOk(toRaw) || toRaw === 'auto') {
+        return sendJson(res, 400, { ok: false, error: 'invalid_translate_req' }, req);
+      }
+      const cacheKey = crypto.createHash('sha256').update(`${fromRaw}|${toRaw}|${text}`).digest('hex');
+      const nowMs = Date.now();
+      const cachedHit = translateCache.get(cacheKey);
+      if (cachedHit && nowMs - cachedHit.ts < LIMITS.TRANSLATE_CACHE_TTL_MS) {
+        return sendJson(res, 200, { ok: true, translated: cachedHit.translated, detectedLang: cachedHit.detectedLang, cached: true }, req);
+      }
+      let work = translateInFlight.get(cacheKey);
+      if (!work) {
+        work = (async () => {
+          const ua = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
+          let translated = '';
+          let detectedLang = fromRaw === 'auto' ? '' : fromRaw;
+          try {
+            const gUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(fromRaw)}&tl=${encodeURIComponent(toRaw)}&q=${encodeURIComponent(text)}`;
+            const gr = await fetch(gUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(5000) });
+            if (gr.ok) {
+              const gd = await gr.json();
+              if (Array.isArray(gd) && gd.length > 0) {
+                if (typeof gd[0] === 'string') {
+                  translated = gd.join(' ').trim();
+                } else if (Array.isArray(gd[0]) && typeof gd[0][0] === 'string') {
+                  translated = gd[0][0].trim();
+                  if (typeof gd[0][1] === 'string') detectedLang = gd[0][1];
+                }
+              }
+            }
+          } catch {}
+          if (!translated) {
+            try {
+              const srcLang = fromRaw === 'auto' ? (toRaw === 'ko' ? 'en' : 'ko') : fromRaw;
+              const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(`${srcLang}|${toRaw}`)}`;
+              const mr = await fetch(mUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(5500) });
+              if (mr.ok) {
+                const md = await mr.json();
+                const cand = String(md?.responseData?.translatedText || '').trim();
+                if (cand && !cand.startsWith('MYMEMORY WARNING')) translated = cand;
+              }
+            } catch {}
+          }
+          if (translated) {
+            if (translateCache.size >= LIMITS.MAX_TRANSLATE_CACHE) {
+              const oldest = translateCache.keys().next().value;
+              if (oldest) translateCache.delete(oldest);
+            }
+            translateCache.set(cacheKey, { translated, detectedLang, ts: Date.now() });
+          }
+          return { translated, detectedLang };
+        })().finally(() => {
+          translateInFlight.delete(cacheKey);
+        });
+        translateInFlight.set(cacheKey, work);
+      }
+      const result = await work;
+      if (!result.translated) return sendJson(res, 502, { ok: false, error: 'translate_unavailable' }, req);
+      return sendJson(res, 200, { ok: true, translated: result.translated, detectedLang: result.detectedLang }, req);
     }
 
     if (req.method === 'POST' && p === '/api/mirror/pair') {

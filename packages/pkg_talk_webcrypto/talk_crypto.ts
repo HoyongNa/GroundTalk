@@ -806,6 +806,8 @@ export interface TalkWirePayload {
   id: string;
   seq: number;
   text: string;
+  trText?: string;
+  trLang?: string;
   ttlMs?: number;
   bgSlot?: 'top' | 'bottom';
   bg?: RoomBgConfig | null;
@@ -833,6 +835,8 @@ export async function buildHashChainedPayload(
   extra?: {
     senderId?: string;
     senderName?: string;
+    trText?: string;
+    trLang?: string;
     stickerId?: string;
     file?: TalkFilePayload;
     ttlMs?: number;
@@ -854,12 +858,15 @@ export async function buildHashChainedPayload(
   const bgTag = extra?.bgSlot ? `|bg:${extra.bgSlot}:${extra.bg ? `${extra.bg.kind}:${extra.bg.value.length}` : 'none'}` : '';
   const forkTag = extra?.forkMailboxId ? `|fork:${extra.forkMailboxId}` : '';
   const liveTag = extra?.liveSid ? `|lkey:${extra.liveSid}:${extra.liveRevoke ? '0' : '1'}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}`);
+  const trTag = extra?.trText && extra?.trLang ? `|tr:${extra.trLang}:${extra.trText.length}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}`);
   return {
     kind,
     id,
     seq,
     text,
+    trText: extra?.trText,
+    trLang: extra?.trLang,
     ttlMs: extra?.ttlMs,
     bgSlot: extra?.bgSlot,
     bg: extra?.bg,
@@ -887,8 +894,88 @@ export async function verifyHashChainedPayload(payload: TalkWirePayload): Promis
   const bgTag = payload.bgSlot ? `|bg:${payload.bgSlot}:${payload.bg ? `${payload.bg.kind}:${payload.bg.value.length}` : 'none'}` : '';
   const forkTag = payload.forkMailboxId ? `|fork:${payload.forkMailboxId}` : '';
   const liveTag = payload.liveSid ? `|lkey:${payload.liveSid}:${payload.liveRevoke ? '0' : '1'}` : '';
+  const trTag = payload.trText && payload.trLang ? `|tr:${payload.trLang}:${payload.trText.length}` : '';
   const expected = await sha256Hex(
-    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}`
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}`
   );
   return expected === payload.msgHash;
+}
+
+/* ── Zero-Knowledge Encrypted Local Backup (.gtbak: PBKDF2-SHA256 250k + AES-256-GCM + Deflate) ── */
+const BACKUP_PBKDF2_ITER = 250_000;
+
+async function deriveBackupAesKey(passphrase: string, salt: Uint8Array, usage: KeyUsage[]): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase) as BufferSource, 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations: BACKUP_PBKDF2_ITER, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    usage
+  );
+}
+
+export async function sealEncryptedBackup(passphrase: string, data: unknown): Promise<string> {
+  const cleanPass = passphrase.trim();
+  if (cleanPass.length < 4) throw new Error('백업 암호는 4자 이상 입력해 주세요');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const raw = enc.encode(JSON.stringify(data));
+  const comp = await deflateRaw(raw);
+  const body = comp && comp.length < raw.length ? comp : raw;
+  const compressed = Boolean(comp && comp.length < raw.length);
+  const aad = enc.encode(`GT_BACKUP_V1|${compressed ? 1 : 0}`);
+  const aesKey = await deriveBackupAesKey(cleanPass, salt, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, aesKey, body as BufferSource));
+  zeroizeBytes(raw);
+  return JSON.stringify({
+    v: 1,
+    app: 'GroundTalk',
+    kdf: 'PBKDF2-SHA256',
+    iter: BACKUP_PBKDF2_ITER,
+    comp: compressed ? 1 : 0,
+    salt: bytesToB64u(salt),
+    iv: bytesToB64u(iv),
+    ct: bytesToB64u(ct),
+  });
+}
+
+export async function openEncryptedBackup<T>(passphrase: string, rawText: string): Promise<T | null> {
+  const cleanPass = passphrase.trim();
+  if (cleanPass.length < 4 || !rawText) return null;
+  try {
+    const env = JSON.parse(rawText) as {
+      v?: number;
+      app?: string;
+      iter?: number;
+      comp?: number;
+      salt?: string;
+      iv?: string;
+      ct?: string;
+    };
+    if (!env || env.v !== 1 || env.app !== 'GroundTalk' || !env.salt || !env.iv || !env.ct) return null;
+    const salt = b64uToBytes(env.salt);
+    const iv = b64uToBytes(env.iv);
+    const ct = b64uToBytes(env.ct);
+    const compressed = env.comp === 1;
+    const aad = enc.encode(`GT_BACKUP_V1|${compressed ? 1 : 0}`);
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(cleanPass) as BufferSource, 'PBKDF2', false, ['deriveKey']);
+    const iters = Math.min(1_000_000, Math.max(10_000, Number(env.iter || BACKUP_PBKDF2_ITER)));
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: salt as BufferSource, iterations: iters, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, aesKey, ct as BufferSource));
+    const plainBytes = compressed ? await inflateRaw(pt) : pt;
+    zeroizeBytes(pt);
+    if (!plainBytes) return null;
+    const parsed = JSON.parse(dec.decode(plainBytes)) as T;
+    zeroizeBytes(plainBytes);
+    return parsed;
+  } catch {
+    return null;
+  }
 }

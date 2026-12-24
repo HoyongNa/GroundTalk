@@ -23,11 +23,13 @@ import {
   generateLiveSessionKey,
   importAesKeyFromSecret,
   isLiveTelemetryBlob,
+  openEncryptedBackup,
   openLiveFrame,
   openLiveFrameV2,
   openRatchetEnvelope,
   parseLiveV2SessionId,
   purgeLiveKeyCache,
+  sealEncryptedBackup,
   sealLiveFrameV2,
   sealRatchetEnvelope,
   sha256Hex,
@@ -113,6 +115,31 @@ export const COGNITIVE_FONTS: CognitiveFontSpec[] = [
   },
 ];
 
+export interface PeerLangSpec {
+  code: string;
+  flag: string;
+  label: string;
+  short: string;
+}
+
+export const TALK_PEER_LANGS: PeerLangSpec[] = [
+  { code: 'en', flag: '🇺🇸', label: '영어', short: 'EN' },
+  { code: 'ja', flag: '🇯🇵', label: '일본어', short: 'JA' },
+  { code: 'zh-CN', flag: '🇨🇳', label: '중국어', short: 'ZH' },
+  { code: 'vi', flag: '🇻🇳', label: '베트남어', short: 'VI' },
+  { code: 'es', flag: '🇪🇸', label: '스페인어', short: 'ES' },
+  { code: 'fr', flag: '🇫🇷', label: '프랑스어', short: 'FR' },
+  { code: 'de', flag: '🇩🇪', label: '독일어', short: 'DE' },
+  { code: 'th', flag: '🇹🇭', label: '태국어', short: 'TH' },
+  { code: 'ru', flag: '🇷🇺', label: '러시아어', short: 'RU' },
+  { code: 'ko', flag: '🇰🇷', label: '한국어', short: 'KO' },
+];
+
+export function getPeerLangSpec(code?: string): PeerLangSpec | null {
+  if (!code) return null;
+  return TALK_PEER_LANGS.find((l) => l.code === code) || null;
+}
+
 export interface TalkEmoticon {
   id: string;
   glyph: string;
@@ -148,6 +175,8 @@ export interface TalkMessage {
   senderId?: string;
   senderName?: string;
   text: string;
+  trText?: string;
+  trLang?: string;
   stickerId?: string;
   file?: TalkFilePayload;
   ts: number;
@@ -216,6 +245,7 @@ export interface TalkRoom {
   biometricLock?: boolean;
   fontScale?: FontScaleLevel;
   fontFamily?: CognitiveFontId;
+  peerLang?: string;
   topBg?: RoomBgConfig | null;
   bottomBg?: RoomBgConfig | null;
   ratchetSend?: SenderRatchetState;
@@ -234,6 +264,7 @@ interface MirrorSnapshot {
     ttlMs?: number;
     fontScale?: FontScaleLevel;
     fontFamily?: CognitiveFontId;
+    peerLang?: string;
     topBg?: RoomBgConfig | null;
     bottomBg?: RoomBgConfig | null;
     messages: TalkMessage[];
@@ -468,7 +499,8 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.17.2';
+  appVersion = '3.18.0';
+  myLang = $state<string>('ko');
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -525,6 +557,8 @@ class GroundTalkStore {
   private mailboxWaitAbort: AbortController | null = null;
   private mailboxWaitGen = 0;
   private seenBlobIds: string[] = this.loadSeenBlobs();
+  private mailboxCursor = new Map<string, number>();
+  private seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private processedBlobSigs: string[] = [];
   private processedBlobSigSet = new Set<string>();
   private pairEs: EventSource | null = null;
@@ -625,13 +659,19 @@ class GroundTalkStore {
     }
   }
 
-  private rememberSeenBlob(id: string) {
+  private rememberSeenBlob(id: string, isEphemeral = false) {
     if (!id || this.seenBlobIds.includes(id)) return;
     this.seenBlobIds.push(id);
     if (this.seenBlobIds.length > 128) this.seenBlobIds.shift();
-    if (!this.isPcMirrorMode) {
-      try { localStorage.setItem(SEEN_BLOBS_STORAGE, JSON.stringify(this.seenBlobIds)); } catch {}
-      this.syncNativeMailboxWatch();
+    if (!this.isPcMirrorMode && !isEphemeral) {
+      // Coalesce localStorage + native watcher sync behind 1.5s timer (eliminates 36-user burst disk/JNI storms!)
+      if (!this.seenFlushTimer) {
+        this.seenFlushTimer = setTimeout(() => {
+          this.seenFlushTimer = null;
+          try { localStorage.setItem(SEEN_BLOBS_STORAGE, JSON.stringify(this.seenBlobIds)); } catch {}
+          this.syncNativeMailboxWatch();
+        }, 1500);
+      }
     }
   }
 
@@ -863,8 +903,8 @@ class GroundTalkStore {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mailboxId: room.mailboxId, blob, ephemeral: true }),
-      }).then((r) => (r.ok ? r.json() : null)).then((d: { id?: string } | null) => {
-        if (d?.id) this.rememberSeenBlob(d.id);
+      }).then((r) => (r.ok ? r.json() : null)).then((d: { id?: string; seq?: number } | null) => {
+        if (d?.id) this.rememberSeenBlob(d.id, true);
       }).catch(() => {});
     }
   }
@@ -2391,23 +2431,34 @@ class GroundTalkStore {
         const ac = new AbortController();
         this.mailboxWaitAbort = ac;
         try {
-          const seenParam = this.seenBlobIds.slice(-96).join(',');
-          const qs = `ids=${encodeURIComponent(ids.join(','))}&fg=1${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
+          const sinceParts: string[] = [];
+          for (const mbId of ids) {
+            const cur = this.mailboxCursor.get(mbId);
+            if (cur !== undefined && cur > 0) sinceParts.push(`${mbId}:${cur}`);
+          }
+          const needLegacySeen = sinceParts.length < ids.length;
+          const seenParam = needLegacySeen ? this.seenBlobIds.slice(-64).join(',') : '';
+          const sinceParam = sinceParts.join(',');
+          const qs = `ids=${encodeURIComponent(ids.join(','))}&fg=1${sinceParam ? `&since=${encodeURIComponent(sinceParam)}` : ''}${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
           const res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
             cache: 'no-store',
             signal: ac.signal,
           });
           if (gen !== this.mailboxWaitGen) return;
           if (res.ok) {
-            const d = await res.json() as { ok: boolean; items?: Record<string, Array<{ id: string; blob: string }>> };
+            const d = await res.json() as { ok: boolean; items?: Record<string, Array<{ id: string; seq?: number; blob: string }>> };
             if (d?.ok && d.items) {
               for (const [mbId, list] of Object.entries(d.items)) {
                 const room = this.rooms.find((r) => r.mailboxId === mbId);
                 if (!room) continue;
+                let maxSeq = this.mailboxCursor.get(mbId) || 0;
                 for (const item of list) {
-                  this.rememberSeenBlob(item.id);
+                  if (typeof item.seq === 'number' && item.seq > maxSeq) maxSeq = item.seq;
+                  const isEph = isLiveTelemetryBlob(item.blob);
+                  this.rememberSeenBlob(item.id, isEph);
                   this.handleIncomingBlob(room.id, item.blob, 'relay').catch(() => {});
                 }
+                if (maxSeq > 0) this.mailboxCursor.set(mbId, maxSeq);
               }
             }
           } else {
@@ -2617,28 +2668,53 @@ class GroundTalkStore {
     room.lastHash = payload.msgHash;
     room.updatedAt = payload.ts;
     if (this.activeRoomId !== room.id) room.unread += 1;
-    room.messages = [
-      ...room.messages,
-      {
-        id: payload.id,
-        sender: 'peer',
-        senderId: payload.senderId,
-        senderName: payload.senderName || room.name,
-        text: payload.text,
-        stickerId: payload.stickerId,
-        file: payload.file,
-        ts: payload.ts,
-        seq: payload.seq,
-        msgHash: payload.msgHash,
-        prevHash: payload.prevHash,
-        expiresAt,
-      },
-    ];
+    const incomingMsg: TalkMessage = {
+      id: payload.id,
+      sender: 'peer',
+      senderId: payload.senderId,
+      senderName: payload.senderName || room.name,
+      text: payload.text,
+      trText: payload.trText,
+      trLang: payload.trLang,
+      stickerId: payload.stickerId,
+      file: payload.file,
+      ts: payload.ts,
+      seq: payload.seq,
+      msgHash: payload.msgHash,
+      prevHash: payload.prevHash,
+      expiresAt,
+    };
+    room.messages = [...room.messages, incomingMsg];
     // Re-sort room to top cleanly on new message — NEVER block render/wait-loop on IndexedDB flush!
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
     this.notifyPeerMessage(room, payload);
     if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
       this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
+    }
+    // Auto-translate incoming foreign message into myLang when peerLang is active and not yet translated into myLang
+    if (
+      !room.isSelf &&
+      room.peerLang &&
+      room.peerLang !== this.myLang &&
+      payload.text &&
+      !payload.stickerId &&
+      !payload.file &&
+      payload.trLang !== this.myLang
+    ) {
+      const targetMsgId = payload.id;
+      this.translateText(payload.text, 'auto', this.myLang).then((tr) => {
+        if (!tr || tr.toLowerCase() === payload.text.trim().toLowerCase()) return;
+        const rm = this.rooms.find((r) => r.id === room.id);
+        const target = rm?.messages.find((m) => m.id === targetMsgId);
+        if (rm && target) {
+          target.trText = tr;
+          target.trLang = this.myLang;
+          rm.messages = [...rm.messages];
+          this.rooms = [...this.rooms];
+          this.schedulePersistVault();
+          if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+        }
+      }).catch(() => {});
     }
     this.schedulePersistVault();
   }
@@ -2695,9 +2771,25 @@ class GroundTalkStore {
       return;
     }
 
+    let trText: string | undefined;
+    let trLang: string | undefined;
+    if (!room.isSelf && room.peerLang && room.peerLang !== this.myLang && text && !stickerId) {
+      const tr = await this.translateText(text, this.myLang, room.peerLang);
+      if (tr && tr.toLowerCase() !== text.toLowerCase()) {
+        trText = tr;
+        trLang = room.peerLang;
+        optimisticMsg.trText = trText;
+        optimisticMsg.trLang = trLang;
+        room.messages = [...room.messages];
+        this.rooms = [...this.rooms];
+      }
+    }
+
     const payload = await buildHashChainedPayload(nextSeq, prevHash, text, kind, {
       senderId: this.myDeviceId,
       senderName: this.myAlias || '나',
+      trText,
+      trLang,
       stickerId,
     });
     optimisticMsg.id = payload.id;
@@ -2711,6 +2803,165 @@ class GroundTalkStore {
     // Fire 3-path race (0-RTT LAN UDP + Pre-Warmed BLE + Blind Relay) immediately & persist in background (0ms stall!)
     this.schedulePersistVault();
     this.deliverSealedBlob(room, sealed.blob).catch(() => {});
+  }
+
+  async translateText(text: string, from: string, to: string): Promise<string | null> {
+    const clean = text.trim();
+    if (!clean || !to || from === to) return null;
+    try {
+      const r = await fetch(this.apiUrl('/api/translate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean.slice(0, 2000), from: from || 'auto', to }),
+      });
+      if (!r.ok) return null;
+      const d = (await r.json()) as { ok?: boolean; translated?: string };
+      return d?.ok && d.translated ? d.translated.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  setRoomPeerLang(roomId: string, langCode: string) {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room || room.isSelf) return;
+    const clean = (langCode || '').trim();
+    room.peerLang = clean || undefined;
+    this.rooms = [...this.rooms];
+    this.schedulePersistVault();
+    if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+    const spec = getPeerLangSpec(clean);
+    this.showToast(spec ? `${spec.flag} ${spec.label} 자동 번역 켜짐` : '자동 번역 꺼짐');
+  }
+
+  private deliverExportedText(filename: string, mime: string, textContent: string, share = false) {
+    const bytes = new TextEncoder().encode(textContent);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin);
+    const native = this.getNative();
+    if (share && native?.shareFileBase64) {
+      native.shareFileBase64(filename, mime, b64);
+      return;
+    }
+    if (native?.saveFileBase64) {
+      const ok = native.saveFileBase64(filename, mime, b64);
+      this.showToast(ok ? `다운로드 폴더에 저장됨: ${filename}` : '파일 저장 실패');
+      return;
+    }
+    const blob = new Blob([bytes], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    this.showToast(`저장됨: ${filename}`);
+  }
+
+  async exportEncryptedBackup(passphrase: string, roomId?: string, share = false): Promise<boolean> {
+    if (this.isPcMirrorMode) return false;
+    const targets = roomId ? this.rooms.filter((r) => r.id === roomId) : this.rooms;
+    if (targets.length === 0) {
+      this.showToast('백업할 대화방이 없습니다');
+      return false;
+    }
+    try {
+      const payload = {
+        schema: 'gt_backup_v1',
+        exportedAt: Date.now(),
+        alias: this.myAlias || '',
+        rooms: targets,
+      };
+      const sealedText = await sealEncryptedBackup(passphrase, payload);
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const tag = roomId ? targets[0].name.replace(/[^\w가-힣-]+/g, '_').slice(0, 16) : 'All';
+      const filename = `GroundTalk_${tag}_${stamp}.gtbak`;
+      this.deliverExportedText(filename, 'application/octet-stream', sealedText, share);
+      return true;
+    } catch (e) {
+      this.showToast(e instanceof Error ? e.message : '암호화 백업 실패');
+      return false;
+    }
+  }
+
+  exportRoomText(roomId: string, share = false) {
+    const room = this.isPcMirrorMode
+      ? this.pcRooms.find((r) => r.id === roomId)
+      : this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    const lines: string[] = [`=== GroundTalk 대화 기록: ${room.name} ===`, ''];
+    for (const m of room.messages) {
+      const d = new Date(m.ts);
+      const ts = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const who = m.sender === 'me' ? (this.myAlias || '나') : (m.senderName || room.name);
+      const body = m.file ? `[첨부: ${m.file.name}]` : m.text;
+      lines.push(`[${ts}] ${who}: ${body}`);
+      if (m.trText) lines.push(`  (${(m.trLang || '').toUpperCase()}) ${m.trText}`);
+    }
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const safeName = room.name.replace(/[^\w가-힣-]+/g, '_').slice(0, 16) || 'chat';
+    this.deliverExportedText(`GroundTalk_${safeName}_${stamp}.txt`, 'text/plain; charset=utf-8', lines.join('\n'), share);
+  }
+
+  async importEncryptedBackup(file: File, passphrase: string): Promise<{ ok: boolean; roomCount: number; msgCount: number }> {
+    if (this.isPcMirrorMode) return { ok: false, roomCount: 0, msgCount: 0 };
+    try {
+      const rawText = await file.text();
+      const data = await openEncryptedBackup<{ schema?: string; rooms?: TalkRoom[] }>(passphrase, rawText);
+      if (!data || data.schema !== 'gt_backup_v1' || !Array.isArray(data.rooms)) {
+        this.showToast('암호가 틀리거나 올바른 백업 파일(.gtbak)이 아닙니다');
+        return { ok: false, roomCount: 0, msgCount: 0 };
+      }
+      let restoredRooms = 0;
+      let restoredMsgs = 0;
+      const merged = [...this.rooms];
+      for (const src of data.rooms) {
+        if (!src || !src.id || !Array.isArray(src.messages)) continue;
+        const existing = merged.find((r) => (src.isSelf && r.isSelf) || (src.mailboxId && r.mailboxId === src.mailboxId) || r.id === src.id);
+        if (existing) {
+          const seenIds = new Set(existing.messages.map((m) => m.id));
+          let added = 0;
+          for (const m of src.messages) {
+            if (m && m.id && !seenIds.has(m.id)) {
+              existing.messages.push(m);
+              seenIds.add(m.id);
+              added += 1;
+            }
+          }
+          if (added > 0) {
+            existing.messages.sort((a, b) => a.ts - b.ts);
+            existing.updatedAt = Math.max(existing.updatedAt || 0, src.updatedAt || 0);
+            restoredMsgs += added;
+          }
+          if (!existing.peerLang && src.peerLang) existing.peerLang = src.peerLang;
+        } else {
+          merged.push({ ...src, unread: 0 });
+          restoredRooms += 1;
+          restoredMsgs += src.messages.length;
+        }
+      }
+      merged.sort((a, b) => {
+        if (a.isSelf && !b.isSelf) return -1;
+        if (!a.isSelf && b.isSelf) return 1;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+      this.rooms = merged;
+      await this.persistVault();
+      this.syncNativeMailboxWatch();
+      this.connectAllMailboxes();
+      if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+      this.showToast(`복원 완료 (대화방 +${restoredRooms}, 메시지 +${restoredMsgs})`, 3600);
+      return { ok: true, roomCount: restoredRooms, msgCount: restoredMsgs };
+    } catch {
+      this.showToast('백업 파일 복원 실패');
+      return { ok: false, roomCount: 0, msgCount: 0 };
+    }
   }
 
   openFastPhotoPicker(roomId: string): boolean {
@@ -3551,6 +3802,7 @@ class GroundTalkStore {
         ttlMs: r.ttlMs,
         fontScale: r.fontScale,
         fontFamily: r.fontFamily,
+        peerLang: r.peerLang,
         topBg: r.topBg || null,
         bottomBg: r.bottomBg || null,
         messages: r.messages.slice(-80),
