@@ -209,6 +209,26 @@
     editingName = false;
   }
 
+  const COMPOSER_MAX_PX = 148;
+
+  function syncComposerHeight() {
+    const el = inputEl;
+    if (!el) return;
+    el.style.height = 'auto';
+    const sh = el.scrollHeight;
+    const nextH = Math.min(COMPOSER_MAX_PX, Math.max(38, sh));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = sh > COMPOSER_MAX_PX ? 'auto' : 'hidden';
+  }
+
+  $effect(() => {
+    void draft;
+    void effFontScale;
+    void effFontFamily;
+    void room?.id;
+    tick().then(syncComposerHeight);
+  });
+
   async function submit() {
     const txt = draft.trim();
     if (!txt || !room) {
@@ -217,8 +237,12 @@
     }
     draft = '';
     showEmoticons = false;
+    tick().then(syncComposerHeight);
     inputEl?.focus({ preventScroll: true });
-    requestAnimationFrame(() => inputEl?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      syncComposerHeight();
+      inputEl?.focus({ preventScroll: true });
+    });
     await talk.sendMessage(txt, room.id);
   }
 
@@ -975,6 +999,7 @@
           bind:this={inputEl}
           rows="1"
           bind:value={draft}
+          oninput={syncComposerHeight}
           onkeydown={handleKey}
           onpaste={handlePaste}
           spellcheck={false}
@@ -982,7 +1007,7 @@
           autocapitalize="off"
           enterkeyhint="send"
           placeholder={isSelfRoom ? '메모, 할 일(- [ ]), 링크 또는 파일...' : '메시지'}
-          class="gt-composer-field gt-msg-text max-h-28 min-h-[38px] flex-1 resize-none px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
+          class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 
         <button
