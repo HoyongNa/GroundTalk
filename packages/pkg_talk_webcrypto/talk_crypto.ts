@@ -501,8 +501,16 @@ export interface RoomBgConfig {
   value: string;
 }
 
-/* ── Dedicated Ephemeral Live Camera / GPS E2E Envelope (GTL., 30s Rotating AES-256-GCM, 0 Ratchet Drift) ── */
+/* ── Hardened Ephemeral Live Camera / Voice / GPS E2E Envelope (GTL.2.) ──
+ * - Per-session 256-bit ephemeral key distributed via GT2. Forward-Secrecy Ratchet (True PFS!)
+ * - 30s rotating AES-256-GCM subkeys derived from ephemeral sessionKey + lsid + bucket
+ * - ZERO plaintext senderId in wire header (random per-session lsid only)
+ * - Fixed-block CSPRNG bucket padding (defeats voice/video/GPS traffic-length analysis)
+ * - 64-frame sliding replay bitmap per session (defeats 60s-window replay attacks)
+ * - Legacy GTL. (4-part) kept read-only for seamless OTA transition
+ */
 const GTL_PREFIX = 'GTL.';
+const GTL2_PREFIX = 'GTL.2.';
 const liveKeyCache = new Map<string, CryptoKey>();
 
 export interface LiveTelemetryPayload {
@@ -510,6 +518,7 @@ export interface LiveTelemetryPayload {
   senderId: string;
   senderName?: string;
   ts: number;
+  seq?: number;
   frameB64?: string;
   mime?: string;
   w?: number;
@@ -523,6 +532,74 @@ export interface LiveTelemetryPayload {
   sr?: number;
   rms?: number;
   media?: 'cam' | 'gps' | 'aud' | 'all';
+}
+
+export interface LiveReplayWindow {
+  highestSeq: number;
+  bitmapLo: number; // bit i (0..31) => highestSeq - i seen
+  bitmapHi: number; // bit i (0..31) => highestSeq - (32 + i) seen
+}
+
+export function createLiveReplayWindow(): LiveReplayWindow {
+  return { highestSeq: 0, bitmapLo: 0, bitmapHi: 0 };
+}
+
+export function acceptLiveSequence(win: LiveReplayWindow, seq: number): boolean {
+  if (!Number.isInteger(seq) || seq <= 0) return false;
+  if (win.highestSeq === 0) {
+    win.highestSeq = seq;
+    win.bitmapLo = 1;
+    win.bitmapHi = 0;
+    return true;
+  }
+  if (seq > win.highestSeq) {
+    const shift = seq - win.highestSeq;
+    if (shift >= 64) {
+      win.bitmapLo = 1;
+      win.bitmapHi = 0;
+    } else if (shift >= 32) {
+      win.bitmapHi = (win.bitmapLo << (shift - 32)) >>> 0;
+      win.bitmapLo = 1;
+    } else {
+      win.bitmapHi = ((win.bitmapHi << shift) | (win.bitmapLo >>> (32 - shift))) >>> 0;
+      win.bitmapLo = ((win.bitmapLo << shift) | 1) >>> 0;
+    }
+    win.highestSeq = seq;
+    return true;
+  }
+  const diff = win.highestSeq - seq;
+  if (diff >= 64) return false;
+  if (diff < 32) {
+    const mask = (1 << diff) >>> 0;
+    if ((win.bitmapLo & mask) !== 0) return false;
+    win.bitmapLo = (win.bitmapLo | mask) >>> 0;
+    return true;
+  }
+  const mask = (1 << (diff - 32)) >>> 0;
+  if ((win.bitmapHi & mask) !== 0) return false;
+  win.bitmapHi = (win.bitmapHi | mask) >>> 0;
+  return true;
+}
+
+export function generateLiveSessionKey(): { lsid: string; keyB64: string } {
+  const sidBytes = crypto.getRandomValues(new Uint8Array(8));
+  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+  const lsid = bytesToB64u(sidBytes);
+  const keyB64 = bytesToB64u(keyBytes);
+  zeroizeBytes(sidBytes);
+  zeroizeBytes(keyBytes);
+  return { lsid, keyB64 };
+}
+
+export function purgeLiveKeyCache(lsid?: string): void {
+  if (!lsid) {
+    liveKeyCache.clear();
+    return;
+  }
+  const tag = `:${lsid}:`;
+  for (const k of Array.from(liveKeyCache.keys())) {
+    if (k.includes(tag)) liveKeyCache.delete(k);
+  }
 }
 
 /* ── 0-Codec Raw G.711 μ-law 8-bit Audio Helpers (12 kHz = ~12 KB/s, 100% Packet-Independent!) ── */
@@ -562,8 +639,48 @@ export function decodeMuLawChunk(ulaw: Uint8Array): Float32Array {
   return out;
 }
 
+function chooseLiveFixedBucket(rawLen: number): number {
+  const needed = rawLen + 5;
+  if (needed <= 512) return 512;
+  if (needed <= 1536) return 1536;
+  if (needed <= 4096) return 4096;
+  if (needed <= 8192) return 8192;
+  if (needed <= 16384) return 16384;
+  return Math.ceil(needed / 8192) * 8192;
+}
+
+function packLivePaddedPayload(obj: unknown): Uint8Array {
+  const body = enc.encode(JSON.stringify(obj));
+  const bucket = chooseLiveFixedBucket(body.length);
+  const out = new Uint8Array(bucket);
+  out[0] = 0x00;
+  out[1] = (body.length >>> 24) & 0xff;
+  out[2] = (body.length >>> 16) & 0xff;
+  out[3] = (body.length >>> 8) & 0xff;
+  out[4] = body.length & 0xff;
+  out.set(body, 5);
+  let off = 5 + body.length;
+  while (off < bucket) {
+    const chunk = Math.min(65536, bucket - off);
+    crypto.getRandomValues(out.subarray(off, off + chunk));
+    off += chunk;
+  }
+  return out;
+}
+
+function unpackLivePaddedPayload<T>(buf: Uint8Array): T | null {
+  if (buf.length < 5) return null;
+  const len = ((buf[1] << 24) | (buf[2] << 16) | (buf[3] << 8) | buf[4]) >>> 0;
+  if (len === 0 || 5 + len > buf.length) return null;
+  try {
+    return JSON.parse(dec.decode(buf.subarray(5, 5 + len))) as T;
+  } catch {
+    return null;
+  }
+}
+
 async function getLiveBucketKey(roomSecretB64: string, bucket: number): Promise<CryptoKey> {
-  const k = `${roomSecretB64}:${bucket}`;
+  const k = `v1:${roomSecretB64}:${bucket}`;
   const cached = liveKeyCache.get(k);
   if (cached) return cached;
   const raw = await sha256Bytes(enc.encode(`GT_LIVE_E2E_V1:${roomSecretB64}:${bucket}`));
@@ -574,8 +691,74 @@ async function getLiveBucketKey(roomSecretB64: string, bucket: number): Promise<
   return key;
 }
 
+async function getLiveV2SessionBucketKey(sessionKeyB64: string, lsid: string, bucket: number): Promise<CryptoKey> {
+  const k = `v2:${sessionKeyB64}:${lsid}:${bucket}`;
+  const cached = liveKeyCache.get(k);
+  if (cached) return cached;
+  const raw = await sha256Bytes(enc.encode(`GT_LIVE_E2E_V2:${sessionKeyB64}:${lsid}:${bucket}`));
+  const key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  zeroizeBytes(raw);
+  if (liveKeyCache.size > 64) liveKeyCache.clear();
+  liveKeyCache.set(k, key);
+  return key;
+}
+
 export function isLiveTelemetryBlob(blob: string): boolean {
   return typeof blob === 'string' && blob.startsWith(GTL_PREFIX);
+}
+
+export function parseLiveV2SessionId(blob: string): string | null {
+  if (typeof blob !== 'string' || !blob.startsWith(GTL2_PREFIX)) return null;
+  const parts = blob.slice(GTL2_PREFIX.length).split('.');
+  if (parts.length !== 4 || !parts[1]) return null;
+  return parts[1];
+}
+
+export async function sealLiveFrameV2(
+  sessionKeyB64: string,
+  lsid: string,
+  mailboxId: string,
+  seq: number,
+  payload: LiveTelemetryPayload
+): Promise<string> {
+  const bucket = Math.floor(Date.now() / 30000);
+  const key = await getLiveV2SessionBucketKey(sessionKeyB64, lsid, bucket);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = enc.encode(`GT_LIVE_V2|${mailboxId}|${lsid}|${bucket}`);
+  const packed = packLivePaddedPayload({ ...payload, seq });
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, packed as BufferSource));
+  zeroizeBytes(packed);
+  return `${GTL2_PREFIX}${bucket}.${lsid}.${bytesToB64u(iv)}.${bytesToB64u(ct)}`;
+}
+
+export async function openLiveFrameV2(
+  sessionKeyB64: string,
+  mailboxId: string,
+  blob: string,
+  replayWin: LiveReplayWindow
+): Promise<LiveTelemetryPayload | null> {
+  if (!blob.startsWith(GTL2_PREFIX)) return null;
+  const parts = blob.slice(GTL2_PREFIX.length).split('.');
+  if (parts.length !== 4) return null;
+  const bucket = Number(parts[0]);
+  const lsid = parts[1];
+  if (!Number.isInteger(bucket) || !lsid) return null;
+  const nowBucket = Math.floor(Date.now() / 30000);
+  if (Math.abs(nowBucket - bucket) > 2) return null;
+  try {
+    const key = await getLiveV2SessionBucketKey(sessionKeyB64, lsid, bucket);
+    const iv = b64uToBytes(parts[2]);
+    const ct = b64uToBytes(parts[3]);
+    const aad = enc.encode(`GT_LIVE_V2|${mailboxId}|${lsid}|${bucket}`);
+    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, key, ct as BufferSource));
+    const payload = unpackLivePaddedPayload<LiveTelemetryPayload>(pt);
+    zeroizeBytes(pt);
+    if (!payload || typeof payload.seq !== 'number') return null;
+    if (!acceptLiveSequence(replayWin, payload.seq)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 export async function sealLiveFrame(
@@ -598,7 +781,7 @@ export async function openLiveFrame(
   mailboxId: string,
   blob: string
 ): Promise<LiveTelemetryPayload | null> {
-  if (!blob.startsWith(GTL_PREFIX)) return null;
+  if (!blob.startsWith(GTL_PREFIX) || blob.startsWith(GTL2_PREFIX)) return null;
   const parts = blob.slice(GTL_PREFIX.length).split('.');
   if (parts.length !== 4) return null;
   const bucket = Number(parts[0]);
@@ -619,7 +802,7 @@ export async function openLiveFrame(
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key';
   id: string;
   seq: number;
   text: string;
@@ -630,6 +813,9 @@ export interface TalkWirePayload {
   forkSecretB64?: string;
   forkMailboxId?: string;
   forkSafetyCode?: string;
+  liveSid?: string;
+  liveKeyB64?: string;
+  liveRevoke?: boolean;
   stickerId?: string;
   file?: TalkFilePayload;
   senderId?: string;
@@ -643,7 +829,7 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' = 'msg',
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' = 'msg',
   extra?: {
     senderId?: string;
     senderName?: string;
@@ -656,6 +842,9 @@ export async function buildHashChainedPayload(
     forkSecretB64?: string;
     forkMailboxId?: string;
     forkSafetyCode?: string;
+    liveSid?: string;
+    liveKeyB64?: string;
+    liveRevoke?: boolean;
   }
 ): Promise<TalkWirePayload> {
   const ts = Date.now();
@@ -664,7 +853,8 @@ export async function buildHashChainedPayload(
   const ttlTag = typeof extra?.ttlMs === 'number' ? `|ttl:${extra.ttlMs}` : '';
   const bgTag = extra?.bgSlot ? `|bg:${extra.bgSlot}:${extra.bg ? `${extra.bg.kind}:${extra.bg.value.length}` : 'none'}` : '';
   const forkTag = extra?.forkMailboxId ? `|fork:${extra.forkMailboxId}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}`);
+  const liveTag = extra?.liveSid ? `|lkey:${extra.liveSid}:${extra.liveRevoke ? '0' : '1'}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}`);
   return {
     kind,
     id,
@@ -677,6 +867,9 @@ export async function buildHashChainedPayload(
     forkSecretB64: extra?.forkSecretB64,
     forkMailboxId: extra?.forkMailboxId,
     forkSafetyCode: extra?.forkSafetyCode,
+    liveSid: extra?.liveSid,
+    liveKeyB64: extra?.liveKeyB64,
+    liveRevoke: extra?.liveRevoke,
     stickerId: extra?.stickerId,
     file: extra?.file,
     senderId: extra?.senderId,
@@ -693,8 +886,9 @@ export async function verifyHashChainedPayload(payload: TalkWirePayload): Promis
   const ttlTag = typeof payload.ttlMs === 'number' ? `|ttl:${payload.ttlMs}` : '';
   const bgTag = payload.bgSlot ? `|bg:${payload.bgSlot}:${payload.bg ? `${payload.bg.kind}:${payload.bg.value.length}` : 'none'}` : '';
   const forkTag = payload.forkMailboxId ? `|fork:${payload.forkMailboxId}` : '';
+  const liveTag = payload.liveSid ? `|lkey:${payload.liveSid}:${payload.liveRevoke ? '0' : '1'}` : '';
   const expected = await sha256Hex(
-    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}`
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}`
   );
   return expected === payload.msgHash;
 }

@@ -142,23 +142,24 @@ check('GT-14', 'Default Self Memo Room (내 메모, Notion-style checkboxes/copy
   jsTxt.includes('commitPreparedFile') &&
   chatPaneSrc.includes('onpaste={handlePaste}') &&
   chatPaneSrc.includes('ondrop={handleDrop}'));
-check('GT-15', '1:1 Single-Room Exclusive E2E Live Video Talk & GroundBus-Grade Navigation Map (GTL. Ephemeral 0B Disk)',
+check('GT-15', '1:1 & Multi-Party E2E Live Video Talk & Map-Free Pure GPS Coordinates (GTL.2. Ephemeral 0B Disk, ZERO External Map Tile Requests)',
   ktTxt.includes('onGeolocationPermissionsShowPrompt') &&
   ktTxt.includes('setGeolocationEnabled(true)') &&
   manifestTxt.includes('ACCESS_COARSE_LOCATION') &&
   fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/LiveTacticalStage.svelte')) &&
-  jsTxt.includes('GTL.') &&
+  jsTxt.includes('GTL.2.') &&
   jsTxt.includes('실시간 카메라 (영상 톡)') &&
   jsTxt.includes('실시간 위치 (GPS)') &&
-  jsTxt.includes('xdworld.vworld.kr') &&
-  jsTxt.includes('tile.openstreetmap.org'));
+  jsTxt.includes('좌표 복사') &&
+  !jsTxt.includes('xdworld.vworld.kr') &&
+  !jsTxt.includes('tile.openstreetmap.org'));
 const cryptoSrc = fs.readFileSync(path.join(ROOT, 'packages/pkg_talk_webcrypto/talk_crypto.ts'), 'utf8');
 check('GT-16', 'Room Clone for NFC Friend-Intro Group Creation (방 복제, isolated fresh 256-bit key, hash-chain verified on receiver)',
   jsTxt.includes('cloneRoomForGroup') &&
   jsTxt.includes('room_fork') &&
   jsTxt.includes('방 복제 (단체방 만들기)') &&
   (cryptoSrc.match(/\|fork:/g) || []).length >= 2);
-check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off vs Speakerphone, Native AudioTrack, G.711 μ-law 12kHz over GTL.)',
+check('GT-17', 'Direct Raw Live Audio (Handset Earpiece + Proximity Screen-Off vs Speakerphone, Native AudioTrack, G.711 μ-law 12kHz over GTL.2.)',
   manifestTxt.includes('RECORD_AUDIO') &&
   manifestTxt.includes('WAKE_LOCK') &&
   ktTxt.includes('RESOURCE_AUDIO_CAPTURE') &&
@@ -186,6 +187,16 @@ check('GT-19', 'Login-Free Direct P2P 4-Screen Video Conference + Multi-Peer LAN
   jsTxt.includes('setAllPeersSignal') &&
   jsTxt.includes('참여자 수신 선택') &&
   jsTxt.includes('grid-rows-2'));
+check('GT-20', 'Hardened GTL.2. Live E2E (PFS Ephemeral Session Keys via GT2. Ratchet + Fixed-Bucket Padding + Hidden senderId + 64-Frame Replay Bitmap + Strict Local-First Zero-Relay LAN)',
+  cryptoSrc.includes('GTL.2.') &&
+  cryptoSrc.includes('GT_LIVE_E2E_V2:') &&
+  cryptoSrc.includes('packLivePaddedPayload') &&
+  cryptoSrc.includes('acceptLiveSequence') &&
+  cryptoSrc.includes('purgeLiveKeyCache') &&
+  (cryptoSrc.match(/\|lkey:/g) || []).length >= 2 &&
+  jsTxt.includes('GT_LIVE_V2') &&
+  jsTxt.includes('Wi-Fi 직결 · 외부 0B') &&
+  jsTxt.includes('외부 지도 요청 0건'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

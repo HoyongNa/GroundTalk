@@ -11,6 +11,7 @@ import {
   b64uToBytes,
   buildHashChainedPayload,
   bytesToB64u,
+  createLiveReplayWindow,
   decodeMuLawChunk,
   decryptJson,
   deriveMirrorAesKey,
@@ -19,15 +20,20 @@ import {
   encryptJson,
   generateEcdhPair,
   generateFreshRoomKeys,
+  generateLiveSessionKey,
   importAesKeyFromSecret,
   isLiveTelemetryBlob,
   openLiveFrame,
+  openLiveFrameV2,
   openRatchetEnvelope,
-  sealLiveFrame,
+  parseLiveV2SessionId,
+  purgeLiveKeyCache,
+  sealLiveFrameV2,
   sealRatchetEnvelope,
   sha256Hex,
   verifyHashChainedPayload,
   type EphemeralKeyPair,
+  type LiveReplayWindow,
   type LiveTelemetryPayload,
   type RoomBgConfig,
   type SenderRatchetState,
@@ -432,7 +438,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.15.1';
+  appVersion = '3.16.0';
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -521,6 +527,9 @@ class GroundTalkStore {
   private liveAudPlayCtx: AudioContext | null = null;
   private liveAudPlayCursors = new Map<string, number>();
   private liveAudVoiceTailUntil = 0;
+  private myLiveSession: { roomId: string; lsid: string; keyB64: string; seq: number; createdAt: number; announcePromise?: Promise<void> } | null = null;
+  private peerLiveSessions = new Map<string, { roomId: string; lsid: string; keyB64: string; senderId: string; replayWin: LiveReplayWindow; lastUsedAt: number }>();
+  private roomRelayRxAt = new Map<string, number>();
   private lastBackgroundAt = 0;
   private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
   private pendingBioRoomId: string | null = null;
@@ -731,18 +740,95 @@ class GroundTalkStore {
     return { lanSent, bleSent, relayOk };
   }
 
+  isLiveLocalOnly(roomId: string): boolean {
+    if (this.isPcMirrorMode || !roomId) return false;
+    if (!this.isRoomLanNearby(roomId)) return false;
+    const lastRelay = this.roomRelayRxAt.get(roomId) || 0;
+    return Date.now() - lastRelay >= 45_000;
+  }
+
+  private async announceLiveKeyControl(room: TalkRoom, lsid: string, keyB64: string | undefined, revoke: boolean) {
+    if (!room.secretB64 || !room.mailboxId || room.isSelf) return;
+    const nextSeq = (room.sendSeq || 0) + 1;
+    room.sendSeq = nextSeq;
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, revoke ? 'lkey:0' : 'lkey:1', 'live_key', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      liveSid: lsid,
+      ...(keyB64 ? { liveKeyB64: keyB64 } : {}),
+      ...(revoke ? { liveRevoke: true } : {}),
+    });
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+    room.lastHash = payload.msgHash;
+    // Prefer local LAN direct if all peers are local; otherwise silent relay + LAN so remote peers get the PFS key!
+    const native = this.getNative();
+    let lanSent = false;
+    if (!this.isPcMirrorMode && this.isRoomLanNearby(room.id)) {
+      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, sealed.blob)); } catch {}
+    }
+    if (!lanSent || !this.isLiveLocalOnly(room.id)) {
+      await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+    }
+  }
+
+  private async sealRoomLiveFrame(room: TalkRoom, payload: LiveTelemetryPayload): Promise<string> {
+    const now = Date.now();
+    // Auto-rotate ephemeral PFS session key on new room or every 5 minutes (300s)
+    if (!this.myLiveSession || this.myLiveSession.roomId !== room.id || now - this.myLiveSession.createdAt > 300_000) {
+      const prev = this.myLiveSession;
+      const fresh = generateLiveSessionKey();
+      const nextSess: { roomId: string; lsid: string; keyB64: string; seq: number; createdAt: number; announcePromise?: Promise<void> } = {
+        roomId: room.id,
+        lsid: fresh.lsid,
+        keyB64: fresh.keyB64,
+        seq: 0,
+        createdAt: now,
+      };
+      this.myLiveSession = nextSess;
+      nextSess.announcePromise = this.announceLiveKeyControl(room, fresh.lsid, fresh.keyB64, false).catch(() => {});
+      if (prev) {
+        purgeLiveKeyCache(prev.lsid);
+        const prevRoom = this.rooms.find((r) => r.id === prev.roomId);
+        if (prevRoom) this.announceLiveKeyControl(prevRoom, prev.lsid, undefined, true).catch(() => {});
+      }
+    }
+    const sess = this.myLiveSession;
+    if (sess.announcePromise) {
+      await sess.announcePromise;
+      sess.announcePromise = undefined;
+    }
+    sess.seq += 1;
+    return sealLiveFrameV2(sess.keyB64, sess.lsid, room.mailboxId, sess.seq, payload);
+  }
+
+  private revokeMyLiveSession() {
+    const prev = this.myLiveSession;
+    this.myLiveSession = null;
+    if (!prev) return;
+    purgeLiveKeyCache(prev.lsid);
+    const room = this.rooms.find((r) => r.id === prev.roomId);
+    if (room) {
+      this.announceLiveKeyControl(room, prev.lsid, undefined, true).catch(() => {});
+    }
+  }
+
   private deliverLiveBlob(room: TalkRoom, blob: string) {
     if (this.isPcMirrorMode || room.isSelf || !room.mailboxId) return;
     const native = this.getNative();
     const lanNearby = this.isRoomLanNearby(room.id);
     const bleNearby = this.isRoomBleNearby(room.id);
+    let lanSent = false;
     if (lanNearby) {
-      try { native?.sendLanBlob?.(room.mailboxId, blob); } catch {}
+      try { lanSent = Boolean(native?.sendLanBlob?.(room.mailboxId, blob)); } catch {}
     }
-    if (bleNearby && blob.length <= 28_000) {
+    if (!lanSent && bleNearby && blob.length <= 28_000) {
       try { native?.sendBleBlob?.(room.mailboxId, blob); } catch {}
     }
-    if (blob.length <= 120_000) {
+    // Strict Local-First Security: when same-Wi-Fi LAN direct is active and no remote relay-only peer is present,
+    // send ZERO bytes to external Cloudflare/blind-relay servers!
+    const needRelay = !lanSent || !this.isLiveLocalOnly(room.id);
+    if (needRelay && blob.length <= 120_000) {
       fetch(this.apiUrl('/api/mailbox/drop'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -757,7 +843,7 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || room.isSelf || !room.secretB64 || !room.mailboxId) return;
     try {
-      const blob = await sealLiveFrame(room.secretB64, room.mailboxId, this.myDeviceId, {
+      const blob = await this.sealRoomLiveFrame(room, {
         kind: 'live_stop',
         senderId: this.myDeviceId,
         senderName: this.myAlias || '나',
@@ -972,7 +1058,7 @@ class GroundTalkStore {
               const audB64 = bytesToB64u(ulaw);
               const rm = this.rooms.find((r) => r.id === roomId);
               if (rm && rm.secretB64) {
-                sealLiveFrame(rm.secretB64, rm.mailboxId, this.myDeviceId, {
+                this.sealRoomLiveFrame(rm, {
                   kind: 'live_aud',
                   senderId: this.myDeviceId,
                   senderName: this.myAlias || '나',
@@ -1038,6 +1124,7 @@ class GroundTalkStore {
     }
     if (!this.liveCamSending && !this.liveGpsSending) {
       this.liveRoomId = '';
+      this.revokeMyLiveSession();
     }
   }
 
@@ -1110,7 +1197,7 @@ class GroundTalkStore {
             const frameB64 = dataUrl.split(',')[1] || '';
             this.liveSelfFrame = dataUrl;
             if (frameB64) {
-              const blob = await sealLiveFrame(room.secretB64, room.mailboxId, this.myDeviceId, {
+              const blob = await this.sealRoomLiveFrame(room, {
                 kind: 'live_cam',
                 senderId: this.myDeviceId,
                 senderName: this.myAlias || '나',
@@ -1158,6 +1245,7 @@ class GroundTalkStore {
     }
     if (!this.liveGpsSending && !this.liveAudioSending) {
       this.liveRoomId = '';
+      this.revokeMyLiveSession();
     }
   }
 
@@ -1195,7 +1283,7 @@ class GroundTalkStore {
       const rm = this.rooms.find((r) => r.id === roomId);
       if (!rm || !rm.secretB64) return;
       try {
-        const blob = await sealLiveFrame(rm.secretB64, rm.mailboxId, this.myDeviceId, {
+        const blob = await this.sealRoomLiveFrame(rm, {
           kind: 'live_loc',
           senderId: this.myDeviceId,
           senderName: this.myAlias || '나',
@@ -1239,6 +1327,7 @@ class GroundTalkStore {
     }
     if (!this.liveCamSending && !this.liveAudioSending) {
       this.liveRoomId = '';
+      this.revokeMyLiveSession();
     }
   }
 
@@ -1250,7 +1339,9 @@ class GroundTalkStore {
     this.stopLiveAudio(false);
     this.liveRoomId = '';
     if (sendSignal && hadAny && rid) {
-      this.sendLiveStopSignal(rid, 'all').catch(() => {});
+      this.sendLiveStopSignal(rid, 'all').then(() => this.revokeMyLiveSession()).catch(() => this.revokeMyLiveSession());
+    } else {
+      this.revokeMyLiveSession();
     }
   }
 
@@ -1713,7 +1804,7 @@ class GroundTalkStore {
         if (this.isPcMirrorMode || !mailboxId || !blob) return;
         const room = this.rooms.find((r) => r.mailboxId === mailboxId);
         if (room) {
-          this.handleIncomingBlob(room.id, blob).catch(() => {});
+          this.handleIncomingBlob(room.id, blob, 'local').catch(() => {});
         }
       };
 
@@ -2281,7 +2372,7 @@ class GroundTalkStore {
                 if (!room) continue;
                 for (const item of list) {
                   this.rememberSeenBlob(item.id);
-                  this.handleIncomingBlob(room.id, item.blob).catch(() => {});
+                  this.handleIncomingBlob(room.id, item.blob, 'relay').catch(() => {});
                 }
               }
             }
@@ -2299,7 +2390,7 @@ class GroundTalkStore {
     runLoop();
   }
 
-  private async handleIncomingBlob(roomId: string, blob: string) {
+  private async handleIncomingBlob(roomId: string, blob: string, source: 'local' | 'relay' = 'relay') {
     if (!blob) return;
     // Synchronous 0.001ms multi-path race deduplication (BEFORE first await -> zero double decrypt/render/vibrate!)
     const sig = `${roomId}:${blob.length}:${blob.slice(0, 64)}:${blob.slice(-32)}`;
@@ -2314,10 +2405,20 @@ class GroundTalkStore {
     const room = this.rooms.find((r) => r.id === roomId);
     if (!room || !room.secretB64) return;
 
-    // Fast-path: Direct Multi-Peer Live Conference & Sensor Telemetry (GTL., Pure Enable Matrix, 0B Disk!)
+    // Fast-path: Hardened GTL.2. (Ephemeral PFS + Padded + Hidden senderId + 64-frame Replay Bitmap) with legacy GTL. OTA fallback
     if (isLiveTelemetryBlob(blob)) {
-      const live = await openLiveFrame(room.secretB64, room.mailboxId, blob);
+      let live: LiveTelemetryPayload | null = null;
+      const v2Sid = parseLiveV2SessionId(blob);
+      if (v2Sid) {
+        const sess = this.peerLiveSessions.get(v2Sid);
+        if (!sess || sess.roomId !== roomId) return;
+        sess.lastUsedAt = Date.now();
+        live = await openLiveFrameV2(sess.keyB64, room.mailboxId, blob, sess.replayWin);
+      } else {
+        live = await openLiveFrame(room.secretB64, room.mailboxId, blob);
+      }
       if (!live || live.senderId === this.myDeviceId) return;
+      if (source === 'relay') this.roomRelayRxAt.set(roomId, Date.now());
       const key = `${roomId}:${live.senderId}`;
       const now = live.ts || Date.now();
       const prev: LivePeerState = this.livePeers[key] || {
@@ -2390,9 +2491,37 @@ class GroundTalkStore {
     if (!okHash) return;
 
     if (payload.senderId && payload.senderId === this.myDeviceId) return;
+    if (source === 'relay') this.roomRelayRxAt.set(roomId, Date.now());
 
     if (senderId && nextRecvState) {
       room.ratchetRecv = { ...(room.ratchetRecv || {}), [senderId]: nextRecvState };
+    }
+
+    // Ephemeral RAM-Only Live PFS Session Key Distribution / Revocation (ZERO disk storage, ZERO false alerts!)
+    if (payload.kind === 'live_key' && payload.liveSid) {
+      room.lastHash = payload.msgHash;
+      if (payload.liveRevoke) {
+        this.peerLiveSessions.delete(payload.liveSid);
+        purgeLiveKeyCache(payload.liveSid);
+      } else if (payload.liveKeyB64) {
+        if (this.peerLiveSessions.size >= 32) {
+          const oldest = this.peerLiveSessions.keys().next().value;
+          if (oldest) {
+            this.peerLiveSessions.delete(oldest);
+            purgeLiveKeyCache(oldest);
+          }
+        }
+        this.peerLiveSessions.set(payload.liveSid, {
+          roomId,
+          lsid: payload.liveSid,
+          keyB64: payload.liveKeyB64,
+          senderId: payload.senderId || senderId || '',
+          replayWin: createLiveReplayWindow(),
+          lastUsedAt: Date.now(),
+        });
+      }
+      this.schedulePersistVault();
+      return;
     }
 
     if (payload.kind === 'ttl') {
