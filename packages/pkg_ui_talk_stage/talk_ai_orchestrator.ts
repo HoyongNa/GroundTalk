@@ -54,13 +54,13 @@ const DEFAULT_KEYS: AiKeyVault = {
 };
 
 const SHELL_CMD_PREFIXES = new Set([
-  'ls', 'cd', 'pwd', 'cat', 'echo', 'mkdir', 'rm', 'rmdir', 'cp', 'mv', 'touch', 'chmod', 'chown',
-  'grep', 'egrep', 'fgrep', 'find', 'sed', 'awk', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr',
-  'ps', 'top', 'kill', 'df', 'du', 'free', 'uname', 'id', 'whoami', 'date', 'env', 'export', 'set',
-  'unset', 'which', 'clear', 'exit', 'history', 'ping', 'ip', 'ifconfig', 'netstat', 'curl', 'wget',
-  'tar', 'gzip', 'gunzip', 'unzip', 'zip', 'sha256sum', 'base64', 'getprop', 'pm', 'am', 'logcat',
-  'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'clang', 'gcc', 'make', 'cmake',
-  'sh', 'bash', 'zsh', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false',
+  'ls', 'll', 'cd', 'pwd', 'cat', 'echo', 'printf', 'mkdir', 'rm', 'rmdir', 'cp', 'mv', 'touch', 'chmod', 'chown', 'ln',
+  'grep', 'egrep', 'fgrep', 'find', 'sed', 'awk', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'tee', 'xargs', 'diff',
+  'ps', 'top', 'kill', 'df', 'du', 'free', 'uname', 'uptime', 'id', 'whoami', 'date', 'cal', 'env', 'export', 'set', 'stat', 'file',
+  'unset', 'which', 'clear', 'exit', 'history', 'help', 'ping', 'ip', 'ifconfig', 'netstat', 'curl', 'wget', 'toybox',
+  'tar', 'gzip', 'gunzip', 'unzip', 'zip', 'sha256sum', 'md5sum', 'base64', 'getprop', 'pm', 'am', 'logcat', 'dumpsys', 'settings',
+  'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'clang', 'gcc', 'make', 'cmake', 'expr', 'seq', 'readlink',
+  'sh', 'bash', 'zsh', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false', 'dirname', 'basename',
 ]);
 
 export function getNativePtyBridge(): NativePtyBridge | null {
@@ -118,6 +118,7 @@ export function saveOrchProviders(list: AiProviderId[]): void {
 export function isShellCommandText(raw: string): boolean {
   const s = raw.trim();
   if (!s) return false;
+  if (s.startsWith('!') && s.length > 1) return true;
   if (s.startsWith('/') || s.startsWith('./') || s.startsWith('../') || s.startsWith('~/') || s.startsWith('$ ')) {
     return true;
   }
@@ -126,6 +127,14 @@ export function isShellCommandText(raw: string): boolean {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return true;
   if (/[|;&><`]/.test(s) && !/[\uAC00-\uD7A3]/.test(s)) return true;
   return false;
+}
+
+export function normalizeShellCommand(raw: string): string {
+  const s = raw.trim();
+  if (s.startsWith('!')) return s.slice(1).trim();
+  if (s.startsWith('$ ')) return s.slice(2).trim();
+  if (s === 'll') return 'ls -la';
+  return s;
 }
 
 /** Strips ANSI escape sequences for crisp high-contrast terminal display */
@@ -186,8 +195,10 @@ function cleanCapturedPtyOutput(cmd: string, rawOut: string): string {
   return out.join('\n').trim();
 }
 
-/** Writes a command into the built-in C11 POSIX PTY and returns its clean terminal response */
-export async function execPtyCommandWithResponse(cmd: string): Promise<{ ok: boolean; output: string }> {
+/** Writes a command into the built-in persistent Android shell and returns its clean response */
+export async function execPtyCommandWithResponse(rawCmd: string): Promise<{ ok: boolean; output: string }> {
+  const cmd = normalizeShellCommand(rawCmd);
+  if (!cmd) return { ok: false, output: '' };
   const native = getNativePtyBridge();
   if (!native) {
     return { ok: false, output: '내장 터미널은 Android 앱에서 실행됩니다.' };
@@ -203,11 +214,11 @@ export async function execPtyCommandWithResponse(cmd: string): Promise<{ ok: boo
     const timer = setTimeout(() => {
       pendingPtyCalls.delete(reqId);
       resolve({ ok: true, output: '(실행 중 — 상단 터미널에서 출력을 확인하세요)' });
-    }, 4500);
+    }, 7000);
     pendingPtyCalls.set(reqId, (rawOut) => {
       clearTimeout(timer);
       const cleaned = cleanCapturedPtyOutput(cmd, rawOut);
-      resolve({ ok: true, output: cleaned || '(완료 — 출력 없음)' });
+      resolve({ ok: true, output: cleaned || '(완료)' });
     });
     const started = native.ptyExecCaptureAsync?.(reqId, cmd);
     if (!started) {

@@ -6,6 +6,7 @@
 - **Totals**: **52** commits · **72** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
 - [[Daily/2026-12-23|2026-12-23]] 23:05 `4ae4a4c` — GroundTalk v3.4.0 (GTALK-06): Unpaired Direct BLE GATT Mesh (zero OS pairing, rotating 5m privacy beacons, offline E2E chunked transfer) + Luminous Sapphire Blue Room UI
 - [[Daily/2026-12-23|2026-12-23]] 22:13 `e1f39da` — GroundTalk v3.3.0 (GTALK-05): SMS-style vibration-only heads-up notifications (zero sound), lockscreen privacy, native Zero-Knowledge background watcher, tap-to-open-room
-- [[Daily/2026-12-23|2026-12-23]] 03:25 `e0b24f0` — GroundTalk v3.2.6: per-room hardware fingerprint gate on entry + masked home previews + biometric guard to disable
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
+  - ### Done — `GroundTalk v3.28.0` (`vc 432` · `370 KB`): 1-Tap Copy Commands, Clean Regular Terminal & Auto Command Execution in MemoTalk --- ### Visual Flow (Copy Command → Paste in MemoTalk → Terminal Runs & Replies) [diagram/code] --- ### What Changed - **1-Tap Copy on Frequentl
 - [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
   - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**

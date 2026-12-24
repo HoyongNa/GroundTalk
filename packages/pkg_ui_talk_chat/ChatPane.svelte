@@ -132,9 +132,24 @@
     const st = topSwipeStart;
     topSwipeStart = null;
     if (!st) return;
-    const dx = e.clientX - st.x;
-    const dy = e.clientY - st.y;
-    if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    finishTopSwipe(e.clientX - st.x, e.clientY - st.y);
+  }
+
+  function onTopStageTouchStart(e: TouchEvent) {
+    const t = e.touches[0];
+    if (t) topSwipeStart = { x: t.clientX, y: t.clientY };
+  }
+
+  function onTopStageTouchEnd(e: TouchEvent) {
+    const st = topSwipeStart;
+    topSwipeStart = null;
+    const t = e.changedTouches[0];
+    if (!st || !t) return;
+    finishTopSwipe(t.clientX - st.x, t.clientY - st.y);
+  }
+
+  function finishTopSwipe(dx: number, dy: number) {
+    if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
     const order: TopPaneId[] = isSelfRoom ? ['media', 'notepad', 'terminal'] : ['media', 'notepad'];
     const idx = order.indexOf(topPane);
     if (dx < 0 && idx < order.length - 1) {
@@ -428,9 +443,10 @@
     }
     if (txt) {
       if (isSelfRoom) {
-        // MemoTalk Smart Command Detector: works from ANY top view (File / Notepad / Terminal)!
-        // If it's a shell command -> writes to the built-in PTY terminal and posts the real response!
-        if (isShellCommandText(txt)) {
+        // MemoTalk Conversational Computer:
+        // 1. From ANY top pane (File / Notepad / Terminal), commands run directly in the shell & reply!
+        // 2. While on the Terminal pane in regular shell mode, ANY input executes in the shell like chatting with your computer!
+        if (isShellCommandText(txt) || (selfTerminalMode && selfAiTool === 'shell')) {
           await executeSelfMemoCommand(txt, room.id);
         } else if (selfTerminalMode) {
           await submitSelfTerminalOrAi(txt, room.id);
@@ -771,28 +787,7 @@
 
       {#if !editingName}
         <div class="flex shrink-0 items-center gap-1">
-          {#if !talk.isPcMirrorMode && isSelfRoom}
-            <button
-              type="button"
-              onclick={() => setTopPane(topPane === 'notepad' ? 'media' : 'notepad')}
-              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${topPane === 'notepad' ? 'bg-amber-500 text-white shadow-[0_2px_8px_rgba(245,158,11,0.28)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
-              style={topPane === 'notepad' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-              title="메모장 · 자주 쓰는 명령어"
-            >
-              <TalkIcons name="note" size={13} />
-              <span>메모장</span>
-            </button>
-            <button
-              type="button"
-              onclick={() => setTopPane(topPane === 'terminal' ? 'media' : 'terminal')}
-              class={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-bold transition ${topPane === 'terminal' ? 'bg-[#111113] text-white shadow-[0_2px_8px_rgba(17,17,19,0.22)]' : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'}`}
-              style={topPane === 'terminal' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-              title="내장 터미널 · AI 오케스트레이션"
-            >
-              <TalkIcons name="terminal" size={13} />
-              <span>터미널</span>
-            </button>
-          {:else if !talk.isPcMirrorMode && !isSelfRoom}
+          {#if !talk.isPcMirrorMode && !isSelfRoom}
             <button
               type="button"
               onclick={() => { showLiveMatrix = !showLiveMatrix; }}
@@ -1146,7 +1141,7 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Swipeable Top Window (사진/파일 <-> 메모장 <-> 터미널/AI) · Remembers Last Pane -->
+      <!-- Backdrop Layer (z-10): Ultra-Neat Pure Side-Swipe Top Window (사진/파일 <-> 메모장 <-> 터미널) -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="absolute inset-x-0 top-0 z-10 overflow-hidden"
@@ -1154,6 +1149,8 @@
         onpointerdown={onTopStagePointerDown}
         onpointerup={onTopStagePointerUp}
         onpointercancel={() => { topSwipeStart = null; }}
+        ontouchstart={onTopStageTouchStart}
+        ontouchend={onTopStageTouchEnd}
       >
         {#if isSelfRoom && topPane === 'terminal'}
           <SelfTerminalStage
@@ -1195,25 +1192,28 @@
           />
         {/if}
 
-        {#if mediaHeightPx > 56}
-          <!-- Minimal Horizontal Swipe Page Indicator (사진/파일 · 메모장 · 터미널) -->
-          <div class="pointer-events-auto absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold text-white/85">
+        {#if mediaHeightPx > 48}
+          <!-- Ultra-Subtle Micro-Dot Swipe Indicator (Zero Clutter) -->
+          <div class="pointer-events-auto absolute bottom-1.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 px-2 py-1">
             <button
               type="button"
               onclick={() => setTopPane('media')}
-              class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'media' ? 'bg-white text-slate-900' : 'text-white/75 hover:text-white'}`}
-            >파일</button>
+              aria-label="파일"
+              class={`h-1.5 cursor-pointer rounded-full transition-all ${topPane === 'media' ? 'w-3.5 bg-slate-500/80' : 'w-1.5 bg-slate-400/40'}`}
+            ></button>
             <button
               type="button"
               onclick={() => setTopPane('notepad')}
-              class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'notepad' ? 'bg-amber-400 text-slate-950' : 'text-white/75 hover:text-white'}`}
-            >메모장</button>
+              aria-label="메모장"
+              class={`h-1.5 cursor-pointer rounded-full transition-all ${topPane === 'notepad' ? 'w-3.5 bg-amber-500/85' : 'w-1.5 bg-slate-400/40'}`}
+            ></button>
             {#if isSelfRoom}
               <button
                 type="button"
                 onclick={() => setTopPane('terminal')}
-                class={`cursor-pointer rounded-full px-1.5 py-0.5 transition ${topPane === 'terminal' ? 'bg-emerald-400 text-slate-950' : 'text-white/75 hover:text-white'}`}
-              >터미널</button>
+                aria-label="터미널"
+                class={`h-1.5 cursor-pointer rounded-full transition-all ${topPane === 'terminal' ? 'w-3.5 bg-emerald-400/90' : 'w-1.5 bg-slate-400/40'}`}
+              ></button>
             {/if}
           </div>
         {/if}

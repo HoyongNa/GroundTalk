@@ -1,14 +1,14 @@
 <!-- AUTO-CM-START -->
 # GroundTalk — Configuration Management Index
-Updated: 2026-12-24 20:12 KST
+Updated: 2026-12-24 20:27 KST
 
-- **Latest Commit**: `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
-- **Totals**: 60 commits · 102 AI turns
+- **Latest Commit**: `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
+- **Totals**: 60 commits · 103 AI turns
 
 ## Elements
 | Element | Commits | AI Turns | Report |
 | :--- | :---: | :---: | :--- |
-| **Build_CI_Ops** | 58 | 84 | [elements/Build_CI_Ops.md](./elements/Build_CI_Ops.md) |
+| **Build_CI_Ops** | 58 | 86 | [elements/Build_CI_Ops.md](./elements/Build_CI_Ops.md) |
 | **Communication** | 60 | 84 | [elements/Communication.md](./elements/Communication.md) |
 | **Core_Algo** | 10 | 24 | [elements/Core_Algo.md](./elements/Core_Algo.md) |
 | **Hardware_Sensor** | 20 | 36 | [elements/Hardware_Sensor.md](./elements/Hardware_Sensor.md) |
