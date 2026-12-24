@@ -178,6 +178,7 @@ export interface TalkMessage {
   text: string;
   trText?: string;
   trLang?: string;
+  trPending?: boolean;
   stickerId?: string;
   file?: TalkFilePayload;
   ts: number;
@@ -500,7 +501,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.18.1';
+  appVersion = '3.18.2';
   myLang = $state<string>('ko');
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
@@ -2707,11 +2708,10 @@ class GroundTalkStore {
       this.translateText(payload.text, 'auto', this.myLang).then((tr) => {
         if (!tr || tr.toLowerCase() === payload.text.trim().toLowerCase()) return;
         const rm = this.rooms.find((r) => r.id === room.id);
-        const target = rm?.messages.find((m) => m.id === targetMsgId);
-        if (rm && target) {
-          target.trText = tr;
-          target.trLang = this.myLang;
-          rm.messages = [...rm.messages];
+        if (rm) {
+          rm.messages = rm.messages.map((m) =>
+            m.id === targetMsgId ? { ...m, trText: tr, trLang: this.myLang, trPending: false } : m
+          );
           this.rooms = [...this.rooms];
           this.schedulePersistVault();
           if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
@@ -2750,12 +2750,15 @@ class GroundTalkStore {
     const expiresAt = room.ttlMs && room.ttlMs > 0 ? nowTs + room.ttlMs : undefined;
     room.sendSeq = nextSeq;
     room.updatedAt = nowTs;
+    const willTranslate = Boolean(room.peerLang && room.peerLang !== this.myLang && text && !stickerId);
     const optimisticMsg: TalkMessage = {
       id: tempId,
       sender: 'me',
       senderId: this.myDeviceId,
       senderName: this.myAlias || '나',
       text,
+      trPending: willTranslate,
+      trLang: willTranslate ? room.peerLang : undefined,
       stickerId,
       ts: nowTs,
       seq: nextSeq,
@@ -2766,36 +2769,45 @@ class GroundTalkStore {
     room.messages = [...room.messages, optimisticMsg];
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
 
-    // Self Note Room: 100% local StrongBox-encrypted vault + optional Solo Travel Translator!
+    // Self Note Room: 100% local StrongBox-encrypted vault + Solo Travel Translator!
     if (room.isSelf) {
       this.schedulePersistVault();
       if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
-      if (room.peerLang && room.peerLang !== this.myLang && text && !stickerId) {
+      if (willTranslate && room.peerLang) {
         const targetLang = room.peerLang;
         this.translateText(text, this.myLang, targetLang).then((tr) => {
-          if (!tr || tr.toLowerCase() === text.toLowerCase()) return;
-          optimisticMsg.trText = tr;
-          optimisticMsg.trLang = targetLang;
-          room.messages = [...room.messages];
+          const rm = this.rooms.find((r) => r.id === room.id);
+          if (!rm) return;
+          if (!tr) {
+            rm.messages = rm.messages.map((m) => (m.id === tempId ? { ...m, trPending: false } : m));
+            this.rooms = [...this.rooms];
+            this.showToast('번역 실패 · 인터넷 연결을 확인해 주세요');
+            return;
+          }
+          rm.messages = rm.messages.map((m) =>
+            m.id === tempId ? { ...m, trText: tr, trLang: targetLang, trPending: false } : m
+          );
           this.rooms = [...this.rooms];
           this.schedulePersistVault();
           if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
-        }).catch(() => {});
+        }).catch(() => {
+          const rm = this.rooms.find((r) => r.id === room.id);
+          if (rm) {
+            rm.messages = rm.messages.map((m) => (m.id === tempId ? { ...m, trPending: false } : m));
+            this.rooms = [...this.rooms];
+          }
+        });
       }
       return;
     }
 
     let trText: string | undefined;
     let trLang: string | undefined;
-    if (!room.isSelf && room.peerLang && room.peerLang !== this.myLang && text && !stickerId) {
+    if (willTranslate && room.peerLang) {
       const tr = await this.translateText(text, this.myLang, room.peerLang);
       if (tr && tr.toLowerCase() !== text.toLowerCase()) {
         trText = tr;
         trLang = room.peerLang;
-        optimisticMsg.trText = trText;
-        optimisticMsg.trLang = trLang;
-        room.messages = [...room.messages];
-        this.rooms = [...this.rooms];
       }
     }
 
@@ -2806,10 +2818,18 @@ class GroundTalkStore {
       trLang,
       stickerId,
     });
-    optimisticMsg.id = payload.id;
-    optimisticMsg.ts = payload.ts;
-    optimisticMsg.msgHash = payload.msgHash;
-    room.lastHash = payload.msgHash;
+    const rmLive = this.rooms.find((r) => r.id === room.id);
+    if (rmLive) {
+      rmLive.messages = rmLive.messages.map((m) =>
+        m.id === tempId
+          ? { ...m, id: payload.id, ts: payload.ts, msgHash: payload.msgHash, trText, trLang, trPending: false }
+          : m
+      );
+      rmLive.lastHash = payload.msgHash;
+      this.rooms = [...this.rooms];
+    } else {
+      room.lastHash = payload.msgHash;
+    }
 
     const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
     room.ratchetSend = sealed.nextState;
@@ -2825,26 +2845,40 @@ class GroundTalkStore {
     const ck = `${from || 'auto'}|${to}|${clean}`;
     const hit = this.clientTranslateCache.get(ck);
     if (hit) return hit;
+    let out: string | null = null;
+    // 1. Primary: GroundTalk Anonymous Dual-Engine NMT Proxy (/api/translate)
     try {
       const r = await fetch(this.apiUrl('/api/translate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: clean.slice(0, 2000), from: from || 'auto', to }),
       });
-      if (!r.ok) return null;
-      const d = (await r.json()) as { ok?: boolean; translated?: string };
-      const out = d?.ok && d.translated ? d.translated.trim() : null;
-      if (out) {
-        if (this.clientTranslateCache.size >= 64) {
-          const oldest = this.clientTranslateCache.keys().next().value;
-          if (oldest) this.clientTranslateCache.delete(oldest);
-        }
-        this.clientTranslateCache.set(ck, out);
+      if (r.ok) {
+        const d = (await r.json()) as { ok?: boolean; translated?: string };
+        if (d?.ok && d.translated) out = d.translated.trim();
       }
-      return out;
-    } catch {
-      return null;
+    } catch {}
+    // 2. Direct Fallback: MyMemory CORS NMT (works even if relay tunnel temporarily drops!)
+    if (!out) {
+      try {
+        const src = from && from !== 'auto' ? from : (to === 'ko' ? 'en' : 'ko');
+        const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 500))}&langpair=${encodeURIComponent(`${src}|${to}`)}`;
+        const mr = await fetch(mUrl);
+        if (mr.ok) {
+          const md = (await mr.json()) as { responseData?: { translatedText?: string } };
+          const cand = String(md?.responseData?.translatedText || '').trim();
+          if (cand && !cand.startsWith('MYMEMORY WARNING')) out = cand;
+        }
+      } catch {}
     }
+    if (out) {
+      if (this.clientTranslateCache.size >= 64) {
+        const oldest = this.clientTranslateCache.keys().next().value;
+        if (oldest) this.clientTranslateCache.delete(oldest);
+      }
+      this.clientTranslateCache.set(ck, out);
+    }
+    return out;
   }
 
   speakTranslatedText(text: string, langCode?: string) {

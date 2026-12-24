@@ -1000,6 +1000,11 @@
                       </div>
                       <div class="gt-msg-text font-semibold leading-snug whitespace-pre-wrap break-words">{m.trText}</div>
                     </div>
+                  {:else if m.trPending}
+                    <div class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-50/70 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-600">
+                      <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"></span>
+                      <span>번역 중...</span>
+                    </div>
                   {/if}
                   <div class="mt-2 flex items-center justify-between pt-1.5" style="border-top: var(--gt-px) solid var(--gt-line);">
                     <span class="text-[10.5px] font-medium text-slate-400">{fmtTime(m.ts)}</span>
