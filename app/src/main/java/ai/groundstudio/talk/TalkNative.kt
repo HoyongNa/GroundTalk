@@ -27,4 +27,13 @@ object TalkNative {
     external fun selfTest(): Int
     external fun pinCurrentThread(role: Int): Int
     external fun getTopologyJson(): String
+    external fun uiObsReset(slot: Int)
+    external fun uiObsStep(
+        slot: Int, zPx: Double, dtSec: Double, leadSec: Double,
+        pMin: Double, pMax: Double, out5: DoubleArray?
+    ): Double
+    external fun predictPhaseLeadPx(
+        pNext: Double, vNext: Double, aNext: Double,
+        targetP: Double, dir: Double, pMin: Double, pMax: Double, leadSec: Double
+    ): Double
 }

@@ -1,6 +1,6 @@
-# GroundTalk v3.23.0 — Complete 11-Package ARM64 Heterogeneous Function Schedule
+# GroundTalk v3.24.0 — Complete 11-Package ARM64 Heterogeneous Function Schedule
 # Core Topology (8-core ARM64 big.LITTLE):
-#   Core 7 (PRIME):      120Hz OLED UI, Stationary GPU Curtain, Ruckig+acados WASM
+#   Core 7 (PRIME):      120Hz OLED UI, C11 Singer CA-Kalman Observer + Dual Lead Compensator, Ruckig+acados WASM
 #   Cores 4-6 (BIG):     0-GC C11 Crypto, WebCrypto Ratchet, Real-Time Voice Audio, Fast Media
 #   Cores 0-3 (LITTLE):  LAN Direct, BLE Mesh, Doze Background FGS, Blind Relay, Release Gate
 
@@ -52,9 +52,27 @@ priority = 98
 
 [[function_slot]]
 package = "pkg_ui_talk_stage"
-function = "step_acados_talk_stage"
+function = "step_kalman_observer_talk"
 core = 7
 offset_us = 0
+budget_us = 25
+max_iterations = 1
+compute_target = "simd_c11"
+
+[[function_slot]]
+package = "pkg_ui_talk_stage"
+function = "predict_phase_lead_talk"
+core = 7
+offset_us = 25
+budget_us = 15
+max_iterations = 1
+compute_target = "simd_c11"
+
+[[function_slot]]
+package = "pkg_ui_talk_stage"
+function = "step_acados_talk_stage"
+core = 7
+offset_us = 40
 budget_us = 400
 max_iterations = 64
 compute_target = "simd_c11"

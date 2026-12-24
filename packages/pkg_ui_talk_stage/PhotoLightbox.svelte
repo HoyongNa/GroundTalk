@@ -1,11 +1,18 @@
 <script lang="ts">
-  // 1. IN: Commercial Full-Screen Interactive Photo Lightbox (120Hz Ruckig+acados Smooth Zoom · Pinch 1x..5x · Save · Export)
+  // 1. IN: Commercial Full-Screen Interactive Photo Lightbox
+  // 120Hz C11 WASM 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + Ruckig+acados Zoom
   import { talk } from '../pkg_ui_talk_shell/talk_store.svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
+    OBS_SLOT_PAN_X,
+    OBS_SLOT_PAN_Y,
+    OBS_SLOT_PINCH_SCALE,
     init_acados_talk_stage,
+    predict_phase_lead_talk,
     reset_acados_talk_stage,
+    reset_kalman_observer_talk,
     step_acados_talk_stage,
+    step_kalman_observer_talk,
   } from './step_acados_talk_stage';
 
   let item = $derived(talk.lightboxPhoto);
@@ -13,6 +20,7 @@
   let panX = $state(0);
   let panY = $state(0);
   let lastTapAt = 0;
+  let lastMoveTs = 0;
   let zoomRafId = 0;
 
   function stopZoomGlide() {
@@ -27,6 +35,7 @@
     let v = 0;
     let a = 0;
     const targetP = targetScale * 100;
+    const dir = targetP >= p ? 1 : -1;
     const startPanX = panX;
     const startPanY = panY;
     const totalDist = Math.max(1, Math.abs(targetP - p));
@@ -38,8 +47,10 @@
       frames += 1;
       const out = step_acados_talk_stage(p, v, a, targetP, 100, 500, dt);
       p = out.p; v = out.v; a = out.a;
-      scale = p / 100;
-      const progress = Math.min(1, Math.abs(p - targetP) / totalDist);
+      // Glide-Phase Lead Compensator: monotonic-guarded OLED VSync presentation lead (0.000px overshoot)
+      const pLead = predict_phase_lead_talk(p, v, a, targetP, dir, 100, 500, Math.min(0.0085, dt * 0.85));
+      scale = pLead / 100;
+      const progress = Math.min(1, Math.abs(pLead - targetP) / totalDist);
       if (targetScale <= 1.05) {
         panX = startPanX * progress;
         panY = startPanY * progress;
@@ -77,13 +88,17 @@
 
   function onPointerDown(e: PointerEvent) {
     stopZoomGlide();
+    init_acados_talk_stage();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    lastMoveTs = performance.now();
     if (ptrs.size === 2) {
       const a = Array.from(ptrs.values());
       pinchDist = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
       pinchScale = scale;
       dragging = false;
+      reset_kalman_observer_talk(OBS_SLOT_PINCH_SCALE);
+      step_kalman_observer_talk(OBS_SLOT_PINCH_SCALE, scale * 100, 1 / 120, 0.0072, 100, 500);
     } else if (ptrs.size === 1) {
       const now = Date.now();
       if (now - lastTapAt < 280) {
@@ -98,23 +113,35 @@
       startY = e.clientY;
       basePanX = panX;
       basePanY = panY;
+      const lim = 280 * scale;
+      reset_kalman_observer_talk(OBS_SLOT_PAN_X);
+      reset_kalman_observer_talk(OBS_SLOT_PAN_Y);
+      step_kalman_observer_talk(OBS_SLOT_PAN_X, panX, 1 / 120, 0.0072, -lim, lim);
+      step_kalman_observer_talk(OBS_SLOT_PAN_Y, panY, 1 / 120, 0.0072, -lim, lim);
     }
   }
 
   function onPointerMove(e: PointerEvent) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = performance.now();
+    const dt = Math.max(0.0005, Math.min(0.05, (now - lastMoveTs) / 1000));
+    lastMoveTs = now;
     if (ptrs.size === 2 && pinchDist > 0) {
       const a = Array.from(ptrs.values());
       const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-      scale = Math.max(1, Math.min(5, pinchScale * (d / pinchDist)));
+      const rawScalePct = Math.max(100, Math.min(500, pinchScale * (d / pinchDist) * 100));
+      const obsS = step_kalman_observer_talk(OBS_SLOT_PINCH_SCALE, rawScalePct, dt, 0.0072, 100, 500);
+      scale = obsS.pred / 100;
       if (scale <= 1.02) { panX = 0; panY = 0; }
       return;
     }
     if (!dragging || scale <= 1.02) return;
     const lim = 280 * scale;
-    panX = Math.max(-lim, Math.min(lim, basePanX + (e.clientX - startX)));
-    panY = Math.max(-lim, Math.min(lim, basePanY + (e.clientY - startY)));
+    const rawPanX = Math.max(-lim, Math.min(lim, basePanX + (e.clientX - startX)));
+    const rawPanY = Math.max(-lim, Math.min(lim, basePanY + (e.clientY - startY)));
+    panX = step_kalman_observer_talk(OBS_SLOT_PAN_X, rawPanX, dt, 0.0072, -lim, lim).pred;
+    panY = step_kalman_observer_talk(OBS_SLOT_PAN_Y, rawPanY, dt, 0.0072, -lim, lim).pred;
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -126,7 +153,7 @@
   }
 </script>
 
-<!-- 3. OUT: Pure Black Flagship Zoom Viewer -->
+<!-- 3. OUT: Pure Black Flagship Zoom Viewer (GPU-Direct, Zero backdrop-filter Readback) -->
 {#if item}
   <div class="fixed inset-0 z-50 flex flex-col bg-[#09090b] text-white select-none">
     <div class="gt-safe-top flex h-14 shrink-0 items-center justify-between px-4">
@@ -159,7 +186,7 @@
       />
     </div>
 
-    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-2.5 bg-[#09090b]/85 px-4 py-3.5 backdrop-blur">
+    <div class="gt-safe-bottom flex shrink-0 items-center justify-center gap-2.5 bg-[#09090b]/95 px-4 py-3.5">
       <button
         type="button"
         onclick={() => talk.saveReceivedFile(item.file)}

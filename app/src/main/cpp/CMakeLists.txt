@@ -10,4 +10,5 @@ target_include_directories(gs_talk_core PRIVATE
     ../../../../packages/pkg_talk_crypto_core
 )
 
+target_link_libraries(gs_talk_core m)
 target_link_options(gs_talk_core PRIVATE "-Wl,-z,max-page-size=16384")

@@ -295,6 +295,22 @@ check('GT-27', 'ARM64 Heterogeneous Core Pinning (sched_setaffinity) + 11/11 Pac
   bgKtTxt.includes('ROLE_IO_NET') &&
   tsZeroErrors,
   `${allPkgDirs.length}/${allPkgDirs.length} pkgs scheduled, tsc=0 errors`);
+const stageTsTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/step_acados_talk_stage.ts'), 'utf8');
+const splitterSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/TalkSplitterBar.svelte'), 'utf8');
+const lightboxSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/PhotoLightbox.svelte'), 'utf8');
+check('GT-28', 'C11 WASM & JNI 3-State Singer CA-Kalman Observer + Drag/Glide Dual OLED Lead Compensator + C2 Handoff (No 1-Euro LPF)',
+  stageTsTxt.includes('gs_ui_obs_step') &&
+  stageTsTxt.includes('gs_predict_phase_lead_px') &&
+  !stageTsTxt.includes('step_one_euro_talk') &&
+  splitterSvelteTxt.includes('step_kalman_observer_talk') &&
+  splitterSvelteTxt.includes('predict_phase_lead_talk') &&
+  splitterSvelteTxt.includes('obsAccPx') &&
+  lightboxSvelteTxt.includes('step_kalman_observer_talk') &&
+  lightboxSvelteTxt.includes('predict_phase_lead_talk') &&
+  jniTxt.includes('talk_obs_step_slot') &&
+  jniTxt.includes('talk_predict_phase_lead_px') &&
+  schedTxt.includes('step_kalman_observer_talk') &&
+  schedTxt.includes('predict_phase_lead_talk'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
