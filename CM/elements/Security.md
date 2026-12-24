@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **74** AI moments
+- **Totals**: **51** commits · **75** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
@@ -43,6 +43,7 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
@@ -110,6 +111,4 @@
   - **`GroundTalk v3.12.1` (`vc 411`, `312 KB` R8 서명 APK)** 배포 완료했습니다! 이제 상대방이 배경이나 자동소거 설정만 바꿨을 때 `"새 메시지가 도착했습니다"` 오알림이 더 이상 뜨지 않습니다. - **수정 파일**: [serve_talk_hub.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_blind_relay/serve_talk_h
 - [[Daily/2026-12-24|2026-12-24]] 01:04 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 실제로 전화하는 느낌으로 할 수는 없나요? 전화하듯하는 모드 있고 지금처럼 그냥 스피커모드가 있구요**
   - **`GroundTalk v3.12.0` (`vc 410`, `312 KB` R8 서명 APK)** — **실제 전화 수화기 모드 ↔ 스피커 모드** 구현·검증·배포 완료했습니다. --- ### 1. 실제 전화 느낌 구현 ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/talk/MainActivity.kt), [Android
-- [[Daily/2026-12-24|2026-12-24]] 00:52 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 음성도 그냥 쌩으로 보내죠? 전화가 아니라, 음성 자체를 전송하는 걸로 간단하게 생각하는게 어떨까요?**
-  - **`GroundTalk v3.11.0` (`vc 400`, `311 KB` R8 서명 APK)** 빌드·검증·배포까지 모두 완료했습니다. --- ### 1. 방 복제 시 상대방에게 방이 안 뜨던 원인 및 수정 ([talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_webcrypto/talk_crypto.ts), [talk_store.svelte.ts](file
 <!-- AUTO-CM-END -->

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **87** AI moments
+- **Totals**: **60** commits · **89** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 20:51 `4c9fe66` — fix(GroundTalk v3.31.0, vc 435): isolate touch vs mouse swipe (fix pointercancel race) so swiping anywhere on top screen flips File/Notepad/Terminal instantly
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
@@ -40,9 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
-- [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
+- [[Daily/2026-12-24|2026-12-24]] 20:49 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now you have to swipe to the side where the notepad is written, but you can also just click anywhere on the top screen and swipe to move on.**
+  - ### Fixed in `GroundTalk v3.31.0` (`vc 435` · `370 KB`): Swipe Anywhere on the Top Screen - **Exact Bug Fixed**: On mobile WebView, `pointercancel` wiped out the shared swipe start point whenever you swiped over scrollable areas (`PhotoBgStage`, Notepad `<textarea>`, Terminal `<p
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
@@ -106,8 +109,4 @@
 - [[Daily/2026-12-24|2026-12-24]] 02:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그라운드톡으로 전달해서 설치할 수 있게 합시다**
 - [[Daily/2026-12-24|2026-12-24]] 02:11 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 잠시 딴길로 새서 카메라 앱을 하나 만들어봅시다. 어머니께서 카메라 찍는데, 빛이 들어와서 어르신들 사진 찍을 때 방해되는게 별로라고 하시네요, 이거 영상편집 기술을 활용해서 주간복지센터에서 사진 찍을 때 태양광이 너무 카메라로 들어와서 방해되지 않게 끔 만들어드립시다. 기본 카메라 앱은 너무 복잡하니까, 어른들이 간편하게 쓸 수 있게 끔 UI를 하고 아주 빠르고 사용하기 쉽고, 사진 잘 나오게 해서 만들어드립시다. 모시는 어르신들 사진 빨 잘나오도록 해**
   - 어머니께서 주간복지센터에서 어르신들 사진을 눈부심 없이 화사하고 쉽게 찍으실 수 있는 **`햇살카메라 (GroundCam v1.0.0)`** 완성·검증·배포 완료했습니다! (**전체 APK 용량 단 `77.4 KB`** · **인터넷 권한 `0개`** · 어르신 사진 100% 폰 내부 보관) --- ### 1. 태양광 역광 차단 + 어르신 사진빨 2중 엔진 - **1단계 · 카메라 하드웨어 실시간 역광 제어** ([Camera2Controller.kt](file:///data/data/com.te
-- [[Daily/2026-12-24|2026-12-24]] 01:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **제 생각에 스플릿터를 아예 없애버리는게 좋을 것 같아요. UI가 구려요. 그냥 아래화면이랑 연결되어 있는 커튼 같은건데, 카튼을 위 아래로 조절 할 수 있다, 이런 컨셉으로 바꾸는게 좋아보여요**
-  - **`GroundTalk v3.15.0` (일체형 라이징 대화 커튼 시트 — 별도 스플릿터 바 완전 제거, Instant OTA)** 배포 완료했습니다! (`v3.14.0` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 변경 내용 - **별도 스플릿터 바 `0px` 완전 제거 → 하단 대화 일체형 커튼** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio
-- [[Daily/2026-12-24|2026-12-24]] 01:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 화상회의 기능으로도 쓸수 있도록 해주시죠. 로그인 없이 그냥 오프라인에서 만났던 사람들끼리 직결로 화상회의를 할수 있게 한다. 가능하지 않나요? 화면 4개로 받아서 계속 스트리밍하면 실시간으로 영상이랑 스피커 공유하는게 가능할 것 같은데요? 핸드폰으로 중계서버 없이 다이렉트하게 폰투폰으로 핸드폰 하드웨어 정보들을 공유할 수 있도록 하는거죠. 그 서로 받을거냐 말거냐 그런거 없이 내정보를 뿌릴지 말지 결정하는것만 있고, 다른사람정보는 수신할지 말지를 그냥 이**
-  - **`GroundTalk v3.14.0` (`vc 420`, `315 KB` R8 서명 APK)** — **로그인 없는 오프라인 직결 4분할 화상회의 & 사람별 신호 Enable 매트릭스** 빌드·검증·배포까지 모두 완료했습니다! --- ### 1. 중계서버 없는 다중 폰↔폰 직결 메시 + 4슬롯 동시 음성 믹서 - **다중 피어 Wi-Fi P2P 메시 팬아웃** ([GroundTalkLanDirect.kt](file:///data/data/com.termux/files/home/ground_st
 <!-- AUTO-CM-END -->

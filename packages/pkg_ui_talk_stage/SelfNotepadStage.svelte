@@ -2,6 +2,7 @@
   // 1. IN: GroundTalk v3.27.0 — Swipeable Top Notepad & Frequently-Used Command Pad (Mobile Dev Notes + Prompting)
   import { onMount } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+  import { isShellCommandText } from './talk_ai_orchestrator';
 
   interface Props {
     roomId: string;
@@ -24,6 +25,7 @@
   const CMD_STORAGE_KEY = 'gt_dev_freq_cmds_v1';
 
   let noteText = $state('');
+  let prevNoteText = '';
   let freqCmds = $state<string[]>([...DEFAULT_CMDS]);
   let addingCmd = $state(false);
   let newCmdDraft = $state('');
@@ -38,8 +40,10 @@
   function loadForRoom(rid: string) {
     try {
       noteText = localStorage.getItem(noteKey(rid)) || '';
+      prevNoteText = noteText;
     } catch {
       noteText = '';
+      prevNoteText = '';
     }
     try {
       const raw = localStorage.getItem(CMD_STORAGE_KEY);
@@ -102,6 +106,30 @@
     savedLabel = '복사됨';
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { savedLabel = ''; }, 1200);
+  }
+
+  function handleNoteInput(e: Event) {
+    const el = e.currentTarget as HTMLTextAreaElement;
+    const cur = noteText;
+    const prev = prevNoteText;
+    prevNoteText = cur;
+    persistNoteNow(false);
+
+    // Android IME-safe Enter detection: if user just finished a line with Enter and it's a command -> run in terminal!
+    if (isSelfRoom && cur.length === prev.length + 1) {
+      const caret = el.selectionStart ?? cur.length;
+      if (caret > 0 && cur[caret - 1] === '\n') {
+        const before = cur.slice(0, caret - 1);
+        const lastNl = before.lastIndexOf('\n');
+        const finishedLine = before.slice(lastNl + 1).trim();
+        if (finishedLine && isShellCommandText(finishedLine)) {
+          onRunCommand(finishedLine);
+          savedLabel = '터미널 실행';
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => { savedLabel = ''; }, 1400);
+        }
+      }
+    }
   }
 
   function handlePromptSend() {
@@ -224,13 +252,13 @@
       {/if}
     </div>
 
-    <!-- Clean Mobile Notepad Textarea (Auto-Saved Locally) -->
+    <!-- Clean Mobile Notepad Textarea (Auto-Saved Locally · Commands Auto-Run on Enter) -->
     <textarea
       bind:value={noteText}
-      oninput={() => persistNoteNow(false)}
+      oninput={handleNoteInput}
       onblur={() => persistNoteNow(true)}
       spellcheck={false}
-      placeholder="자주 쓰는 명령어 · 개발 메모 · 프롬프트 초안..."
+      placeholder="명령어 입력 후 Enter → 터미널 자동 실행 · 메모는 자동 저장"
       class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[13px] leading-[1.55] text-slate-800 outline-none placeholder:text-slate-400"
     ></textarea>
   {/if}

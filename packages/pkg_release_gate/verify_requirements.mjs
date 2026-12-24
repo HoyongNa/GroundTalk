@@ -367,6 +367,11 @@ check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Hei
   chatSvelteTxt.includes('finishTopSwipe') &&
   chatSvelteTxt.includes('class="absolute inset-0 z-10 overflow-hidden"') &&
   !chatSvelteTxt.includes('title="메모장 · 자주 쓰는 명령어"'));
+check('GT-34', 'Notepad Auto-Run Command on Enter + Strict Command vs Self-Conversation Split in MemoTalk',
+  notepadSvelteTxt.includes('handleNoteInput') &&
+  notepadSvelteTxt.includes('isShellCommandText') &&
+  chatSvelteTxt.includes("selfTerminalMode && selfAiTool !== 'shell'") &&
+  !chatSvelteTxt.includes("selfTerminalMode && selfAiTool === 'shell'"));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -468,12 +468,13 @@
     }
     if (txt) {
       if (isSelfRoom) {
-        // MemoTalk Conversational Computer:
-        // 1. From ANY top pane (File / Notepad / Terminal), commands run directly in the shell & reply!
-        // 2. While on the Terminal pane in regular shell mode, ANY input executes in the shell like chatting with your computer!
-        if (isShellCommandText(txt) || (selfTerminalMode && selfAiTool === 'shell')) {
+        // Pure Command vs Self-Conversation Split:
+        // 1. Shell command (from ANY top view) -> executes directly in terminal & replies with real output!
+        // 2. Explicit AI mode selected on Terminal (agy/Gemini/Claude/OpenAI/Orchestrate) -> sends to AI!
+        // 3. Anything else -> clean conversation with yourself (never sent to shell)!
+        if (isShellCommandText(txt)) {
           await executeSelfMemoCommand(txt, room.id);
-        } else if (selfTerminalMode) {
+        } else if (selfTerminalMode && selfAiTool !== 'shell') {
           await submitSelfTerminalOrAi(txt, room.id);
         } else {
           await talk.sendMessage(txt, room.id);
@@ -527,8 +528,14 @@
     const clean = text.trim();
     if (!clean || !room) return;
     if (isSelfRoom) {
-      setTopPane('terminal');
-      await submitSelfTerminalOrAi(clean, room.id);
+      if (isShellCommandText(clean)) {
+        await executeSelfMemoCommand(clean, room.id);
+      } else if (selfAiTool !== 'shell') {
+        setTopPane('terminal');
+        await submitSelfTerminalOrAi(clean, room.id);
+      } else {
+        await talk.sendMessage(clean, room.id);
+      }
     } else {
       draft = clean;
       tick().then(() => {
