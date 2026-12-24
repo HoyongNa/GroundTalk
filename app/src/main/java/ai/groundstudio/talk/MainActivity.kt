@@ -40,6 +40,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
+import android.speech.tts.TextToSpeech
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -75,6 +76,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -136,7 +138,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 422
+        private const val CURRENT_APK_VERSION_CODE = 423
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -149,6 +151,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     @Volatile private var pendingFastPhotoRoomId: String = ""
+    private var ttsEngine: TextToSpeech? = null
+    @Volatile private var ttsReady: Boolean = false
+    @Volatile private var pendingTtsSpeak: Pair<String, String>? = null
 
     @Volatile private var lastUpdateCheckMs = 0L
     @Volatile private var pendingApkUpdateFile: File? = null
@@ -1441,12 +1446,51 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         startBgMailboxWatcher()
     }
 
+    private fun speakTextNativeInternal(text: String, bcp47: String) {
+        val clean = text.trim().take(600)
+        if (clean.isBlank()) return
+        val tag = bcp47.trim().ifBlank { "en-US" }
+        val runSpeak: (TextToSpeech) -> Unit = { tts ->
+            try {
+                val loc = Locale.forLanguageTag(tag)
+                val res = tts.setLanguage(loc)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.language = Locale.US
+                }
+                tts.setSpeechRate(0.95f)
+                tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "gt_tts_${System.currentTimeMillis()}")
+            } catch (_: Throwable) {}
+        }
+        val existing = ttsEngine
+        if (existing != null && ttsReady) {
+            runSpeak(existing)
+            return
+        }
+        pendingTtsSpeak = Pair(clean, tag)
+        if (existing == null) {
+            try {
+                ttsEngine = TextToSpeech(applicationContext) { status ->
+                    ttsReady = (status == TextToSpeech.SUCCESS)
+                    val p = pendingTtsSpeak
+                    pendingTtsSpeak = null
+                    val e = ttsEngine
+                    if (ttsReady && p != null && e != null) {
+                        runOnUiThread { runSpeak(e) }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
     override fun onDestroy() {
         applyVoiceAudioModeInternal("off")
         stopVoiceTrackInternal()
         stopBgMailboxWatcher()
         bleMesh?.stop()
         lanDirect?.stop()
+        try { ttsEngine?.stop(); ttsEngine?.shutdown() } catch (_: Throwable) {}
+        ttsEngine = null
+        ttsReady = false
         super.onDestroy()
     }
 
@@ -1974,6 +2018,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             } catch (_: Throwable) {
                 false
             }
+        }
+
+        @JavascriptInterface
+        fun speakText(text: String?, bcp47: String?): Boolean {
+            if (text.isNullOrBlank()) return false
+            runOnUiThread { speakTextNativeInternal(text, bcp47 ?: "en-US") }
+            return true
         }
 
         @JavascriptInterface

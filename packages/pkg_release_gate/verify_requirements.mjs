@@ -238,6 +238,14 @@ check('GT-23', 'Multi-User 5-Principles (36~120+ Crowd Storm Shield: Adaptive Co
   hubSrc.includes('sinceMap') &&
   jsTxt.includes('mailboxCursor') &&
   jsTxt.includes('seenFlushTimer'));
+check('GT-24', 'Native Android TextToSpeech (speakText) + TCP-Style E2E Delivery & Read Receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + Read Notification)',
+  ktTxt.includes('android.speech.tts.TextToSpeech') &&
+  ktTxt.includes('fun speakText(') &&
+  (cryptoSrc.match(/\|rcpt:/g) || []).length >= 2 &&
+  jsTxt.includes('sendReadReceiptsForRoom') &&
+  jsTxt.includes('님이 읽었습니다') &&
+  jsTxt.includes('✓✓') &&
+  jsTxt.includes('✓ 수신'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

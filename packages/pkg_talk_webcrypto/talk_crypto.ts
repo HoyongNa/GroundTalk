@@ -802,12 +802,14 @@ export async function openLiveFrame(
 }
 
 export interface TalkWirePayload {
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key';
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'receipt';
   id: string;
   seq: number;
   text: string;
   trText?: string;
   trLang?: string;
+  rcptType?: 'delivered' | 'read';
+  rcptIds?: string[];
   ttlMs?: number;
   bgSlot?: 'top' | 'bottom';
   bg?: RoomBgConfig | null;
@@ -831,12 +833,14 @@ export async function buildHashChainedPayload(
   seq: number,
   prevHash: string,
   text: string,
-  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' = 'msg',
+  kind: 'msg' | 'sticker' | 'file' | 'ttl' | 'theme' | 'room_fork' | 'live_key' | 'receipt' = 'msg',
   extra?: {
     senderId?: string;
     senderName?: string;
     trText?: string;
     trLang?: string;
+    rcptType?: 'delivered' | 'read';
+    rcptIds?: string[];
     stickerId?: string;
     file?: TalkFilePayload;
     ttlMs?: number;
@@ -859,7 +863,8 @@ export async function buildHashChainedPayload(
   const forkTag = extra?.forkMailboxId ? `|fork:${extra.forkMailboxId}` : '';
   const liveTag = extra?.liveSid ? `|lkey:${extra.liveSid}:${extra.liveRevoke ? '0' : '1'}` : '';
   const trTag = extra?.trText && extra?.trLang ? `|tr:${extra.trLang}:${extra.trText.length}` : '';
-  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}`);
+  const rcptTag = extra?.rcptType && extra?.rcptIds?.length ? `|rcpt:${extra.rcptType}:${extra.rcptIds.length}` : '';
+  const msgHash = await sha256Hex(`${prevHash}|${seq}|${kind}|${ts}|${text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}${rcptTag}`);
   return {
     kind,
     id,
@@ -867,6 +872,8 @@ export async function buildHashChainedPayload(
     text,
     trText: extra?.trText,
     trLang: extra?.trLang,
+    rcptType: extra?.rcptType,
+    rcptIds: extra?.rcptIds,
     ttlMs: extra?.ttlMs,
     bgSlot: extra?.bgSlot,
     bg: extra?.bg,
@@ -895,8 +902,9 @@ export async function verifyHashChainedPayload(payload: TalkWirePayload): Promis
   const forkTag = payload.forkMailboxId ? `|fork:${payload.forkMailboxId}` : '';
   const liveTag = payload.liveSid ? `|lkey:${payload.liveSid}:${payload.liveRevoke ? '0' : '1'}` : '';
   const trTag = payload.trText && payload.trLang ? `|tr:${payload.trLang}:${payload.trText.length}` : '';
+  const rcptTag = payload.rcptType && payload.rcptIds?.length ? `|rcpt:${payload.rcptType}:${payload.rcptIds.length}` : '';
   const expected = await sha256Hex(
-    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}`
+    `${payload.prevHash}|${payload.seq}|${payload.kind}|${payload.ts}|${payload.text}${fileTag}${ttlTag}${bgTag}${forkTag}${liveTag}${trTag}${rcptTag}`
   );
   return expected === payload.msgHash;
 }

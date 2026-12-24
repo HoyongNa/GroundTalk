@@ -186,6 +186,8 @@ export interface TalkMessage {
   msgHash: string;
   prevHash: string;
   expiresAt?: number;
+  deliveredBy?: string[];
+  readBy?: string[];
 }
 
 export interface BgPhotoState {
@@ -308,6 +310,7 @@ interface NativeBridge {
   playRawVoiceMuLaw?: (b64u: string, sampleRate: number) => boolean;
   playPeerRawVoiceMuLaw?: (senderId: string, b64u: string, sampleRate: number) => boolean;
   openFastPhotoPicker?: (roomId: string) => boolean;
+  speakText?: (text: string, bcp47: string) => boolean;
 }
 
 const VAULT_KEY_STORAGE = 'gt_device_vault_key_v1';
@@ -501,7 +504,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.18.2';
+  appVersion = '3.19.0';
   myLang = $state<string>('ko');
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
@@ -562,6 +565,8 @@ class GroundTalkStore {
   private mailboxCursor = new Map<string, number>();
   private seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private clientTranslateCache = new Map<string, string>();
+  private ackedDeliveredIds = new Set<string>();
+  private ackedReadIds = new Set<string>();
   private processedBlobSigs: string[] = [];
   private processedBlobSigSet = new Set<string>();
   private pairEs: EventSource | null = null;
@@ -2416,6 +2421,42 @@ class GroundTalkStore {
       this.rooms = [...this.rooms];
       this.persistVault().catch(() => {});
     }
+    if (r && !r.isSelf) {
+      this.sendReadReceiptsForRoom(r).catch(() => {});
+    }
+  }
+
+  private async sendReceiptPacket(room: TalkRoom, rcptType: 'delivered' | 'read', ids: string[]) {
+    if (this.isPcMirrorMode || room.isSelf || !room.secretB64 || !room.mailboxId || ids.length === 0) return;
+    const batch = ids.slice(-32);
+    const nextSeq = (room.sendSeq || 0) + 1;
+    room.sendSeq = nextSeq;
+    const payload = await buildHashChainedPayload(nextSeq, room.lastHash, `rcpt:${rcptType}`, 'receipt', {
+      senderId: this.myDeviceId,
+      senderName: this.myAlias || '나',
+      rcptType,
+      rcptIds: batch,
+    });
+    const sealed = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
+    room.ratchetSend = sealed.nextState;
+    room.lastHash = payload.msgHash;
+    this.schedulePersistVault();
+    await this.deliverSealedBlob(room, sealed.blob, { silent: true });
+  }
+
+  async sendReadReceiptsForRoom(room: TalkRoom) {
+    if (this.isPcMirrorMode || room.isSelf) return;
+    const toAck: string[] = [];
+    for (const m of room.messages.slice(-40)) {
+      if (m.sender === 'peer' && m.id && !this.ackedReadIds.has(m.id)) {
+        this.ackedReadIds.add(m.id);
+        this.ackedDeliveredIds.add(m.id);
+        toAck.push(m.id);
+      }
+    }
+    if (toAck.length > 0) {
+      await this.sendReceiptPacket(room, 'read', toAck);
+    }
   }
 
   /* ── Real-Time Event-Driven Multiplexed Long-Poll (Zero Cloudflare Buffering) ── */
@@ -2665,6 +2706,41 @@ class GroundTalkStore {
       return;
     }
 
+    // TCP-Style E2E Delivery & Read Receipts (delivered -> read + subtle read notification!)
+    if (payload.kind === 'receipt' && payload.rcptType && Array.isArray(payload.rcptIds) && payload.rcptIds.length > 0) {
+      room.lastHash = payload.msgHash;
+      const who = (payload.senderName && payload.senderName !== '나' ? payload.senderName : room.name) || '상대방';
+      const idSet = new Set(payload.rcptIds);
+      let newlyDelivered = 0;
+      let newlyRead = 0;
+      room.messages = room.messages.map((m) => {
+        if (m.sender !== 'me' || !idSet.has(m.id)) return m;
+        const del = Array.isArray(m.deliveredBy) ? [...m.deliveredBy] : [];
+        const rd = Array.isArray(m.readBy) ? [...m.readBy] : [];
+        if (!del.includes(who)) {
+          del.push(who);
+          newlyDelivered += 1;
+        }
+        if (payload.rcptType === 'read' && !rd.includes(who)) {
+          rd.push(who);
+          newlyRead += 1;
+        }
+        return { ...m, deliveredBy: del, readBy: rd };
+      });
+      if (newlyDelivered > 0 || newlyRead > 0) {
+        this.rooms = [...this.rooms];
+        this.schedulePersistVault();
+        if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+        if (newlyRead > 0) {
+          this.getNative()?.vibrateTap?.();
+          this.showToast(`✓✓ ${who}님이 읽었습니다`, 2400);
+        } else if (newlyDelivered > 0 && this.activeRoomId === room.id && this.isChatViewOpen) {
+          this.showToast(`✓ ${who}님에게 도착했습니다`, 1800);
+        }
+      }
+      return;
+    }
+
     if (room.messages.some((m) => m.id === payload.id)) return;
 
     const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
@@ -2691,6 +2767,18 @@ class GroundTalkStore {
     // Re-sort room to top cleanly on new message — NEVER block render/wait-loop on IndexedDB flush!
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
     this.notifyPeerMessage(room, payload);
+    // TCP-Style Automatic Receipt ACK: send 'read' immediately if actively viewing this room, else 'delivered'!
+    if (!room.isSelf && payload.id) {
+      const viewingThisRoom = !this.appInBackground && this.isChatViewOpen && this.activeRoomId === room.id;
+      if (viewingThisRoom && !this.ackedReadIds.has(payload.id)) {
+        this.ackedReadIds.add(payload.id);
+        this.ackedDeliveredIds.add(payload.id);
+        this.sendReceiptPacket(room, 'read', [payload.id]).catch(() => {});
+      } else if (!this.ackedDeliveredIds.has(payload.id)) {
+        this.ackedDeliveredIds.add(payload.id);
+        this.sendReceiptPacket(room, 'delivered', [payload.id]).catch(() => {});
+      }
+    }
     if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
       this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
     }
@@ -2882,15 +2970,29 @@ class GroundTalkStore {
   }
 
   speakTranslatedText(text: string, langCode?: string) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.trim());
-      const spec = getPeerLangSpec(langCode);
-      u.lang = spec?.bcp47 || langCode || 'en-US';
-      u.rate = 0.94;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    const clean = text.trim();
+    if (!clean) return;
+    const spec = getPeerLangSpec(langCode);
+    const bcp47 = spec?.bcp47 || langCode || 'en-US';
+    // 1. Primary on Android APK: Native android.speech.tts.TextToSpeech (works reliably in WebView!)
+    const native = this.getNative();
+    if (native?.speakText) {
+      try {
+        if (native.speakText(clean, bcp47)) return;
+      } catch {}
+    }
+    // 2. Web / PC Chrome fallback: Web Speech API
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = bcp47;
+        u.rate = 0.94;
+        window.speechSynthesis.speak(u);
+        return;
+      } catch {}
+    }
+    this.showToast('상단 업데이트(v3.19.0)를 적용하면 음성 듣기가 동작합니다', 3000);
   }
 
   setRoomPeerLang(roomId: string, langCode: string) {

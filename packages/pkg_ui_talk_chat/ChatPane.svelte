@@ -1092,7 +1092,21 @@
                     {/if}
                   </div>
                 {/if}
-                <span class={`mt-1 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>{fmtTime(m.ts)}</span>
+                <div class={`mt-1 flex items-center gap-1.5 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>
+                  <span>{fmtTime(m.ts)}</span>
+                  {#if m.sender === 'me' && !isSelfRoom}
+                    {#if m.readBy && m.readBy.length > 0}
+                      <span
+                        class="font-bold text-blue-600"
+                        title={`읽음: ${m.readBy.join(', ')}`}
+                      >✓✓ {m.readBy.length > 1 ? `${m.readBy.length}명 읽음` : '읽음'}</span>
+                    {:else if m.deliveredBy && m.deliveredBy.length > 0}
+                      <span class="font-semibold text-sky-600" title={`수신: ${m.deliveredBy.join(', ')}`}>✓ 수신</span>
+                    {:else}
+                      <span class="opacity-70">전송</span>
+                    {/if}
+                  {/if}
+                </div>
               </div>
               {/if}
             {/each}

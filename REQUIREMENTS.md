@@ -1,4 +1,4 @@
-# GroundTalk v3.18.1 — 요구사항 정본 (`REQUIREMENTS.md`)
+# GroundTalk v3.19.0 — 요구사항 정본 (`REQUIREMENTS.md`)
 
 1. **GTALK-01 · Ground Studio 동일 고정 커튼(Stationary Curtain) 120Hz `Ruckig+acados` WASM 5:5 일체형 상승 커튼 & 멀티라인 자동 확장 입력창 & 70ms 네이티브 터보 사진함 & 미리보기 후 수동 전송**: 상단 사진·파일·화상 레이어(`z-20`, GPU `clip-path`)와 하단 일체형 상승 대화 커튼(`gt-curtain-lip`, `20px` 상단 라운드)이 별도 스플릿터 바 없이 자연스럽게 연결되며, 드래그 중 말풍선 이동량 **`0.000 px`**를 보장한다. 하단 입력창은 1줄(`38px`)에서 시작해 줄이 넘어가면 **최대 5줄(`148px`)까지 실시간 자동 확장**(`syncComposerHeight`)되고 전송 즉시 1줄로 복귀한다. `+` 버튼은 `0ms onpointerdown`으로 권한 0개의 Android 13+ 네이티브 **`MediaStore.ACTION_PICK_IMAGES`** 사진함을 `Intent.createChooser` 없이 즉시 호출하고, 백그라운드 하드웨어 `ImageDecoder` 서브샘플링+단일 패스 WebP로 압축해 입력창 위 썸네일 트레이(`×` 취소 · 수동 `전송(↑)`)에 올린다. 배경 길게 누르기→배경 변경, 메시지 길게 누르기→`[복사] · [글꼴]` 직접 조작을 지원한다.
 10. **GTALK-10 · 암호화 기록 백업·복원 (`.gtbak` / `.txt`) & 대화방 상대 언어(국적) 양방향 자동 번역**:

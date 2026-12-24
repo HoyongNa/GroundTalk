@@ -639,6 +639,14 @@
                       </span>
                       {#if room.unread > 0 && !isConfirming}
                         <span class={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${isBleLive ? 'bg-blue-600' : 'bg-sky-500'}`}>{room.unread}</span>
+                      {:else if !isConfirming && !isSelfRoom && last?.sender === 'me'}
+                        {#if last.readBy && last.readBy.length > 0}
+                          <span class="shrink-0 text-[10.5px] font-bold text-blue-600">✓✓ 읽음</span>
+                        {:else if last.deliveredBy && last.deliveredBy.length > 0}
+                          <span class="shrink-0 text-[10.5px] font-semibold text-sky-600">✓ 수신</span>
+                        {:else}
+                          <span class="shrink-0 text-[10.5px] font-medium text-slate-400">전송</span>
+                        {/if}
                       {/if}
                     </div>
                   </div>
