@@ -246,6 +246,11 @@ check('GT-24', 'Native Android TextToSpeech (speakText) + TCP-Style E2E Delivery
   jsTxt.includes('님이 읽었습니다') &&
   jsTxt.includes('✓✓') &&
   jsTxt.includes('✓ 수신'));
+check('GT-25', 'Adaptive Relationship Importance Room Ranking (Read-Interval Speed x Time-Weighted Message Volume x Recency, 100% On-Device Private)',
+  fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/room_importance.ts')) &&
+  jsTxt.includes('setRoomSortMode') &&
+  jsTxt.includes('중요도 순') &&
+  jsTxt.includes('최신순'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -126,7 +126,7 @@
     talk.setAmbientNfcAllowed(allow);
   });
 
-  let roomList = $derived(talk.isPcMirrorMode ? talk.pcRooms : talk.rooms);
+  let roomList = $derived(talk.sortRoomList(talk.isPcMirrorMode ? talk.pcRooms : talk.rooms));
   let pcQrSvg = $derived(
     talk.pcCode ? buildQrSvg(`https://hoyongna.github.io/talk/?pc=${talk.pcCode}`, 228) : ''
   );
@@ -376,6 +376,20 @@
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
       <div class="fixed inset-0 z-40" onclick={() => { showMenu = false; }}></div>
       <div class="gt-sheet fixed right-3 top-14 z-50 w-[min(316px,90vw)] p-4">
+        <div class="mb-2 text-[11.5px] font-bold tracking-wide text-zinc-400">대화방 순서</div>
+        <div class="gt-seg-track mb-4">
+          <button
+            type="button"
+            onclick={() => talk.setRoomSortMode('importance')}
+            class={`gt-seg-btn ${talk.roomSortMode === 'importance' ? 'active' : ''}`}
+          >중요도 순</button>
+          <button
+            type="button"
+            onclick={() => talk.setRoomSortMode('recent')}
+            class={`gt-seg-btn ${talk.roomSortMode === 'recent' ? 'active' : ''}`}
+          >최신순</button>
+        </div>
+
         <div class="mb-2 text-[11.5px] font-bold tracking-wide text-zinc-400">글자 크기</div>
         <div class="gt-seg-track mb-4">
           {#each [{ id: 'normal', lbl: '보통' }, { id: 'large', lbl: '크게' }, { id: 'xlarge', lbl: '아주 크게' }] as sz}

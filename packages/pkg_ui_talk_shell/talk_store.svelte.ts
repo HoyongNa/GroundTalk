@@ -43,6 +43,7 @@ import {
   type TalkWirePayload,
 } from '../pkg_talk_webcrypto/talk_crypto';
 
+import { computeRoomImportanceScore } from './room_importance';
 export type { RoomBgConfig };
 
 export const ROOM_BG_PRESETS = [
@@ -250,6 +251,7 @@ export interface TalkRoom {
   fontScale?: FontScaleLevel;
   fontFamily?: CognitiveFontId;
   peerLang?: string;
+  readIntervalsMs?: number[];
   topBg?: RoomBgConfig | null;
   bottomBg?: RoomBgConfig | null;
   ratchetSend?: SenderRatchetState;
@@ -269,6 +271,7 @@ interface MirrorSnapshot {
     fontScale?: FontScaleLevel;
     fontFamily?: CognitiveFontId;
     peerLang?: string;
+    readIntervalsMs?: number[];
     topBg?: RoomBgConfig | null;
     bottomBg?: RoomBgConfig | null;
     messages: TalkMessage[];
@@ -504,8 +507,9 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.19.0';
+  appVersion = '3.19.1';
   myLang = $state<string>('ko');
+  roomSortMode = $state<'importance' | 'recent'>(this.loadRoomSortMode());
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
   hasNativeBiometricBridge = $state<boolean>(false);
@@ -655,6 +659,42 @@ class GroundTalkStore {
       if (v && COGNITIVE_FONTS.some((f) => f.id === v)) return v;
     } catch {}
     return 'ibm';
+  }
+
+  private loadRoomSortMode(): 'importance' | 'recent' {
+    try {
+      const v = localStorage.getItem('gt_room_sort_v1');
+      if (v === 'recent' || v === 'importance') return v;
+    } catch {}
+    return 'importance';
+  }
+
+  setRoomSortMode(mode: 'importance' | 'recent') {
+    this.roomSortMode = mode;
+    try { localStorage.setItem('gt_room_sort_v1', mode); } catch {}
+    this.resortRooms();
+  }
+
+  private recordRoomReadInterval(room: TalkRoom, intervalMs: number) {
+    if (room.isSelf || !Number.isFinite(intervalMs) || intervalMs < 0) return;
+    const clamped = Math.min(72 * 3_600_000, Math.max(500, Math.round(intervalMs)));
+    const arr = Array.isArray(room.readIntervalsMs) ? [...room.readIntervalsMs, clamped] : [clamped];
+    if (arr.length > 16) arr.splice(0, arr.length - 16);
+    room.readIntervalsMs = arr;
+  }
+
+  sortRoomList<T extends { isSelf?: boolean; updatedAt: number; unread: number; readIntervalsMs?: number[]; messages: Array<{ ts: number; sender: 'me' | 'peer' }> }>(list: T[]): T[] {
+    const nowTs = Date.now();
+    return [...list].sort((a, b) => {
+      if (a.isSelf && !b.isSelf) return -1;
+      if (!a.isSelf && b.isSelf) return 1;
+      if (this.roomSortMode === 'recent') return (b.updatedAt || 0) - (a.updatedAt || 0);
+      return computeRoomImportanceScore(b, nowTs) - computeRoomImportanceScore(a, nowTs);
+    });
+  }
+
+  private resortRooms() {
+    this.rooms = this.sortRoomList(this.rooms);
   }
 
   private loadSeenBlobs(): string[] {
@@ -2417,8 +2457,14 @@ class GroundTalkStore {
     }
     const r = this.rooms.find((x) => x.id === roomId);
     if (r && r.unread > 0) {
+      // Measure how quickly I opened & read this room's latest unread peer message!
+      const unreadPeerMsgs = r.messages.filter((m) => m.sender === 'peer').slice(-Math.min(5, r.unread));
+      if (unreadPeerMsgs.length > 0) {
+        const delayMs = Date.now() - unreadPeerMsgs[unreadPeerMsgs.length - 1].ts;
+        this.recordRoomReadInterval(r, delayMs);
+      }
       r.unread = 0;
-      this.rooms = [...this.rooms];
+      this.resortRooms();
       this.persistVault().catch(() => {});
     }
     if (r && !r.isSelf) {
@@ -2724,11 +2770,12 @@ class GroundTalkStore {
         if (payload.rcptType === 'read' && !rd.includes(who)) {
           rd.push(who);
           newlyRead += 1;
+          this.recordRoomReadInterval(room, Date.now() - m.ts);
         }
         return { ...m, deliveredBy: del, readBy: rd };
       });
       if (newlyDelivered > 0 || newlyRead > 0) {
-        this.rooms = [...this.rooms];
+        this.resortRooms();
         this.schedulePersistVault();
         if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
         if (newlyRead > 0) {
@@ -2764,8 +2811,8 @@ class GroundTalkStore {
       expiresAt,
     };
     room.messages = [...room.messages, incomingMsg];
-    // Re-sort room to top cleanly on new message — NEVER block render/wait-loop on IndexedDB flush!
-    this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+    // Re-sort room cleanly by Importance (or Recency) — NEVER block render/wait-loop on IndexedDB flush!
+    this.resortRooms();
     this.notifyPeerMessage(room, payload);
     // TCP-Style Automatic Receipt ACK: send 'read' immediately if actively viewing this room, else 'delivered'!
     if (!room.isSelf && payload.id) {
@@ -2855,7 +2902,7 @@ class GroundTalkStore {
       expiresAt,
     };
     room.messages = [...room.messages, optimisticMsg];
-    this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
+    this.resortRooms();
 
     // Self Note Room: 100% local StrongBox-encrypted vault + Solo Travel Translator!
     if (room.isSelf) {
@@ -3976,6 +4023,7 @@ class GroundTalkStore {
         fontScale: r.fontScale,
         fontFamily: r.fontFamily,
         peerLang: r.peerLang,
+        readIntervalsMs: r.readIntervalsMs,
         topBg: r.topBg || null,
         bottomBg: r.bottomBg || null,
         messages: r.messages.slice(-80),
