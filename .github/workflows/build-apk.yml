@@ -63,7 +63,8 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_NAME="GroundTalk-v3.23.0-android.apk"
+          VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+          APK_NAME="GroundTalk-v${VER}-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
@@ -73,11 +74,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_NAME="GroundTalk-v3.23.0-android.apk"
+          VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+          APK_NAME="GroundTalk-v${VER}-android.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "$APK_NAME" --clobber
           else
             gh release create latest "$APK_NAME" \
-              --title "GroundTalk v3.23.0 — ARM64 Heterogeneous Core Pinning, Full 11-Package Schedule & 0-Error TypeScript Gate" \
+              --title "GroundTalk v${VER} — C11 Singer CA-Kalman Observer, Dual OLED VSync Lead & ARM64 Core Pinning" \
               --notes "Touch-only NFC auto-flip pairing (no passwords, no send/receive choice), multi-person NFC-invited rooms, family emoticons, 5 cognitive readability fonts, Me-Only Vault, and Zero-Storage RAM PC Mirror."
           fi
