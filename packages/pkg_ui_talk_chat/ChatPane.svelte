@@ -111,7 +111,7 @@
   let effFontScale = $derived<FontScaleLevel>(room?.fontScale || talk.fontScale);
   let effFontFamily = $derived<CognitiveFontId>(room?.fontFamily || talk.fontFamily);
   let hasCustomTypo = $derived(Boolean(room?.fontScale || room?.fontFamily));
-  let peerLangSpec = $derived(room && !isSelfRoom ? getPeerLangSpec(room.peerLang) : null);
+  let peerLangSpec = $derived(room ? getPeerLangSpec(room.peerLang) : null);
   let roomTypoStyle = $derived(buildTypographyCssVars(effFontScale, effFontFamily));
 
   let multiPeer = $derived(() => {
@@ -618,18 +618,16 @@
             onclick={beginRename}
             class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
           >방 이름 변경</button>
-          {#if !isSelfRoom}
-            <button
-              type="button"
-              onclick={() => { showRoomMenu = false; showLangSheet = true; }}
-              class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
-            >
-              <span>상대 언어 · 번역</span>
-              <span class={`text-[11.5px] font-bold ${peerLangSpec ? 'text-indigo-600' : 'text-slate-400'}`}>
-                {peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : '끄기'}
-              </span>
-            </button>
-          {/if}
+          <button
+            type="button"
+            onclick={() => { showRoomMenu = false; showLangSheet = true; }}
+            class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+          >
+            <span>{isSelfRoom ? '번역 언어 (여행용)' : '상대 언어 · 번역'}</span>
+            <span class={`text-[11.5px] font-bold ${peerLangSpec ? 'text-indigo-600' : 'text-slate-400'}`}>
+              {peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : '끄기'}
+            </span>
+          </button>
           <button
             type="button"
             onclick={() => { showRoomMenu = false; roomBackupPass = ''; showRoomBackupSheet = true; }}
@@ -980,6 +978,29 @@
                       {/if}
                     {/each}
                   </div>
+                  {#if m.trText}
+                    <div class="mt-2 rounded-xl bg-indigo-50/80 px-3 py-2 text-indigo-950" style="border: var(--gt-px) solid rgba(99,102,241,0.18);">
+                      <div class="mb-0.5 flex items-center justify-between gap-2">
+                        <span class="font-mono text-[10.5px] font-bold uppercase text-indigo-600">{(m.trLang || '').split('-')[0]}</span>
+                        <div class="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onclick={() => talk.speakTranslatedText(m.trText || '', m.trLang)}
+                            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md bg-white px-2 text-[11px] font-bold text-indigo-700 shadow-2xs hover:bg-indigo-100"
+                          >
+                            <TalkIcons name="volume" size={11} />
+                            <span>듣기</span>
+                          </button>
+                          <button
+                            type="button"
+                            onclick={() => copyNoteText(m.trText || '')}
+                            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md bg-white px-2 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-100"
+                          >복사</button>
+                        </div>
+                      </div>
+                      <div class="gt-msg-text font-semibold leading-snug whitespace-pre-wrap break-words">{m.trText}</div>
+                    </div>
+                  {/if}
                   <div class="mt-2 flex items-center justify-between pt-1.5" style="border-top: var(--gt-px) solid var(--gt-line);">
                     <span class="text-[10.5px] font-medium text-slate-400">{fmtTime(m.ts)}</span>
                     <div class="flex items-center gap-1">

@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.18.0';
+const VERSION = '3.18.1';
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
@@ -689,36 +689,62 @@ const server = http.createServer(async (req, res) => {
       let work = translateInFlight.get(cacheKey);
       if (!work) {
         work = (async () => {
-          const ua = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
-          let translated = '';
-          let detectedLang = fromRaw === 'auto' ? '' : fromRaw;
-          try {
-            const gUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(fromRaw)}&tl=${encodeURIComponent(toRaw)}&q=${encodeURIComponent(text)}`;
-            const gr = await fetch(gUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(5000) });
-            if (gr.ok) {
+          const ua = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
+          const callGoogle = async () => {
+            try {
+              const gUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(fromRaw)}&tl=${encodeURIComponent(toRaw)}&q=${encodeURIComponent(text)}`;
+              const gr = await fetch(gUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(4500) });
+              if (!gr.ok) return null;
               const gd = await gr.json();
               if (Array.isArray(gd) && gd.length > 0) {
                 if (typeof gd[0] === 'string') {
-                  translated = gd.join(' ').trim();
-                } else if (Array.isArray(gd[0]) && typeof gd[0][0] === 'string') {
-                  translated = gd[0][0].trim();
-                  if (typeof gd[0][1] === 'string') detectedLang = gd[0][1];
+                  return { translated: gd.join(' ').trim(), detectedLang: fromRaw === 'auto' ? '' : fromRaw };
+                }
+                if (Array.isArray(gd[0]) && typeof gd[0][0] === 'string') {
+                  return {
+                    translated: gd[0][0].trim(),
+                    detectedLang: typeof gd[0][1] === 'string' ? gd[0][1] : (fromRaw === 'auto' ? '' : fromRaw),
+                  };
                 }
               }
-            }
-          } catch {}
-          if (!translated) {
+            } catch {}
+            return null;
+          };
+          const callMyMemory = async () => {
             try {
               const srcLang = fromRaw === 'auto' ? (toRaw === 'ko' ? 'en' : 'ko') : fromRaw;
               const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(`${srcLang}|${toRaw}`)}`;
-              const mr = await fetch(mUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(5500) });
-              if (mr.ok) {
-                const md = await mr.json();
-                const cand = String(md?.responseData?.translatedText || '').trim();
-                if (cand && !cand.startsWith('MYMEMORY WARNING')) translated = cand;
+              const mr = await fetch(mUrl, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(4500) });
+              if (!mr.ok) return null;
+              const md = await mr.json();
+              const cand = String(md?.responseData?.translatedText || '').trim();
+              if (cand && !cand.startsWith('MYMEMORY WARNING')) {
+                return { translated: cand, detectedLang: srcLang };
               }
             } catch {}
+            return null;
+          };
+
+          // Smart Quality+Speed Routing:
+          // - ko <-> ja: MyMemory avoids Google5's English-pivot mistranslations (e.g. 맵게 -> map); race with Google5 fallback!
+          // - All other pairs (en, zh-CN, vi, es, fr, de, th, ru): Google5 (~96-200ms) primary + MyMemory fallback!
+          const isKoJa = (fromRaw === 'ko' && toRaw === 'ja') || (fromRaw === 'ja' && toRaw === 'ko');
+          let out = null;
+          if (isKoJa) {
+            const pMem = callMyMemory();
+            const pGoo = callGoogle();
+            const memRes = await Promise.race([
+              pMem,
+              new Promise((r) => setTimeout(() => r(null), 2200)),
+            ]);
+            out = (memRes && memRes.translated) ? memRes : (await pGoo) || (await pMem);
+          } else {
+            out = await callGoogle();
+            if (!out || !out.translated) out = await callMyMemory();
           }
+
+          const translated = out?.translated || '';
+          const detectedLang = out?.detectedLang || (fromRaw === 'auto' ? '' : fromRaw);
           if (translated) {
             if (translateCache.size >= LIMITS.MAX_TRANSLATE_CACHE) {
               const oldest = translateCache.keys().next().value;

@@ -120,19 +120,20 @@ export interface PeerLangSpec {
   flag: string;
   label: string;
   short: string;
+  bcp47: string;
 }
 
 export const TALK_PEER_LANGS: PeerLangSpec[] = [
-  { code: 'en', flag: '🇺🇸', label: '영어', short: 'EN' },
-  { code: 'ja', flag: '🇯🇵', label: '일본어', short: 'JA' },
-  { code: 'zh-CN', flag: '🇨🇳', label: '중국어', short: 'ZH' },
-  { code: 'vi', flag: '🇻🇳', label: '베트남어', short: 'VI' },
-  { code: 'es', flag: '🇪🇸', label: '스페인어', short: 'ES' },
-  { code: 'fr', flag: '🇫🇷', label: '프랑스어', short: 'FR' },
-  { code: 'de', flag: '🇩🇪', label: '독일어', short: 'DE' },
-  { code: 'th', flag: '🇹🇭', label: '태국어', short: 'TH' },
-  { code: 'ru', flag: '🇷🇺', label: '러시아어', short: 'RU' },
-  { code: 'ko', flag: '🇰🇷', label: '한국어', short: 'KO' },
+  { code: 'en', flag: '🇺🇸', label: '영어', short: 'EN', bcp47: 'en-US' },
+  { code: 'ja', flag: '🇯🇵', label: '일본어', short: 'JA', bcp47: 'ja-JP' },
+  { code: 'zh-CN', flag: '🇨🇳', label: '중국어', short: 'ZH', bcp47: 'zh-CN' },
+  { code: 'vi', flag: '🇻🇳', label: '베트남어', short: 'VI', bcp47: 'vi-VN' },
+  { code: 'es', flag: '🇪🇸', label: '스페인어', short: 'ES', bcp47: 'es-ES' },
+  { code: 'fr', flag: '🇫🇷', label: '프랑스어', short: 'FR', bcp47: 'fr-FR' },
+  { code: 'de', flag: '🇩🇪', label: '독일어', short: 'DE', bcp47: 'de-DE' },
+  { code: 'th', flag: '🇹🇭', label: '태국어', short: 'TH', bcp47: 'th-TH' },
+  { code: 'ru', flag: '🇷🇺', label: '러시아어', short: 'RU', bcp47: 'ru-RU' },
+  { code: 'ko', flag: '🇰🇷', label: '한국어', short: 'KO', bcp47: 'ko-KR' },
 ];
 
 export function getPeerLangSpec(code?: string): PeerLangSpec | null {
@@ -499,7 +500,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.18.0';
+  appVersion = '3.18.1';
   myLang = $state<string>('ko');
   privacyScreen = $state<boolean>(true);
   canUseBiometric = $state<boolean>(false);
@@ -559,6 +560,7 @@ class GroundTalkStore {
   private seenBlobIds: string[] = this.loadSeenBlobs();
   private mailboxCursor = new Map<string, number>();
   private seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private clientTranslateCache = new Map<string, string>();
   private processedBlobSigs: string[] = [];
   private processedBlobSigSet = new Set<string>();
   private pairEs: EventSource | null = null;
@@ -2764,10 +2766,22 @@ class GroundTalkStore {
     room.messages = [...room.messages, optimisticMsg];
     this.rooms = [room, ...this.rooms.filter((r) => r.id !== room.id)];
 
-    // Self Note Room: 100% local StrongBox-encrypted vault + E2E PC Mirror (0 bytes on network/BLE/LAN!)
+    // Self Note Room: 100% local StrongBox-encrypted vault + optional Solo Travel Translator!
     if (room.isSelf) {
       this.schedulePersistVault();
       if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+      if (room.peerLang && room.peerLang !== this.myLang && text && !stickerId) {
+        const targetLang = room.peerLang;
+        this.translateText(text, this.myLang, targetLang).then((tr) => {
+          if (!tr || tr.toLowerCase() === text.toLowerCase()) return;
+          optimisticMsg.trText = tr;
+          optimisticMsg.trLang = targetLang;
+          room.messages = [...room.messages];
+          this.rooms = [...this.rooms];
+          this.schedulePersistVault();
+          if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+        }).catch(() => {});
+      }
       return;
     }
 
@@ -2808,6 +2822,9 @@ class GroundTalkStore {
   async translateText(text: string, from: string, to: string): Promise<string | null> {
     const clean = text.trim();
     if (!clean || !to || from === to) return null;
+    const ck = `${from || 'auto'}|${to}|${clean}`;
+    const hit = this.clientTranslateCache.get(ck);
+    if (hit) return hit;
     try {
       const r = await fetch(this.apiUrl('/api/translate'), {
         method: 'POST',
@@ -2816,16 +2833,36 @@ class GroundTalkStore {
       });
       if (!r.ok) return null;
       const d = (await r.json()) as { ok?: boolean; translated?: string };
-      return d?.ok && d.translated ? d.translated.trim() : null;
+      const out = d?.ok && d.translated ? d.translated.trim() : null;
+      if (out) {
+        if (this.clientTranslateCache.size >= 64) {
+          const oldest = this.clientTranslateCache.keys().next().value;
+          if (oldest) this.clientTranslateCache.delete(oldest);
+        }
+        this.clientTranslateCache.set(ck, out);
+      }
+      return out;
     } catch {
       return null;
     }
   }
 
+  speakTranslatedText(text: string, langCode?: string) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.trim());
+      const spec = getPeerLangSpec(langCode);
+      u.lang = spec?.bcp47 || langCode || 'en-US';
+      u.rate = 0.94;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
   setRoomPeerLang(roomId: string, langCode: string) {
     if (this.isPcMirrorMode) return;
     const room = this.rooms.find((r) => r.id === roomId);
-    if (!room || room.isSelf) return;
+    if (!room) return;
     const clean = (langCode || '').trim();
     room.peerLang = clean || undefined;
     this.rooms = [...this.rooms];

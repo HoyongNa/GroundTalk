@@ -225,7 +225,9 @@ check('GT-22', 'Zero-Knowledge Encrypted Backup/Restore (.gtbak PBKDF2-250k + AE
   jsTxt.includes('importEncryptedBackup') &&
   jsTxt.includes('exportRoomText') &&
   jsTxt.includes('setRoomPeerLang') &&
+  jsTxt.includes('speakTranslatedText') &&
   jsTxt.includes('상대 언어 · 번역') &&
+  jsTxt.includes('번역 언어 (여행용)') &&
   jsTxt.includes('전체 백업') &&
   jsTxt.includes('백업 복원'));
 check('GT-23', 'Multi-User 5-Principles (36~120+ Crowd Storm Shield: Adaptive Coalesced Wakeup + Zero-Copy Shared Gzip Snapshot + Monotonic ?since= Cursor + Deduped Translate Cache + Debounced Seen Flush)',
