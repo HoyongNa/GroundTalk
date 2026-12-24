@@ -6,6 +6,8 @@
 - **Totals**: **18** commits · **36** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
+- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
 - [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
@@ -22,8 +24,6 @@
 - [[Daily/2026-12-22|2026-12-22]] 23:49 `dd7eae7` — GroundTalk v1.3.0: always-on ambient NFC with 100% 2-way dual-path fix, inline room rename, QR camera PC mirror
 - [[Daily/2026-12-22|2026-12-22]] 23:28 `d1dbab5` — GroundTalk v1.2.0: auto-flip touch-only NFC, multi-person NFC rooms, 20 emoticons, 5 cognitive fonts, persistent signing key
 - [[Daily/2026-12-22|2026-12-22]] 23:14 `ceccafd` — fix(nfc): v1.1.1 separate HCE Host (disableReaderMode + setPreferredService) vs ReaderMode (NFC-A/B + Le=0x00)
-- [[Daily/2026-12-22|2026-12-22]] 22:53 `f5aed90` — feat(groundtalk): v1.1.0 extreme readability, launch webpage, universal Android APK (minSdk 24, NFC HCE, StrongBox, C11 JNI)
-- [[Daily/2026-12-22|2026-12-22]] 22:47 `351aa2b` — feat(groundtalk): v1.0.0 1:1 NFC/QR zero-server E2E talk + Me-Only Vault + Zero-Storage RAM PC Mirror
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**

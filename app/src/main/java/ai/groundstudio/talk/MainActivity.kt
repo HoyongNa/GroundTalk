@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 428
+        private const val CURRENT_APK_VERSION_CODE = 429
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -235,19 +235,20 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         extractOpenRoomIntent(intent)
         purgeStaleOtaOnApkUpgrade()
         ensureMessageNotificationChannel()
-        bleMesh = GroundTalkBleMesh(
-            context = applicationContext,
-            onNearbyChanged = { roomIds -> emitBleNearbyToJs(roomIds) },
-            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) },
-            onLocalTxAck = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
-        )
-        lanDirect = GroundTalkLanDirect(
-            context = applicationContext,
-            onNearbyChanged = { roomIds -> emitLanNearbyToJs(roomIds) },
-            onBlobReceived = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) },
-            onLocalTxAck = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
-        )
+        val (sharedBle, sharedLan) = GroundTalkBgService.ensureMeshEngines(applicationContext)
+        bleMesh = sharedBle
+        lanDirect = sharedLan
+        GroundTalkBgService.isUiForeground = true
+        GroundTalkBgService.uiBleNearbyListener = { roomIds -> emitBleNearbyToJs(roomIds) }
+        GroundTalkBgService.uiLanNearbyListener = { roomIds -> emitLanNearbyToJs(roomIds) }
+        GroundTalkBgService.uiBleStatusListener = { emitBleStatusToJs() }
+        GroundTalkBgService.uiBlobListener = { mbId, blob -> deliverIncomingBleBlob(mbId, blob) }
+        GroundTalkBgService.uiLocalTxAckListener = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
         lanDirect?.start(foreground = true)
+        bleMesh?.start(foreground = true)
+        if (GroundTalkBgService.hasPersistedRooms(applicationContext)) {
+            GroundTalkBgService.ensureMeshServiceRunning(applicationContext)
+        }
         requestStartupPermissionsIfNeeded()
 
         webView = WebView(this).apply {
@@ -400,6 +401,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                         emitLanNearbyToJs(l.getNearbyRoomIds())
                         emitLanStatusToJs()
                     }
+                    flushPendingOfflineLocalBlobs()
                 }
             }
         }
@@ -869,7 +871,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
     }
 
-    private fun deliverIncomingBleBlob(mailboxId: String, blob: String) {
+    private fun deliverIncomingBleBlob(mailboxId: String, blob: String): Boolean {
+        if (!this::webView.isInitialized || isFinishing || isDestroyed) return false
         // COM-C6: Stream large LAN blobs (>256 KB) via in-RAM /__lan_blob/<ref> endpoint instead of 192MB JS string OOM!
         if (blob.length > 262_144) {
             if (pendingLargeLanBlobs.size >= 4) {
@@ -885,7 +888,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     webView.evaluateJavascript("window.__gtOnLanBlobRef && window.__gtOnLanBlobRef($qMb, $qRef)", null)
                 }
             }
-            return
+            return true
         }
         // Delegate straight to JS decryption so silent control packets (theme/ttl) and live frames (GTL.)
         // NEVER trigger false "새 메시지가 도착했습니다" notifications, while real messages notify cleanly once!
@@ -895,6 +898,15 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             if (this::webView.isInitialized) {
                 webView.evaluateJavascript("window.__gtOnBleBlob && window.__gtOnBleBlob($qMb, $qBlob)", null)
             }
+        }
+        return true
+    }
+
+    private fun flushPendingOfflineLocalBlobs() {
+        val queued = GroundTalkBgService.drainPendingLocalBlobs(applicationContext)
+        if (queued.isEmpty()) return
+        for ((mbId, blob) in queued) {
+            deliverIncomingBleBlob(mbId, blob)
         }
     }
 
@@ -1039,7 +1051,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     private fun startBgMailboxWatcher() {
         syncBgServiceState()
-        if (bgMailboxIdsCsv.isNotBlank() && bgRelayUrl.startsWith("http")) {
+        if (GroundTalkBgService.hasPersistedRooms(applicationContext) ||
+            (bgMailboxIdsCsv.isNotBlank() && bgRelayUrl.startsWith("http"))
+        ) {
             GroundTalkBgService.startWatching(applicationContext)
         }
     }
@@ -1211,7 +1225,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             }
         } else if (requestCode == REQ_NOTIF || requestCode == REQ_BLE) {
             bleMesh?.let { m ->
-                if (m.hasPermissions()) m.start(foreground = isActivityForeground)
+                if (m.hasPermissions()) {
+                    m.start(foreground = isActivityForeground)
+                    if (GroundTalkBgService.hasPersistedRooms(applicationContext)) {
+                        GroundTalkBgService.ensureMeshServiceRunning(applicationContext)
+                    }
+                }
                 emitBleStatusToJs()
             }
         }
@@ -1406,6 +1425,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     override fun onResume() {
         super.onResume()
         isActivityForeground = true
+        GroundTalkBgService.isUiForeground = true
         stopBgMailboxWatcher()
         bleMesh?.let { m ->
             m.start(foreground = true)
@@ -1419,6 +1439,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
         if (this::webView.isInitialized) {
             webView.evaluateJavascript("window.__gtOnAppResume && window.__gtOnAppResume()", null)
+            flushPendingOfflineLocalBlobs()
         }
         emitPendingUpdateBannerIfNeeded()
         if (resumeInstallAfterSettings) {
@@ -1610,6 +1631,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     override fun onPause() {
         super.onPause()
         isActivityForeground = false
+        GroundTalkBgService.isUiForeground = false
         stopAllNfcModes()
         bleMesh?.setForegroundMode(false)
         lanDirect?.setForegroundMode(false)
@@ -1658,9 +1680,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     override fun onDestroy() {
         applyVoiceAudioModeInternal("off")
         stopVoiceTrackInternal()
-        stopBgMailboxWatcher()
-        bleMesh?.stop()
-        lanDirect?.stop()
+        // Detach UI callbacks ONLY — keep GroundTalkBgService + BLE/LAN auto-discovery mesh alive 24/7!
+        GroundTalkBgService.isUiForeground = false
+        GroundTalkBgService.uiBleNearbyListener = null
+        GroundTalkBgService.uiLanNearbyListener = null
+        GroundTalkBgService.uiBleStatusListener = null
+        GroundTalkBgService.uiBlobListener = null
+        GroundTalkBgService.uiLocalTxAckListener = null
+        if (GroundTalkBgService.hasPersistedRooms(applicationContext)) {
+            GroundTalkBgService.startWatching(applicationContext)
+        }
         try { ttsEngine?.stop(); ttsEngine?.shutdown() } catch (_: Throwable) {}
         ttsEngine = null
         ttsReady = false
@@ -2088,12 +2117,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                     bgRoomMeta.clear()
                     bgRoomMeta.putAll(nextMap)
-                    val mbToRid = HashMap<String, String>(nextMap.size)
-                    for ((mb, pair) in nextMap) {
-                        if (pair.first.isNotEmpty()) mbToRid[mb] = pair.first
-                    }
-                    bleMesh?.updateRooms(mbToRid)
-                    lanDirect?.updateRooms(mbToRid)
+                    GroundTalkBgService.persistRoomsAndSyncMesh(
+                        applicationContext, bgRelayUrl, bgMailboxIdsCsv, nextMap
+                    )
                 } catch (_: Throwable) {}
             }
             syncBgServiceState()

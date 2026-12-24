@@ -3,9 +3,11 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **57** commits · **80** AI moments
+- **Totals**: **57** commits · **81** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
+- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
@@ -39,12 +41,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
 - [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
 - [[Daily/2026-12-23|2026-12-23]] 23:05 `4ae4a4c` — GroundTalk v3.4.0 (GTALK-06): Unpaired Direct BLE GATT Mesh (zero OS pairing, rotating 5m privacy beacons, offline E2E chunked transfer) + Luminous Sapphire Blue Room UI
-- [[Daily/2026-12-23|2026-12-23]] 22:13 `e1f39da` — GroundTalk v3.3.0 (GTALK-05): SMS-style vibration-only heads-up notifications (zero sound), lockscreen privacy, native Zero-Knowledge background watcher, tap-to-open-room
-- [[Daily/2026-12-23|2026-12-23]] 03:25 `e0b24f0` — GroundTalk v3.2.6: per-room hardware fingerprint gate on entry + masked home previews + biometric guard to disable
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
-  - Checking the builds and running all `28/28` GroundTalk gates (`tsc --noEmit` + `GT-28`) and GroundStudioPC build now.
+  - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
   - ### 1. Honest Answer to Your 2 Questions 1. **Is TypeScript `0`?** - **TypeScript errors = `0`** (verified with strict `tsc --noEmit` in `GT-27`; our audit caught and fixed **2 strict TS errors** in [talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
 - [[Daily/2026-12-24|2026-12-24]] 17:34 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Proceed to step 3. And the UI is well controlled with acados + ruckig for our touch and any actions by the user, right? Also, you are controlling the UI by converting it to C11, but is GPU rendering optimization considered when rendering something like Svelte?**
@@ -109,6 +110,4 @@
   - 1:1 단일 방 전용 **실시간 카메라("영상 톡") & 오프라인 전술 GPS 레이더**까지 모두 탑재한 **GroundTalk `v3.9.0` (`vc 390`)** 빌드·배포를 완료했습니다. ### 적용 내용 (`GTALK-11`) 1. **1:1 단일 방 전용 실시간 카메라 ("영상 톡")** ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg
 - [[Daily/2026-12-24|2026-12-24]] 00:12 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **기본적으로 셀프방을 줍시다. Self 무슨 코딩스타일이긴 한데 노션처럼 메모장으로 사용할 수 있는 공간이 되면 좋겠어요. 자기 자신에게 데이터 보내놓고, PC로 연동해서 데이터 왔다갔다 하게 할 수 있으면 좋잖아요? 보안걱정 전혀없이요**
   - 기본 셀프 메모장 **`내 메모`**와 **PC ↔ 휴대폰 양방향 보안 파일·사진·메모 전송**을 탑재한 **GroundTalk `v3.8.0`**을 **APK 재설치 없는 즉시 OTA**로 배포 완료했습니다. ### 적용 내용 (`GTALK-10`) 1. **기본 셀프방 `내 메모` 자동 생성 (외부 송출 `0 B`)** - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/p
-- [[Daily/2026-12-23|2026-12-23]] 23:59 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **카톡보다 느린데요? 그리고 같은 대화방에 있을 때는 진동이 울리면 안됩니다.**
-  - 카톡보다 느렸던 **4대 병목 원인을 전부 제거**하고, **같은 대화방 무진동**까지 반영한 **GroundTalk `v3.7.0` (`vc 370`)** 배포를 완료했습니다. ### 카톡보다 느렸던 원인 4가지 & 해결 (`GTALK-09`) 1. **매 메시지마다 전체 사진 금고(`IndexedDB`) 동기 암호화 대기 (`200~800 ms` 병목)** - 기존에는 짧은 텍스트 1줄을 보내고 받을 때마다 모든 방의 사진까지 포함한 전체 금고를 AES 암호화·디스크 기록(`await pers
 <!-- AUTO-CM-END -->

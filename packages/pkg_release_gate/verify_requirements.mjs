@@ -311,6 +311,20 @@ check('GT-28', 'C11 WASM & JNI 3-State Singer CA-Kalman Observer + Drag/Glide Du
   jniTxt.includes('talk_predict_phase_lead_px') &&
   schedTxt.includes('step_kalman_observer_talk') &&
   schedTxt.includes('predict_phase_lead_talk'));
+const bootRxExists = fs.existsSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkBootReceiver.kt'));
+check('GT-29', 'Always-On Service-Owned Auto-Discovery BLE & LAN Mesh (No App Open Required + BT State/Boot Receivers + Offline BLE Queue)',
+  bootRxExists &&
+  manifestTxt.includes('FOREGROUND_SERVICE_CONNECTED_DEVICE') &&
+  manifestTxt.includes('RECEIVE_BOOT_COMPLETED') &&
+  manifestTxt.includes('GroundTalkBootReceiver') &&
+  bgKtTxt.includes('ensureMeshEngines') &&
+  bgKtTxt.includes('persistRoomsAndSyncMesh') &&
+  bgKtTxt.includes('drainPendingLocalBlobs') &&
+  bgKtTxt.includes('BluetoothAdapter.ACTION_STATE_CHANGED') &&
+  bleKtTxt.includes('ADVERTISE_MODE_BALANCED') &&
+  bleKtTxt.includes('onBluetoothStateChanged') &&
+  ktTxt.includes('flushPendingOfflineLocalBlobs') &&
+  !ktTxt.includes('bleMesh?.stop()'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

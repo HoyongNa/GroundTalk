@@ -3,9 +3,11 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **58** commits · **80** AI moments
+- **Totals**: **58** commits · **81** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
+- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:22 `9117fca` — fix(v3.21.0): use R.drawable.ic_launcher in GroundTalkBgService
@@ -39,12 +41,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
 - [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
 - [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
-- [[Daily/2026-12-23|2026-12-23]] 23:05 `4ae4a4c` — GroundTalk v3.4.0 (GTALK-06): Unpaired Direct BLE GATT Mesh (zero OS pairing, rotating 5m privacy beacons, offline E2E chunked transfer) + Luminous Sapphire Blue Room UI
-- [[Daily/2026-12-23|2026-12-23]] 22:13 `e1f39da` — GroundTalk v3.3.0 (GTALK-05): SMS-style vibration-only heads-up notifications (zero sound), lockscreen privacy, native Zero-Knowledge background watcher, tap-to-open-room
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
-  - Checking the builds and running all `28/28` GroundTalk gates (`tsc --noEmit` + `GT-28`) and GroundStudioPC build now.
+  - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 18:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **When we created Ground Studio, instead of simply LPF processing user input, we attached an observer to the input, right? Is this applied?**
   - ### Honest Answer: **YES in Ground Studio Mobile · NO in GroundTalk (still 1-Euro LPF)** You remembered it **100% accurately**. When we built Ground Studio (`v6.1.0` / `v7.3.0`), we replaced the simple LPF with a **3-State Singer Constant-Acceleration Kalman Observer** ($\hat{x} 
 - [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
@@ -109,6 +110,4 @@
   - **GroundTalk `v3.10.0` (네비게이션 GPS 지도 + NFC 방 복제 단체방)** 구현·검증·즉시 OTA 배포까지 완료했습니다. (`v3.9.0` APK가 설치된 폰은 재설치 없이 상단 바 **`지금 적용`** 1탭으로 0.1초 만에 `v3.10.0`이 적용됩니다.) --- ### 1. GroundBus급 네비게이션 GPS 지도 ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobi
 - [[Daily/2026-12-24|2026-12-24]] 00:22 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 저희 그냥 직결하는 김에 자기 핸드폰 위치나 카메라 정보나 이런 것들도 실시간으로 통신해서 공유할 수 있도록 기능을 제공합시다. 그냥 각 방에서 권한 허용하기만 하면 1:1로 직결로 카메라 전송, GPS공유 등을 할 수 있게 해서 전시 상황같은 경우 유용하게 활용할 수 있게 합시다. 핸드폰 자체가 감시망이 되는거죠. 1:1이면 통신부하도 많이 안걸릴거고, 쏘고 받는 것은 하나의 방에서만 가능하도록 하면 좋겠어요. 그냥 영상통화 같은거죠. 근데, 영상 톡.**
   - 1:1 단일 방 전용 **실시간 카메라("영상 톡") & 오프라인 전술 GPS 레이더**까지 모두 탑재한 **GroundTalk `v3.9.0` (`vc 390`)** 빌드·배포를 완료했습니다. ### 적용 내용 (`GTALK-11`) 1. **1:1 단일 방 전용 실시간 카메라 ("영상 톡")** ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg
-- [[Daily/2026-12-24|2026-12-24]] 00:12 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **기본적으로 셀프방을 줍시다. Self 무슨 코딩스타일이긴 한데 노션처럼 메모장으로 사용할 수 있는 공간이 되면 좋겠어요. 자기 자신에게 데이터 보내놓고, PC로 연동해서 데이터 왔다갔다 하게 할 수 있으면 좋잖아요? 보안걱정 전혀없이요**
-  - 기본 셀프 메모장 **`내 메모`**와 **PC ↔ 휴대폰 양방향 보안 파일·사진·메모 전송**을 탑재한 **GroundTalk `v3.8.0`**을 **APK 재설치 없는 즉시 OTA**로 배포 완료했습니다. ### 적용 내용 (`GTALK-10`) 1. **기본 셀프방 `내 메모` 자동 생성 (외부 송출 `0 B`)** - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/p
 <!-- AUTO-CM-END -->

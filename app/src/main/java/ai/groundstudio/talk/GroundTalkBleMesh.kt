@@ -255,6 +255,20 @@ class GroundTalkBleMesh(
         }
     }
 
+    fun hasRooms(): Boolean = roomsByMailbox.isNotEmpty()
+
+    fun onBluetoothStateChanged(enabled: Boolean) {
+        if (enabled) {
+            if (roomsByMailbox.isNotEmpty() && hasPermissions()) {
+                start(foregroundMode)
+            }
+        } else {
+            stop()
+            nearbyByMailbox.clear()
+            emitNearbyIfChanged()
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun start(foreground: Boolean = true) {
         val modeChanged = foregroundMode != foreground
@@ -486,7 +500,7 @@ class GroundTalkBleMesh(
             val settings = AdvertiseSettings.Builder()
                 .setAdvertiseMode(
                     if (foregroundMode) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-                    else AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+                    else AdvertiseSettings.ADVERTISE_MODE_BALANCED
                 )
                 .setConnectable(true)
                 .setTimeout(0)
@@ -541,7 +555,7 @@ class GroundTalkBleMesh(
             val settingsBuilder = ScanSettings.Builder()
                 .setScanMode(
                     if (foregroundMode) ScanSettings.SCAN_MODE_LOW_LATENCY
-                    else ScanSettings.SCAN_MODE_LOW_POWER
+                    else ScanSettings.SCAN_MODE_BALANCED
                 )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 settingsBuilder

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **68** AI moments
+- **Totals**: **51** commits · **69** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
@@ -40,11 +41,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
 - [[Daily/2026-12-23|2026-12-23]] 02:52 `f6f1976` — GroundTalk v3.2.2: hide splitter percentage + per-room shared top/bottom backgrounds (anyone in room can customize with E2E sync)
 - [[Daily/2026-12-23|2026-12-23]] 02:41 `31c8dd6` — GroundTalk v3.2.1: persistent top update banner until latest installed + auto-resume APK installer after unknown-sources settings
-- [[Daily/2026-12-23|2026-12-23]] 02:32 `a1f5415` — GroundTalk v3.2.0: Stage 1+2 military privacy (FS Ratchet, MPC Watermark, Fixed Padding, Photo EXIF strip/WebP, StrongBox Vault, FLAG_SECURE, Biometric Lock, PC Away Lock, Auto-Vanish TTL)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
-  - Checking the builds and running all `28/28` GroundTalk gates (`tsc --noEmit` + `GT-28`) and GroundStudioPC build now.
+  - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
   - ### 1. Honest Answer to Your 2 Questions 1. **Is TypeScript `0`?** - **TypeScript errors = `0`** (verified with strict `tsc --noEmit` in `GT-27`; our audit caught and fixed **2 strict TS errors** in [talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
 - [[Daily/2026-12-24|2026-12-24]] 17:34 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Proceed to step 3. And the UI is well controlled with acados + ruckig for our touch and any actions by the user, right? Also, you are controlling the UI by converting it to C11, but is GPU rendering optimization considered when rendering something like Svelte?**
@@ -110,6 +111,4 @@
   - 카톡보다 느렸던 **4대 병목 원인을 전부 제거**하고, **같은 대화방 무진동**까지 반영한 **GroundTalk `v3.7.0` (`vc 370`)** 배포를 완료했습니다. ### 카톡보다 느렸던 원인 4가지 & 해결 (`GTALK-09`) 1. **매 메시지마다 전체 사진 금고(`IndexedDB`) 동기 암호화 대기 (`200~800 ms` 병목)** - 기존에는 짧은 텍스트 1줄을 보내고 받을 때마다 모든 방의 사진까지 포함한 전체 금고를 AES 암호화·디스크 기록(`await pers
 - [[Daily/2026-12-23|2026-12-23]] 23:52 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **둘다보내서 빠른놈으로 하죠?**
   - 바로 적용해서 **GroundTalk `v3.6.1` (APK 재설치 없는 즉시 OTA 배포)**까지 완료했습니다! ### 적용 내용 (`Happy-Eyeballs 3경로 동시 레이싱`) - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts)의 `deliverSealedBlob()`에서 `!la
-- [[Daily/2026-12-23|2026-12-23]] 23:43 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **근데 블루투스 통신 붙는게 느리네요. 이것도 개선해주세요**
-  - 두 가지 모두 반영한 **GroundTalk `v3.6.0` (`vc 360`)** 빌드·배포를 완료했습니다. ### 적용 내용 (`GTALK-08`) 1. **같은 공유기 LAN Wi-Fi 폰↔폰 초고속 직통 탑재 (`인터넷 0%`, 최대 `48 MB`)** - [GroundTalkLanDirect.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/t
 <!-- AUTO-CM-END -->

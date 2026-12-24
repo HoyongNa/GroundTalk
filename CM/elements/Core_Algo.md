@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **11** commits · **21** AI moments
+- **Totals**: **10** commits · **22** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 - [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
@@ -15,12 +16,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 00:54 `5c1b600` — GroundTalk v2.2.0: 50:50 Ruckig+acados center splitter, auto-pin photos to top stage, zoomable PhotoLightbox, native Share/Export, Android IME/status insets fix
 - [[Daily/2026-12-23|2026-12-23]] 00:38 `c1aacd4` — GroundTalk v2.1.0: 120Hz Ruckig+acados WASM top photo background curtain + 2D pan/zoom + E2E file/photo transfer + Android FileChooser
 - [[Daily/2026-12-22|2026-12-22]] 22:54 `9774ae5` — fix(c11): define _GNU_SOURCE for glibc strict -std=c11 CLOCK_MONOTONIC_RAW
-- [[Daily/2026-12-22|2026-12-22]] 22:53 `f5aed90` — feat(groundtalk): v1.1.0 extreme readability, launch webpage, universal Android APK (minSdk 24, NFC HCE, StrongBox, C11 JNI)
-- [[Daily/2026-12-22|2026-12-22]] 22:47 `351aa2b` — feat(groundtalk): v1.0.0 1:1 NFC/QR zero-server E2E talk + Me-Only Vault + Zero-Storage RAM PC Mirror
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
-  - Checking the builds and running all `28/28` GroundTalk gates (`tsc --noEmit` + `GT-28`) and GroundStudioPC build now.
+  - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 18:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **When we created Ground Studio, instead of simply LPF processing user input, we attached an observer to the input, right? Is this applied?**
   - ### Honest Answer: **YES in Ground Studio Mobile · NO in GroundTalk (still 1-Euro LPF)** You remembered it **100% accurately**. When we built Ground Studio (`v6.1.0` / `v7.3.0`), we replaced the simple LPF with a **3-State Singer Constant-Acceleration Kalman Observer** ($\hat{x} 
 - [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
