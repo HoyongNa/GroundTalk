@@ -12,13 +12,39 @@
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export const MAX_RATCHET_SKIP = 64;
+export const MAX_RATCHET_SKIP = 256;
+const MAX_INFLATE_BYTES = 16 * 1024 * 1024;
 const GT2_PREFIX = 'GT2.';
 
+export function sanitizeRoomBgConfig(bg: RoomBgConfig | null | undefined): RoomBgConfig | null {
+  if (!bg || typeof bg !== 'object') return null;
+  const val = String(bg.value || '').trim();
+  if (!val) return null;
+  if (bg.kind === 'color') {
+    return /^#[0-9a-fA-F]{3,8}$/.test(val) ? { kind: 'color', value: val } : null;
+  }
+  if (bg.kind === 'photo') {
+    if (
+      val.length <= 4 * 1024 * 1024 &&
+      /^data:image\/(?:webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/.test(val)
+    ) {
+      return { kind: 'photo', value: val };
+    }
+    return null;
+  }
+  return null;
+}
+
 export function bytesToB64u(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const CHUNK = 32768;
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const sub = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
+    let part = '';
+    for (let j = 0; j < sub.length; j++) part += String.fromCharCode(sub[j]);
+    bin += part;
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 export function b64uToBytes(b64u: string): Uint8Array {
@@ -181,8 +207,12 @@ async function inflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
       const { value, done } = await reader.read();
       if (done) break;
       if (value) {
-        chunks.push(value);
         total += value.byteLength;
+        if (total > MAX_INFLATE_BYTES) {
+          try { await reader.cancel(); } catch {}
+          return null; // Reject Deflate-bomb OOM payloads immediately
+        }
+        chunks.push(value);
       }
     }
     const out = new Uint8Array(total);
@@ -372,12 +402,9 @@ export async function openRatchetEnvelope<T>(
   recvStates: Record<string, SenderRatchetState> | undefined,
   blob: string
 ): Promise<{ payload: T; senderId: string; nextRecvState?: SenderRatchetState; isRatchet: boolean } | null> {
-  // Backward compatibility with legacy v1 static-key blobs
+  // Reject legacy v1 static-key downgrade payloads (Forward-Secrecy GT2. mandatory)
   if (!blob.startsWith(GT2_PREFIX)) {
-    const aes = await importAesKeyFromSecret(roomSecretB64, 'CHANNEL_MSG_V1');
-    const payload = await decryptJson<T>(aes, blob);
-    if (!payload) return null;
-    return { payload, senderId: '', isRatchet: false };
+    return null;
   }
 
   let env: Gt2Envelope;
@@ -440,6 +467,10 @@ export async function openRatchetEnvelope<T>(
   if (!mk) return null;
   try {
     const iv = b64uToBytes(env.iv);
+    if (iv.byteLength !== 12) {
+      zeroizeBytes(mk);
+      return null;
+    }
     const ct = b64uToBytes(env.ct);
     const aad = enc.encode(`GT_AAD_V2|${mailboxId}|${env.sid}|${env.seq}|${env.tb}`);
     const aesKey = await crypto.subtle.importKey('raw', mk as BufferSource, { name: 'AES-GCM' }, false, ['decrypt']);
@@ -448,6 +479,12 @@ export async function openRatchetEnvelope<T>(
     );
     zeroizeBytes(mk);
     const payload = await unpackPaddedPayload<T>(pt);
+    if (payload && typeof payload === 'object' && 'senderId' in (payload as Record<string, unknown>)) {
+      const claimed = (payload as Record<string, unknown>).senderId;
+      if (typeof claimed === 'string' && claimed.length > 0 && claimed !== env.sid) {
+        return null; // Reject spoofed senderId inside authenticated GT2 envelope
+      }
+    }
     zeroizeBytes(pt);
     if (!payload) return null;
     return {
@@ -642,6 +679,7 @@ export function decodeMuLawChunk(ulaw: Uint8Array): Float32Array {
 function chooseLiveFixedBucket(rawLen: number): number {
   const needed = rawLen + 5;
   if (needed <= 512) return 512;
+  if (needed <= 940) return 940; // Fits inside single 1,350B LAN UDP packet for 0-RTT voice frames!
   if (needed <= 1536) return 1536;
   if (needed <= 4096) return 4096;
   if (needed <= 8192) return 8192;
@@ -748,6 +786,7 @@ export async function openLiveFrameV2(
   try {
     const key = await getLiveV2SessionBucketKey(sessionKeyB64, lsid, bucket);
     const iv = b64uToBytes(parts[2]);
+    if (iv.byteLength !== 12) return null;
     const ct = b64uToBytes(parts[3]);
     const aad = enc.encode(`GT_LIVE_V2|${mailboxId}|${lsid}|${bucket}`);
     const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, key, ct as BufferSource));
@@ -777,28 +816,12 @@ export async function sealLiveFrame(
 }
 
 export async function openLiveFrame(
-  roomSecretB64: string,
-  mailboxId: string,
-  blob: string
+  _roomSecretB64: string,
+  _mailboxId: string,
+  _blob: string
 ): Promise<LiveTelemetryPayload | null> {
-  if (!blob.startsWith(GTL_PREFIX) || blob.startsWith(GTL2_PREFIX)) return null;
-  const parts = blob.slice(GTL_PREFIX.length).split('.');
-  if (parts.length !== 4) return null;
-  const bucket = Number(parts[0]);
-  const senderId = parts[1];
-  if (!Number.isInteger(bucket) || !senderId) return null;
-  const nowBucket = Math.floor(Date.now() / 30000);
-  if (Math.abs(nowBucket - bucket) > 2) return null;
-  try {
-    const key = await getLiveBucketKey(roomSecretB64, bucket);
-    const iv = b64uToBytes(parts[2]);
-    const ct = b64uToBytes(parts[3]);
-    const aad = enc.encode(`GT_LIVE_V1|${mailboxId}|${senderId}|${bucket}`);
-    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad }, key, ct as BufferSource));
-    return JSON.parse(dec.decode(pt)) as LiveTelemetryPayload;
-  } catch {
-    return null;
-  }
+  // Legacy GTL. static-key live frames disabled to prevent downgrade bypass; GTL.2. PFS session keys required.
+  return null;
 }
 
 export interface TalkWirePayload {
@@ -964,6 +987,7 @@ export async function openEncryptedBackup<T>(passphrase: string, rawText: string
     if (!env || env.v !== 1 || env.app !== 'GroundTalk' || !env.salt || !env.iv || !env.ct) return null;
     const salt = b64uToBytes(env.salt);
     const iv = b64uToBytes(env.iv);
+    if (salt.byteLength < 16 || iv.byteLength !== 12) return null;
     const ct = b64uToBytes(env.ct);
     const compressed = env.comp === 1;
     const aad = enc.encode(`GT_BACKUP_V1|${compressed ? 1 : 0}`);

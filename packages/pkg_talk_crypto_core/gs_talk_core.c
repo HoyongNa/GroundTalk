@@ -207,8 +207,8 @@ int32_t verify_nfc_presence(double rtt_us, int32_t burned) {
 
 int32_t verify_ratchet_window(int32_t last_seq, int32_t incoming_seq, int32_t burned) {
     if (burned != 0) return 0;
-    int32_t delta = incoming_seq - last_seq;
-    if (delta <= 0 || delta > GS_TALK_MAX_SKIP) return 0;
+    int64_t delta = (int64_t)incoming_seq - (int64_t)last_seq;
+    if (delta <= 0 || delta > (int64_t)GS_TALK_MAX_SKIP) return 0;
     return 1;
 }
 

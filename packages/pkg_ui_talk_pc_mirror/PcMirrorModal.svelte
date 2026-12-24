@@ -15,6 +15,7 @@
   let stream: MediaStream | null = null;
   let rafId = 0;
   let scanning = false;
+  let startSeq = 0;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
 
@@ -27,17 +28,20 @@
   }
 
   function stopCamera() {
+    startSeq += 1;
     scanning = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (stream) {
       for (const t of stream.getTracks()) t.stop();
       stream = null;
     }
+    if (videoEl) videoEl.srcObject = null;
     camReady = false;
   }
 
   async function startCamera() {
     stopCamera();
+    const mySeq = ++startSeq;
     camError = '';
     if (!navigator.mediaDevices?.getUserMedia) {
       camError = '이 기기에서 카메라를 열 수 없습니다.';
@@ -45,13 +49,22 @@
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const acquired = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 720 }, height: { ideal: 720 } },
         audio: false,
       });
-      if (!videoEl) return;
+      // Prevent camera hardware leak if modal closed while getUserMedia was pending!
+      if (mySeq !== startSeq || !open || !videoEl) {
+        for (const t of acquired.getTracks()) t.stop();
+        return;
+      }
+      stream = acquired;
       videoEl.srcObject = stream;
       await videoEl.play();
+      if (mySeq !== startSeq || !open) {
+        stopCamera();
+        return;
+      }
       camReady = true;
       scanning = true;
 
@@ -90,6 +103,7 @@
             stopCamera();
             await talk.linkPcByCode(code);
             if (talk.mirrorLinked) onClose();
+            else if (open && !showManual) startCamera();
             return;
           }
         }

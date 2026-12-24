@@ -17,6 +17,7 @@
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
+  import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
 
   interface Props { onBack: () => void; }
   let { onBack }: Props = $props();
@@ -24,6 +25,8 @@
   let draft = $state('');
   let showEmoticons = $state(false);
   let showRoomMenu = $state(false);
+  let confirmLeaveRoom = $state(false);
+  let lastRoomId = $state('');
   let showBgSheet = $state(false);
   let showLangSheet = $state(false);
   let showRoomBackupSheet = $state(false);
@@ -88,9 +91,18 @@
   let mediaHeightPx = $derived(
     splitRatio <= 0.01 ? 0 : Math.max(0, Math.min(Math.max(0, usableHeight - 52), usableHeight * splitRatio))
   );
-  let bottomBg = $derived(room?.bottomBg || null);
+  let bottomBg = $derived(sanitizeRoomBgConfig(room?.bottomBg));
   let isDarkBottom = $derived(bottomBg?.kind === 'color' && bottomBg.value.toLowerCase() === '#18181b');
   let isPhotoBottom = $derived(bottomBg?.kind === 'photo' && Boolean(bottomBg.value));
+  $effect(() => {
+    const rid = room?.id || '';
+    if (rid !== lastRoomId) {
+      lastRoomId = rid;
+      draft = '';
+      confirmLeaveRoom = false;
+      showRoomMenu = false;
+    }
+  });
   let curtainLipColor = $derived.by(() => {
     if (bottomBg?.kind === 'color' && bottomBg.value) return bottomBg.value;
     if (isPhotoBottom) return 'rgba(255, 255, 255, 0.88)';
@@ -754,11 +766,32 @@
             </div>
           </div>
 
-          <button
-            type="button"
-            onclick={() => { showRoomMenu = false; talk.leaveRoom(room.id); if (!isSelfRoom) onBack(); }}
-            class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
-          >{isSelfRoom ? '메모 전체 비우기' : '대화방 나가기'}</button>
+          {#if confirmLeaveRoom}
+            <div class="gt-hairline-t mt-1 rounded-xl bg-rose-50/80 p-2">
+              <div class="mb-1.5 text-[12px] font-bold text-rose-700">
+                {isSelfRoom ? '내 메모를 모두 비울까요?' : '이 대화방을 나가고 기록을 지울까요?'}
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => { confirmLeaveRoom = false; }}
+                  class="h-8 cursor-pointer rounded-lg bg-white text-[12px] font-semibold text-slate-600"
+                  style="border: var(--gt-px) solid var(--gt-line-strong);"
+                >취소</button>
+                <button
+                  type="button"
+                  onclick={() => { confirmLeaveRoom = false; showRoomMenu = false; talk.leaveRoom(room.id); if (!isSelfRoom) onBack(); }}
+                  class="h-8 cursor-pointer rounded-lg bg-rose-600 text-[12px] font-bold text-white"
+                >확인</button>
+              </div>
+            </div>
+          {:else}
+            <button
+              type="button"
+              onclick={() => { confirmLeaveRoom = true; }}
+              class="gt-hairline-t mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-rose-600 transition hover:bg-rose-50"
+            >{isSelfRoom ? '메모 전체 비우기' : '대화방 나가기'}</button>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -1069,7 +1102,17 @@
                           {/if}
                         {/each}
                       </div>
-                      <div class="mt-1.5 border-t border-slate-200/80 pt-1 text-[0.82em] opacity-70">{m.text}</div>
+                      <div class="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-1 text-[0.82em] opacity-75">
+                        <span class="min-w-0 break-words">{m.text}</span>
+                        <button
+                          type="button"
+                          onclick={(e) => { e.stopPropagation(); talk.speakTranslatedText(m.text, room.peerLang || 'en'); }}
+                          class="inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded bg-slate-100 px-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-slate-200"
+                        >
+                          <TalkIcons name="volume" size={10} />
+                          <span>듣기</span>
+                        </button>
+                      </div>
                     {:else}
                       {#each splitTextLinks(m.text) as seg}
                         {#if seg.isUrl}

@@ -2,6 +2,7 @@
   // 1. IN: Stationary-Curtain Top Media & File Stage (0.000px Movement on Splitter Drag!)
   import { tick } from 'svelte';
   import { talk, type RoomBgConfig, type TalkMessage } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import LiveTacticalStage from './LiveTacticalStage.svelte';
 
@@ -59,16 +60,17 @@
   );
 
   let scrollEl = $state<HTMLDivElement | null>(null);
-  let isDarkBg = $derived(topBg?.kind === 'color' && topBg.value.toLowerCase() === '#18181b');
-  let isPhotoBg = $derived(topBg?.kind === 'photo' && Boolean(topBg.value));
+  let safeTopBg = $derived(sanitizeRoomBgConfig(topBg));
+  let isDarkBg = $derived(safeTopBg?.kind === 'color' && safeTopBg.value.toLowerCase() === '#18181b');
+  let isPhotoBg = $derived(safeTopBg?.kind === 'photo' && Boolean(safeTopBg.value));
   // Pure GPU clip-path behind the rising bottom chat curtain (z-10, 0.000px reflow)
   let clipBottomPx = $derived(Math.max(0, containerHeight - Math.max(0, heightPx + 22)));
   let sectionStyle = $derived(() => {
     const clip = `clip-path: inset(0px 0px ${clipBottomPx}px 0px);`;
     const pe = heightPx <= 2 ? ' pointer-events: none;' : '';
-    if (topBg?.kind === 'color' && topBg.value) return `${clip}${pe} background-color: ${topBg.value};`;
-    if (topBg?.kind === 'photo' && topBg.value) {
-      return `${clip}${pe} background-image: url(${topBg.value}); background-size: cover; background-position: center;`;
+    if (safeTopBg?.kind === 'color' && safeTopBg.value) return `${clip}${pe} background-color: ${safeTopBg.value};`;
+    if (safeTopBg?.kind === 'photo' && safeTopBg.value) {
+      return `${clip}${pe} background-image: url(${safeTopBg.value}); background-size: cover; background-position: center;`;
     }
     return `${clip}${pe}`;
   });
@@ -197,49 +199,50 @@
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-1.5">
-                  {#if isApkFile(m.file)}
-                    <button
-                      type="button"
-                      onclick={() => m.file && talk.installReceivedApk(m.file)}
-                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-blue-600 text-[12px] font-bold text-white shadow-[0_2px_8px_rgba(37,99,235,0.24)] transition hover:bg-blue-500 active:scale-95"
-                    >
-                      <TalkIcons name="download" size={13} />
-                      <span>앱 설치</span>
-                    </button>
-                    <button
-                      type="button"
-                      onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
-                      style="border: var(--gt-px) solid var(--gt-line-strong);"
-                    >
-                      <TalkIcons name="file" size={13} />
-                      <span>저장</span>
-                    </button>
-                  {:else}
-                    <button
-                      type="button"
-                      onclick={() => m.file && talk.saveReceivedFile(m.file)}
-                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
-                      style="border: var(--gt-px) solid var(--gt-line-strong);"
-                    >
-                      <TalkIcons name="download" size={13} />
-                      <span>저장</span>
-                    </button>
-                    <button
-                      type="button"
-                      onclick={() => m.file && talk.exportFile(m.file)}
-                      class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[12px] font-semibold text-white transition hover:bg-slate-700"
-                    >
-                      <TalkIcons name="share" size={13} />
-                      <span>내보내기</span>
-                    </button>
-                  {/if}
+                  <button
+                    type="button"
+                    onclick={() => m.file && talk.saveReceivedFile(m.file)}
+                    class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                    style="border: var(--gt-px) solid var(--gt-line-strong);"
+                  >
+                    <TalkIcons name="download" size={13} />
+                    <span>저장</span>
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => m.file && talk.exportFile(m.file)}
+                    class="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[12px] font-semibold text-white transition hover:bg-slate-700"
+                  >
+                    <TalkIcons name="share" size={13} />
+                    <span>내보내기</span>
+                  </button>
                 </div>
               </div>
             {/if}
-            <span class="mt-1 px-1 text-[10.5px] font-medium text-slate-400">
-              {m.sender === 'me' ? '나' : (m.senderName || '상대')} · {fmtTime(m.ts)}
-            </span>
+            <div class="mt-1 flex items-center gap-1.5 px-1 text-[10.5px] font-medium text-slate-400">
+              <span>{m.sender === 'me' ? '나' : (m.senderName || '상대')} · {fmtTime(m.ts)}</span>
+              {#if m.sender === 'me'}
+                {#if m.readBy && m.readBy.length > 0}
+                  <span class="font-bold text-blue-600">✓✓ 읽음</span>
+                {:else if m.deliveredBy && m.deliveredBy.length > 0}
+                  <span class="font-semibold text-sky-600">✓ 수신</span>
+                {:else if m.sendState === 'sending'}
+                  <span>전송중…</span>
+                {:else if m.sendState === 'failed'}
+                  <button
+                    type="button"
+                    onclick={() => talk.retryFailedMessage(roomId, m.id)}
+                    class="cursor-pointer rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-600 hover:bg-rose-100"
+                  >재전송</button>
+                {/if}
+              {/if}
+              <button
+                type="button"
+                onclick={() => talk.deleteMessage(roomId, m.id)}
+                class="cursor-pointer rounded px-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                title="삭제"
+              >×</button>
+            </div>
           </div>
         {/if}
       {/each}

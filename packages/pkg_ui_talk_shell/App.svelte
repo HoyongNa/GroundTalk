@@ -627,7 +627,7 @@
                         {#if isSelfRoom}
                           <span class="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">나</span>
                         {/if}
-                        {#if !talk.isPcMirrorMode && talk.liveRoomId === room.id && (talk.liveCamSending || talk.liveGpsSending || talk.livePeerFrame?.roomId === room.id || talk.livePeerLoc?.roomId === room.id)}
+                        {#if !talk.isPcMirrorMode && (talk.getRoomLivePeers(room.id).length > 0 || (talk.liveRoomId === room.id && (talk.liveCamSending || talk.liveAudioSending || talk.liveGpsSending)))}
                           <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">
                             <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500"></span>
                             <span>LIVE</span>
@@ -707,6 +707,34 @@
 
   {#if !talk.isPcMirrorMode}
     <PcMirrorModal open={talk.modal === 'pc_mirror'} onClose={() => talk.closeModals()} />
+  {/if}
+  {#if !talk.isPcMirrorMode && talk.pendingPcLinkCode}
+    <div class="fixed inset-0 z-[92] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+      <div class="w-full max-w-[340px] rounded-2xl bg-white p-5 shadow-2xl" style="border: var(--gt-px) solid var(--gt-line-strong);">
+        <div class="mb-2 flex items-center gap-2 text-[#111113]">
+          <TalkIcons name="lock" size={18} />
+          <h3 class="text-[16px] font-extrabold tracking-tight">PC 연결 확인</h3>
+        </div>
+        <p class="text-[13px] leading-relaxed text-zinc-600">
+          외부 링크에서 PC 미러 연결을 요청했습니다.<br />
+          코드 <span class="font-mono font-bold text-[#111113]">{talk.pendingPcLinkCode}</span>가 내 PC 화면의 코드와 일치할 때만 연결해 주세요.
+        </p>
+        <p class="mt-2 text-[11.5px] text-zinc-400">지문 잠금 방은 보안상 PC에 전송되지 않습니다.</p>
+        <div class="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onclick={() => talk.cancelPendingPcLink()}
+            class="h-10 cursor-pointer rounded-xl bg-[var(--gt-surface)] text-[13.5px] font-semibold text-zinc-700 hover:bg-zinc-200"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >취소</button>
+          <button
+            type="button"
+            onclick={() => talk.confirmPendingPcLink()}
+            class="h-10 cursor-pointer rounded-xl bg-[#111113] text-[13.5px] font-bold text-white hover:bg-zinc-800"
+          >연결하기</button>
+        </div>
+      </div>
+    </div>
   {/if}
   <PhotoLightbox />
 

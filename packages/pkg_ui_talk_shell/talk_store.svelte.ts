@@ -29,6 +29,7 @@ import {
   openRatchetEnvelope,
   parseLiveV2SessionId,
   purgeLiveKeyCache,
+  sanitizeRoomBgConfig,
   sealEncryptedBackup,
   sealLiveFrameV2,
   sealRatchetEnvelope,
@@ -297,6 +298,7 @@ interface NativeBridge {
   notifyIncomingMessage?: (roomId: string, title: string, body: string) => void;
   clearRoomNotification?: (roomId: string) => void;
   syncMailboxWatch?: (relayUrl: string, idsCsv: string, seenCsv: string, roomMetaJson: string) => void;
+  syncMailboxCursors?: (sinceCsv: string) => void;
   getBleStatus?: () => string;
   requestBlePermission?: () => void;
   sendBleBlob?: (mailboxId: string, blob: string) => boolean;
@@ -612,7 +614,7 @@ class GroundTalkStore {
   private peerLiveSessions = new Map<string, { roomId: string; lsid: string; keyB64: string; senderId: string; replayWin: LiveReplayWindow; lastUsedAt: number }>();
   private roomRelayRxAt = new Map<string, number>();
   private lastBackgroundAt = 0;
-  private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' = 'none';
+  private pendingBioAction: 'none' | 'enable_room' | 'disable_room' | 'enter_room' | 'confirm_pc_link' = 'none';
   private pendingBioRoomId: string | null = null;
   private pendingEnterRoomId: string | null = null;
   private pendingEnterCallback: (() => void) | null = null;
@@ -620,7 +622,9 @@ class GroundTalkStore {
   private appInBackground = false;
   private vaultReady = false;
   private pendingNotificationRoomId: string | null = null;
+  private ephemeralSeenIds: string[] = [];
   isChatViewOpen = $state<boolean>(false);
+  pendingPcLinkCode = $state<string | null>(null);
 
   activeRoom = $derived(
     this.isPcMirrorMode
@@ -713,10 +717,19 @@ class GroundTalkStore {
   }
 
   private rememberSeenBlob(id: string, isEphemeral = false) {
-    if (!id || this.seenBlobIds.includes(id)) return;
+    if (!id) return;
+    if (isEphemeral) {
+      // Keep ephemeral live-frame IDs strictly isolated so 20fps calls NEVER evict chat seenBlobIds!
+      if (!this.ephemeralSeenIds.includes(id)) {
+        this.ephemeralSeenIds.push(id);
+        if (this.ephemeralSeenIds.length > 128) this.ephemeralSeenIds.shift();
+      }
+      return;
+    }
+    if (this.seenBlobIds.includes(id)) return;
     this.seenBlobIds.push(id);
     if (this.seenBlobIds.length > 128) this.seenBlobIds.shift();
-    if (!this.isPcMirrorMode && !isEphemeral) {
+    if (!this.isPcMirrorMode) {
       // Coalesce localStorage + native watcher sync behind 1.5s timer (eliminates 36-user burst disk/JNI storms!)
       if (!this.seenFlushTimer) {
         this.seenFlushTimer = setTimeout(() => {
@@ -728,6 +741,16 @@ class GroundTalkStore {
     }
   }
 
+  private flushSeenBlobsNow() {
+    if (this.seenFlushTimer) {
+      clearTimeout(this.seenFlushTimer);
+      this.seenFlushTimer = null;
+    }
+    if (!this.isPcMirrorMode) {
+      try { localStorage.setItem(SEEN_BLOBS_STORAGE, JSON.stringify(this.seenBlobIds)); } catch {}
+    }
+  }
+
   private syncNativeMailboxWatch() {
     if (this.isPcMirrorMode) return;
     const native = this.getNative();
@@ -735,8 +758,13 @@ class GroundTalkStore {
     try {
       const ids = Array.from(new Set(this.rooms.map((r) => r.mailboxId).filter(Boolean)));
       const meta: Record<string, { id: string; name: string }> = {};
+      const sinceParts: string[] = [];
       for (const r of this.rooms) {
-        if (r.mailboxId) meta[r.mailboxId] = { id: r.id, name: r.name || 'GroundTalk' };
+        if (r.mailboxId) {
+          meta[r.mailboxId] = { id: r.id, name: r.name || 'GroundTalk' };
+          const cur = this.mailboxCursor.get(r.mailboxId);
+          if (cur !== undefined && cur > 0) sinceParts.push(`${r.mailboxId}:${cur}`);
+        }
       }
       const base = this.relayBase || DEFAULT_PUBLIC_RELAY;
       native.syncMailboxWatch(
@@ -745,6 +773,7 @@ class GroundTalkStore {
         this.seenBlobIds.slice(-96).join(','),
         JSON.stringify(meta)
       );
+      native.syncMailboxCursors?.(sinceParts.join(','));
     } catch {}
   }
 
@@ -873,33 +902,42 @@ class GroundTalkStore {
       }
       return;
     }
-    // Fallback if app restarted and raw blob is no longer in RAM: re-seal message text cleanly!
+    // Fallback if app restarted and raw blob is no longer in RAM: re-seal text OR file cleanly & preserve msg ID!
     const msg = room.messages.find((m) => m.id === msgId && m.sender === 'me');
     if (!msg) return;
+    const kind = msg.file ? 'file' : (msg.stickerId ? 'sticker' : 'msg');
     const sealed = await this.enqueueRoomSend(room.id, async () => {
       const nextSeq = (room.sendSeq || 0) + 1;
-      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, msg.text, msg.stickerId ? 'sticker' : 'msg', {
+      const payload = await buildHashChainedPayload(nextSeq, room.lastHash, msg.text, kind, {
         senderId: this.myDeviceId,
         senderName: this.myAlias || '나',
         trText: msg.trText,
         trLang: msg.trLang,
         stickerId: msg.stickerId,
+        file: msg.file,
       });
       room.sendSeq = nextSeq;
       room.lastHash = payload.msgHash;
+      room.messages = room.messages.map((m) =>
+        m.id === msgId ? { ...m, id: payload.id, seq: nextSeq, msgHash: payload.msgHash, ts: payload.ts } : m
+      );
+      this.rooms = [...this.rooms];
       const s = await sealRatchetEnvelope(room.secretB64, room.mailboxId, this.myDeviceId, room.ratchetSend, payload);
       room.ratchetSend = s.nextState;
       return { payload, blob: s.blob };
     });
+    const newId = sealed.payload.id;
+    const newKey = `${roomId}:${newId}`;
+    this.schedulePersistVault();
     const res = await this.deliverSealedBlob(room, sealed.blob);
     if (res.relayOk) {
-      this.setMessageSendState(roomId, msgId, 'relay_ok');
+      this.setMessageSendState(roomId, newId, 'relay_ok');
       this.showToast('재전송 완료', 1800);
     } else if (res.lanSent || res.bleSent) {
-      this.setMessageSendState(roomId, msgId, 'local_ok');
+      this.setMessageSendState(roomId, newId, 'local_ok');
     } else {
-      this.pendingRetries.set(key, { roomId, msgId, blob: sealed.blob });
-      this.setMessageSendState(roomId, msgId, 'failed');
+      this.pendingRetries.set(newKey, { roomId, msgId: newId, blob: sealed.blob });
+      this.setMessageSendState(roomId, newId, 'failed');
       this.showToast('재전송 실패 · 인터넷 연결을 확인해 주세요', 2600);
     }
   }
@@ -1813,8 +1851,21 @@ class GroundTalkStore {
       this.showToast('메모를 비웠습니다');
       return;
     }
+    if (this.liveRoomId === roomId) {
+      this.stopLiveSession(true);
+    }
+    if (target?.mailboxId) {
+      this.mailboxCursor.delete(target.mailboxId);
+    }
+    for (const k of Array.from(this.pendingRetries.keys())) {
+      if (k.startsWith(`${roomId}:`)) this.pendingRetries.delete(k);
+    }
+    this.stagedAttachments = this.stagedAttachments.filter((a) => a.roomId !== roomId);
     this.rooms = this.rooms.filter((r) => r.id !== roomId);
-    if (this.activeRoomId === roomId) this.activeRoomId = '';
+    if (this.activeRoomId === roomId) {
+      this.activeRoomId = '';
+      this.isChatViewOpen = false;
+    }
     if (this.inviteTargetRoomId === roomId) this.inviteTargetRoomId = null;
     this.getNative()?.clearRoomNotification?.(roomId);
     this.syncNativeMailboxWatch();
@@ -1945,7 +1996,13 @@ class GroundTalkStore {
         this.appInBackground = true;
         this.privacyVeil = true;
         this.lastBackgroundAt = Date.now();
+        // Flush pending seen IDs & vault synchronously before handing off to native watcher (Zero Self-Notify!)
+        this.flushSeenBlobsNow();
         if (this.persistTimer) this.persistVault().catch(() => {});
+        // Release camera/GPS if app backgrounds without active voice call (prevents battery/sensor leak!)
+        if (!this.liveAudioSending && (this.liveVideoSending || this.liveLocSending)) {
+          this.stopMyOutgoingLive(true);
+        }
         // Hand off single long-poll cleanly to native background watcher (Zero Dual-Poll Storm)
         this.syncNativeMailboxWatch();
         this.mailboxWaitGen += 1;
@@ -1957,6 +2014,16 @@ class GroundTalkStore {
         const bioRid = this.pendingBioRoomId;
         this.pendingBioAction = 'none';
         this.pendingBioRoomId = null;
+        if (action === 'confirm_pc_link') {
+          const code = this.pendingPcLinkCode;
+          this.pendingPcLinkCode = null;
+          if (ok && code) {
+            this.linkPcByCode(code);
+          } else {
+            this.showToast('PC 연결이 취소되었습니다');
+          }
+          return;
+        }
         if (action === 'enable_room' && bioRid) {
           if (ok) {
             const rm = this.rooms.find((r) => r.id === bioRid);
@@ -1992,6 +2059,8 @@ class GroundTalkStore {
           this.pendingEnterRoomId = null;
           this.pendingEnterCallback = null;
           if (ok && rid) {
+            this.appLocked = false;
+            this.lastBackgroundAt = 0;
             this.selectRoom(rid);
             cb?.();
           }
@@ -2006,7 +2075,7 @@ class GroundTalkStore {
         this.appInBackground = false;
         this.privacyVeil = false;
         if (!this.isPcMirrorMode) {
-          const skipLock = this.suppressNextResumeLock;
+          const skipLock = this.suppressNextResumeLock || (this.liveAudioSending && this.liveVoiceMode === 'earpiece');
           this.suppressNextResumeLock = false;
           // Re-check device lock capability on resume (e.g. right after user sets fingerprint/PIN in Settings!)
           const n = this.getNative();
@@ -2014,28 +2083,38 @@ class GroundTalkStore {
             this.hasNativeBiometricBridge = true;
             try { this.canUseBiometric = Boolean(n.canUseBiometric()); } catch {}
           }
-          const curRoomLocked = Boolean(this.rooms.find((r) => r.id === this.activeRoomId)?.biometricLock);
+          const curRoom = this.rooms.find((r) => r.id === this.activeRoomId);
+          const curRoomLocked = Boolean(curRoom?.biometricLock);
           if (!skipLock && curRoomLocked && this.canUseBiometric && this.isChatViewOpen && this.lastBackgroundAt > 0) {
             this.appLocked = true;
             this.requestBiometricUnlock();
           } else if (this.appLocked) {
             this.requestBiometricUnlock();
           }
-          if (this.isChatViewOpen && this.activeRoomId) {
-            this.getNative()?.clearRoomNotification?.(this.activeRoomId);
+          if (this.isChatViewOpen && curRoom) {
+            this.getNative()?.clearRoomNotification?.(curRoom.id);
+            if (curRoom.unread > 0) {
+              curRoom.unread = 0;
+              this.resortRooms();
+              this.schedulePersistVault();
+            }
+            if (!curRoom.isSelf) this.sendReadReceiptsForRoom(curRoom).catch(() => {});
           }
           this.checkPersistentUpdateStatus().catch(() => {});
           this.sweepExpiredMessages();
           this.syncNativeMailboxWatch();
           this.connectAllMailboxes();
+          this.flushPendingRetries().catch(() => {});
           if (!this.inviteTargetRoomId && !this.needsNameSetup && this.ambientNfcAllowed) {
             this.ensureAmbientNfcSession(true);
           }
         }
       };
       w.__gtOnDeepLinkPcCode = (code: string) => {
-        if (code && code.length === 6 && !this.isPcMirrorMode) {
-          this.linkPcByCode(code);
+        const clean = String(code || '').replace(/\D/g, '').slice(0, 6);
+        if (clean.length === 6 && !this.isPcMirrorMode) {
+          // SEC-C2: Never auto-exfiltrate vault via 1-click gtalk://pc deep link! Require explicit confirmation.
+          this.pendingPcLinkCode = clean;
         }
       };
       w.__gtOnOpenRoomFromNotification = (roomId: string) => {
@@ -2129,7 +2208,8 @@ class GroundTalkStore {
       if (pcParam.length === 6) {
         this.showLanding = false;
         try { window.history.replaceState({}, '', window.location.pathname); } catch {}
-        this.linkPcByCode(pcParam);
+        // SEC-C2: Require explicit user confirmation before linking PC mirror!
+        this.pendingPcLinkCode = pcParam;
       }
     }
 
@@ -2580,12 +2660,29 @@ class GroundTalkStore {
     } catch {}
   }
 
+  confirmPendingPcLink() {
+    const code = this.pendingPcLinkCode;
+    if (!code) return;
+    const hasLocked = this.rooms.some((r) => r.biometricLock);
+    if (hasLocked && this.canUseBiometric && this.getNative()?.authenticateBiometric) {
+      this.pendingBioAction = 'confirm_pc_link';
+      this.getNative()?.authenticateBiometric?.('PC 연결 본인 확인');
+      return;
+    }
+    this.pendingPcLinkCode = null;
+    this.linkPcByCode(code);
+  }
+
+  cancelPendingPcLink() {
+    this.pendingPcLinkCode = null;
+  }
+
   applyAutoUpdate() {
     const native = this.getNative();
     if (this.apkUpdateVersion) {
       const launched = Boolean(native?.installDownloadedUpdate?.());
       if (launched) return;
-      if (this.apkUpdateUrl) {
+      if (this.apkUpdateUrl && (/^https:\/\//i.test(this.apkUpdateUrl) || /^http:\/\/127\.0\.0\.1(?::\d+)?\//i.test(this.apkUpdateUrl))) {
         try { window.location.href = this.apkUpdateUrl; } catch {}
         return;
       }
@@ -2705,10 +2802,17 @@ class GroundTalkStore {
           const seenParam = this.seenBlobIds.slice(needLegacySeen ? -64 : -32).join(',');
           const sinceParam = sinceParts.join(',');
           const qs = `ids=${encodeURIComponent(ids.join(','))}&fg=1${sinceParam ? `&since=${encodeURIComponent(sinceParam)}` : ''}${seenParam ? `&seen=${encodeURIComponent(seenParam)}` : ''}`;
-          const res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
-            cache: 'no-store',
-            signal: ac.signal,
-          });
+          // 28s client timeout prevents half-open TCP hangs on Wi-Fi <-> 5G handoff (server returns at 20s)
+          const waitTimer = setTimeout(() => ac.abort(), 28_000);
+          let res: Response;
+          try {
+            res = await fetch(this.apiUrl(`/api/mailbox/wait?${qs}`), {
+              cache: 'no-store',
+              signal: ac.signal,
+            });
+          } finally {
+            clearTimeout(waitTimer);
+          }
           if (gen !== this.mailboxWaitGen) return;
           if (res.ok) {
             consecutiveFails = 0;
@@ -2897,8 +3001,9 @@ class GroundTalkStore {
     }
 
     if (payload.kind === 'theme' && payload.bgSlot) {
-      if (payload.bgSlot === 'top') room.topBg = payload.bg || null;
-      else room.bottomBg = payload.bg || null;
+      const safeBg = sanitizeRoomBgConfig(payload.bg);
+      if (payload.bgSlot === 'top') room.topBg = safeBg;
+      else room.bottomBg = safeBg;
       room.lastHash = payload.msgHash;
       this.rooms = [...this.rooms];
       const slotLabel = payload.bgSlot === 'top' ? '상단 배경' : '하단 배경';
@@ -2980,7 +3085,8 @@ class GroundTalkStore {
     const expiresAt = room.ttlMs && room.ttlMs > 0 ? Date.now() + room.ttlMs : undefined;
     room.lastHash = payload.msgHash;
     room.updatedAt = payload.ts;
-    if (this.activeRoomId !== room.id) room.unread += 1;
+    const viewingThisRoom = !this.appInBackground && this.isChatViewOpen && this.activeRoomId === room.id;
+    if (!viewingThisRoom) room.unread += 1;
     const incomingMsg: TalkMessage = {
       id: payload.id,
       sender: 'peer',
@@ -3003,7 +3109,6 @@ class GroundTalkStore {
     this.notifyPeerMessage(room, payload);
     // TCP-Style Automatic Receipt ACK: send 'read' immediately if actively viewing this room, else 'delivered'!
     if (!room.isSelf && payload.id) {
-      const viewingThisRoom = !this.appInBackground && this.isChatViewOpen && this.activeRoomId === room.id;
       if (viewingThisRoom && !this.ackedReadIds.has(payload.id)) {
         this.ackedReadIds.add(payload.id);
         this.ackedDeliveredIds.add(payload.id);
@@ -3012,9 +3117,6 @@ class GroundTalkStore {
         this.ackedDeliveredIds.add(payload.id);
         this.sendReceiptPacket(room, 'delivered', [payload.id]).catch(() => {});
       }
-    }
-    if (payload.file?.mime?.startsWith('image/') && payload.file.dataB64) {
-      this.setBackgroundPhotoFromDataUrl(`data:${payload.file.mime};base64,${payload.file.dataB64}`).catch(() => {});
     }
     // Auto-translate incoming foreign message into myLang when peerLang is active and not yet translated into myLang
     if (
@@ -3064,13 +3166,10 @@ class GroundTalkStore {
     if (!room) return;
 
     // 0-ms Optimistic Frame-0 Render: show bubble immediately BEFORE async crypto & IndexedDB!
-    const nextSeq = room.sendSeq + 1;
-    const prevHash = room.lastHash;
     const kind = stickerId ? 'sticker' : 'msg';
     const nowTs = Date.now();
     const tempId = bytesToB64u(crypto.getRandomValues(new Uint8Array(8)));
     const expiresAt = room.ttlMs && room.ttlMs > 0 ? nowTs + room.ttlMs : undefined;
-    room.sendSeq = nextSeq;
     room.updatedAt = nowTs;
     const willTranslate = Boolean(room.peerLang && room.peerLang !== this.myLang && text && !stickerId);
     const optimisticMsg: TalkMessage = {
@@ -3083,9 +3182,9 @@ class GroundTalkStore {
       trLang: willTranslate ? room.peerLang : undefined,
       stickerId,
       ts: nowTs,
-      seq: nextSeq,
+      seq: room.sendSeq + 1,
       msgHash: '',
-      prevHash,
+      prevHash: room.lastHash,
       expiresAt,
       sendState: room.isSelf ? undefined : 'sending',
     };
@@ -3094,6 +3193,7 @@ class GroundTalkStore {
 
     // Self Note Room: 100% local StrongBox-encrypted vault + Solo Travel Translator!
     if (room.isSelf) {
+      room.sendSeq += 1;
       this.schedulePersistVault();
       if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
       if (willTranslate && room.peerLang) {
@@ -3135,6 +3235,8 @@ class GroundTalkStore {
     }
 
     const { payload, blob } = await this.enqueueRoomSend(room.id, async () => {
+      const nextSeq = (room.sendSeq || 0) + 1;
+      room.sendSeq = nextSeq;
       const p = await buildHashChainedPayload(nextSeq, room.lastHash, text, kind, {
         senderId: this.myDeviceId,
         senderName: this.myAlias || '나',
@@ -3146,7 +3248,7 @@ class GroundTalkStore {
       if (rmLive) {
         rmLive.messages = rmLive.messages.map((m) =>
           m.id === tempId
-            ? { ...m, id: p.id, ts: p.ts, msgHash: p.msgHash, trText, trLang, trPending: false }
+            ? { ...m, id: p.id, seq: nextSeq, ts: p.ts, msgHash: p.msgHash, trText, trLang, trPending: false }
             : m
         );
         rmLive.lastHash = p.msgHash;
@@ -3189,30 +3291,23 @@ class GroundTalkStore {
     const hit = this.clientTranslateCache.get(ck);
     if (hit) return hit;
     let out: string | null = null;
-    // 1. Primary: GroundTalk Anonymous Dual-Engine NMT Proxy (/api/translate)
+    // Anonymous Zero-Log NMT Proxy ONLY (/api/translate, 4.5s timeout — NEVER leaks victim IP directly to 3rd parties!)
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 4500);
     try {
       const r = await fetch(this.apiUrl('/api/translate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: clean.slice(0, 2000), from: from || 'auto', to }),
+        signal: ac.signal,
       });
       if (r.ok) {
         const d = (await r.json()) as { ok?: boolean; translated?: string };
         if (d?.ok && d.translated) out = d.translated.trim();
       }
     } catch {}
-    // 2. Direct Fallback: MyMemory CORS NMT (works even if relay tunnel temporarily drops!)
-    if (!out) {
-      try {
-        const src = from && from !== 'auto' ? from : (to === 'ko' ? 'en' : 'ko');
-        const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 500))}&langpair=${encodeURIComponent(`${src}|${to}`)}`;
-        const mr = await fetch(mUrl);
-        if (mr.ok) {
-          const md = (await mr.json()) as { responseData?: { translatedText?: string } };
-          const cand = String(md?.responseData?.translatedText || '').trim();
-          if (cand && !cand.startsWith('MYMEMORY WARNING')) out = cand;
-        }
-      } catch {}
+    finally {
+      clearTimeout(timer);
     }
     if (out) {
       if (this.clientTranslateCache.size >= 64) {
@@ -3292,10 +3387,16 @@ class GroundTalkStore {
 
   async exportEncryptedBackup(passphrase: string, roomId?: string, share = false): Promise<boolean> {
     if (this.isPcMirrorMode) return false;
-    const targets = roomId ? this.rooms.filter((r) => r.id === roomId) : this.rooms;
+    // SEC-C5: Never silently export biometric-locked rooms from unauthenticated Home bulk backup!
+    const allTargets = roomId ? this.rooms.filter((r) => r.id === roomId) : this.rooms;
+    const targets = roomId ? allTargets : allTargets.filter((r) => !r.biometricLock);
+    const skippedLocked = !roomId ? allTargets.length - targets.length : 0;
     if (targets.length === 0) {
-      this.showToast('백업할 대화방이 없습니다');
+      this.showToast(skippedLocked > 0 ? '지문 잠금 방은 각 방에 입장해 개별 백업해 주세요' : '백업할 대화방이 없습니다');
       return false;
+    }
+    if (skippedLocked > 0) {
+      this.showToast(`지문 잠금 방 ${skippedLocked}개는 보안상 제외하고 백업합니다`, 3000);
     }
     try {
       const payload = {
@@ -4233,9 +4334,11 @@ class GroundTalkStore {
 
   private async pushSnapshotToPc() {
     if (!this.mirrorLinked || !this.mirrorAesKey || !this.mirrorSid) return;
-    const snap: MirrorSnapshot = {
-      activeRoomId: this.activeRoomId,
-      rooms: this.rooms.map((r) => ({
+    // SEC-C5: Exclude biometricLock rooms from volatile PC mirror; FN-C1: cap inline file bytes so snapshot NEVER exceeds 14MB!
+    let budgetB64 = 4_500_000;
+    const safeRooms = this.rooms
+      .filter((r) => !r.biometricLock)
+      .map((r) => ({
         id: r.id,
         name: r.name,
         isSelf: Boolean(r.isSelf),
@@ -4246,17 +4349,31 @@ class GroundTalkStore {
         fontFamily: r.fontFamily,
         peerLang: r.peerLang,
         readIntervalsMs: r.readIntervalsMs,
-        topBg: r.topBg || null,
-        bottomBg: r.bottomBg || null,
-        messages: r.messages.slice(-80),
-      })),
+        topBg: sanitizeRoomBgConfig(r.topBg),
+        bottomBg: sanitizeRoomBgConfig(r.bottomBg),
+        messages: r.messages.slice(-80).map((m) => {
+          if (!m.file?.dataB64) return m;
+          const sz = m.file.dataB64.length;
+          if (sz <= 350_000 && budgetB64 >= sz) {
+            budgetB64 -= sz;
+            return m;
+          }
+          return { ...m, file: { ...m.file, dataB64: '' } };
+        }),
+      }));
+    const snap: MirrorSnapshot = {
+      activeRoomId: safeRooms.some((r) => r.id === this.activeRoomId) ? this.activeRoomId : (safeRooms[0]?.id || ''),
+      rooms: safeRooms,
     };
     const cipher = await encryptJson(this.mirrorAesKey, { kind: 'snapshot', snap });
-    await fetch(this.apiUrl('/api/mirror/send'), {
+    const res = await fetch(this.apiUrl('/api/mirror/send'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: this.mirrorSid, to: 'pc', cipher }),
-    });
+    }).catch(() => null);
+    if (res && !res.ok) {
+      this.showToast('PC 동기화 크기 제한 초과 — 일부 첨부 제외됨', 2400);
+    }
   }
 
   async revokePcMirror() {

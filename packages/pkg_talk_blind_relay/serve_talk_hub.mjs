@@ -23,10 +23,38 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_UI_DIR = path.join(ROOT_DIR, 'dist_ui');
 const PORT = Number(process.env.GROUNDTALK_PORT || 8798);
-const VERSION = '3.19.2';
+const VERSION = '3.20.0';
 const SERVER_BOOT_EPOCH = Date.now();
+let globalMailboxSeq = SERVER_BOOT_EPOCH * 1000;
 let totalDrops = 0;
 let totalWaits = 0;
+
+/* ── Per-IP Sliding-Window Rate Limiter (Zero-Disk Fixed-Cap RAM Map, Blocks DoS & 6-Digit Brute-Force) ── */
+const ipRateWindows = new Map(); // "ip|bucket" -> { count, resetAt }
+function clientIp(req) {
+  const cf = req?.headers?.['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf.trim()) return cf.trim().slice(0, 64);
+  const xff = req?.headers?.['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim().slice(0, 64);
+  return String(req?.socket?.remoteAddress || 'local').slice(0, 64);
+}
+function checkRateLimit(req, bucket, limitPerMin) {
+  const ip = clientIp(req);
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return true;
+  const now = Date.now();
+  const key = `${ip}|${bucket}`;
+  let slot = ipRateWindows.get(key);
+  if (!slot || now >= slot.resetAt) {
+    if (ipRateWindows.size >= 4096) {
+      const oldest = ipRateWindows.keys().next().value;
+      if (oldest) ipRateWindows.delete(oldest);
+    }
+    slot = { count: 0, resetAt: now + 60_000 };
+    ipRateWindows.set(key, slot);
+  }
+  slot.count += 1;
+  return slot.count <= limitPerMin;
+}
 
 const LIMITS = Object.freeze({
   MAX_JSON_BYTES: 14 * 1024 * 1024,
@@ -105,6 +133,8 @@ function sendStatic(req, res, entry, cacheControl) {
       Vary: 'Accept-Encoding',
       'Cache-Control': cacheControl,
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
     });
     res.end(entry.gz);
     return true;
@@ -115,6 +145,8 @@ function sendStatic(req, res, entry, cacheControl) {
     ETag: entry.etag,
     'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(entry.raw);
   return true;
@@ -130,6 +162,8 @@ function sendJson(res, status, obj, req = null) {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   };
   if (raw.length > 512 && ae.includes('gzip')) {
     const gz = zlib.gzipSync(raw, { level: 5 });
@@ -178,21 +212,34 @@ function makeShortCode() {
 }
 
 /* ── 1. Zero-Knowledge Blind Mailbox (RAM-Only, Bounded 96MB LRU, Opaque Blobs) ── */
-const mailboxes = new Map(); // mailboxId -> { blobs: [{id, ts, blob}], clients: Set<res>, waiters: Set<fn>, lastAccess }
+const mailboxes = new Map(); // mailboxId -> { blobs: [{id, seq, ts, blob}], ephemeral: [], nextSeq, clients: Set<res>, waiters: Set<fn>, lastAccess }
 let totalMailboxRamBytes = 0;
+
+function subtractMailboxBytes(mb) {
+  if (!mb || !Array.isArray(mb.blobs)) return;
+  let sum = 0;
+  for (const b of mb.blobs) sum += (b?.blob?.length || 0);
+  totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - sum);
+}
 
 function enforceRamBudget() {
   while (totalMailboxRamBytes > LIMITS.MAX_TOTAL_RAM_BYTES && mailboxes.size > 0) {
     let evicted = false;
-    for (const [id, mb] of mailboxes.entries()) {
-      if (mb.blobs.length > 0) {
-        const old = mb.blobs.shift();
-        totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (old?.blob?.length || 0));
-        evicted = true;
-        break;
-      } else {
-        mailboxes.delete(id);
+    // Pass 1: Prefer evicting idle mailboxes with no active listeners
+    for (const pass of [0, 1]) {
+      for (const [id, mb] of mailboxes.entries()) {
+        const isActive = (mb.waiters && mb.waiters.size > 0) || (mb.clients && mb.clients.size > 0);
+        if (pass === 0 && isActive) continue;
+        if (mb.blobs.length > 0) {
+          const old = mb.blobs.shift();
+          totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (old?.blob?.length || 0));
+          evicted = true;
+          break;
+        } else if (!isActive) {
+          mailboxes.delete(id);
+        }
       }
+      if (evicted) break;
     }
     if (!evicted) break;
   }
@@ -202,10 +249,22 @@ function getOrCreateMailbox(id) {
   let mb = mailboxes.get(id);
   if (!mb) {
     if (mailboxes.size >= LIMITS.MAX_MAILBOXES) {
-      const oldestKey = mailboxes.keys().next().value;
-      if (oldestKey) mailboxes.delete(oldestKey);
+      // Never evict an active mailbox with waiters/SSE clients if an idle one exists!
+      let evictKey = null;
+      for (const [k, cand] of mailboxes.entries()) {
+        if ((cand.waiters?.size || 0) === 0 && (cand.clients?.size || 0) === 0) {
+          evictKey = k;
+          break;
+        }
+      }
+      if (!evictKey) evictKey = mailboxes.keys().next().value;
+      if (evictKey) {
+        const oldMb = mailboxes.get(evictKey);
+        if (oldMb) subtractMailboxBytes(oldMb);
+        mailboxes.delete(evictKey);
+      }
     }
-    mb = { blobs: [], ephemeral: [], nextSeq: SERVER_BOOT_EPOCH * 1000, wakeTimer: null, clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
+    mb = { blobs: [], ephemeral: [], nextSeq: globalMailboxSeq, wakeTimer: null, clients: new Set(), waiters: new Set(), lastAccess: Date.now() };
     mailboxes.set(id, mb);
   }
   mb.lastAccess = Date.now();
@@ -222,6 +281,8 @@ function sendPreparedJsonBuffer(res, rawBuf, gzBuf, req) {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   };
   if (gzBuf && ae.includes('gzip')) {
     headers['Content-Encoding'] = 'gzip';
@@ -306,11 +367,22 @@ const HB_FRAME = Buffer.from('event: hb\ndata: 1\n\n', 'utf8');
 setInterval(() => {
   const now = Date.now();
   for (const [id, mb] of mailboxes.entries()) {
-    mb.blobs = mb.blobs.filter((b) => now - b.ts < LIMITS.MAILBOX_TTL_MS);
+    const kept = [];
+    for (const b of mb.blobs) {
+      if (now - b.ts < LIMITS.MAILBOX_TTL_MS) {
+        kept.push(b);
+      } else {
+        totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (b?.blob?.length || 0));
+      }
+    }
+    mb.blobs = kept;
     for (const c of mb.clients) { try { c.write(HB_FRAME); } catch { mb.clients.delete(c); } }
-    if (mb.blobs.length === 0 && mb.clients.size === 0 && now - mb.lastAccess > 60000) {
+    if (mb.blobs.length === 0 && mb.clients.size === 0 && mb.waiters.size === 0 && now - mb.lastAccess > 60000) {
       mailboxes.delete(id);
     }
+  }
+  for (const [k, slot] of ipRateWindows.entries()) {
+    if (now >= slot.resetAt) ipRateWindows.delete(k);
   }
   for (const [code, ps] of pairSessions.entries()) {
     for (const c of ps.clients) { try { c.write(HB_FRAME); } catch { ps.clients.delete(c); } }
@@ -372,13 +444,16 @@ const server = http.createServer(async (req, res) => {
         totalDrops,
         totalWaits,
         activeMirrorSessions: mirrorSessions.size,
-        lanIps: getLanIps(),
+        ramBytes: totalMailboxRamBytes,
         port: PORT,
       }, req);
     }
 
     /* ── A. Ephemeral 90s Touch Rendezvous (1:1 Auto-Flip & Multi-Person NFC Room Invite) ── */
     if (req.method === 'POST' && p === '/api/pair/create') {
+      if (!checkRateLimit(req, 'pair_create', 24)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       if (!b.pubKey || typeof b.pubKey !== 'string' || b.pubKey.length > 512) {
         return sendJson(res, 400, { ok: false, error: 'pubKey required' }, req);
@@ -406,6 +481,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && p === '/api/pair/join') {
+      if (!checkRateLimit(req, 'pair_join', 20)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       const code = String(b.code || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
       const ps = pairSessions.get(code);
@@ -484,6 +562,9 @@ const server = http.createServer(async (req, res) => {
 
     /* ── B. Zero-Knowledge Blind Mailbox (Opaque E2E Blobs Only, Instant Purge on ACK) ── */
     if (req.method === 'POST' && p === '/api/mailbox/drop') {
+      if (!checkRateLimit(req, 'drop', 600)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       const mailboxId = String(b.mailboxId || '');
       const blob = String(b.blob || '');
@@ -492,19 +573,21 @@ const server = http.createServer(async (req, res) => {
       }
       const mb = getOrCreateMailbox(mailboxId);
       totalDrops += 1;
+      const nextSeq = ++globalMailboxSeq;
+      mb.nextSeq = nextSeq;
       const item = {
         id: crypto.randomBytes(8).toString('hex'),
-        seq: ++mb.nextSeq,
+        seq: nextSeq,
         ts: Date.now(),
         blob,
         silent: Boolean(b.silent),
       };
       if (b.ephemeral) {
-        // Ephemeral 4-party video/voice/GPS conference ring: strictly volatile latest-32 ring (3s TTL), NEVER evicts chat messages!
+        // Ephemeral 4-party video/voice/GPS conference ring: strictly volatile latest-96 ring (3.5s TTL), NEVER evicts chat messages!
         const now = item.ts;
-        mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3000);
+        mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3500);
         mb.ephemeral.push(item);
-        if (mb.ephemeral.length > 32) mb.ephemeral.shift();
+        if (mb.ephemeral.length > 96) mb.ephemeral.shift();
         pushSseEvent(mb.clients, 'blob', item);
         scheduleMailboxWake(mb, true);
         return sendJson(res, 200, { ok: true, id: item.id, seq: item.seq, epoch: SERVER_BOOT_EPOCH, ephemeral: true, livePushed: mb.clients.size }, req);
@@ -525,12 +608,12 @@ const server = http.createServer(async (req, res) => {
     // Event-Driven Multiplexed Long-Poll Push (0ms wake on <=4 users, 90ms coalesced + shared gzip snapshot on 36+ crowds!)
     if (req.method === 'GET' && p === '/api/mailbox/wait') {
       totalWaits += 1;
-      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
+      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 64);
       const seenSet = new Set(String(url.searchParams.get('seen') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 128));
       const sinceMap = new Map();
       const rawSince = String(url.searchParams.get('since') || '');
       if (rawSince) {
-        for (const pair of rawSince.split(',').slice(0, 32)) {
+        for (const pair of rawSince.split(',').slice(0, 64)) {
           const idx = pair.indexOf(':');
           if (idx > 0) {
             const k = pair.slice(0, idx).trim();
@@ -582,13 +665,23 @@ const server = http.createServer(async (req, res) => {
         if (timer) { clearTimeout(timer); timer = null; }
         for (const mb of mbs) mb.waiters.delete(finish);
         // Zero-Copy Shared Snapshot when waking 5+ waiters with identical room/cursor (eliminates 36x redundant gzipSync!)
-        if (sharedSnapCache && rawIds.length === 1 && seenSet.size === 0) {
+        if (sharedSnapCache && rawIds.length === 1 && sinceMap.has(rawIds[0])) {
           const rid = rawIds[0];
-          const cKey = `${rid}|${sinceMap.get(rid) ?? -1}|${isForeground ? 1 : 0}`;
+          const cKey = `${rid}|${sinceMap.get(rid)}|${isForeground ? 1 : 0}`;
           let cached = sharedSnapCache.get(cKey);
           if (!cached) {
-            const snap = collect();
-            const rawBuf = Buffer.from(JSON.stringify({ ok: true, epoch: SERVER_BOOT_EPOCH, items: snap.items }), 'utf8');
+            const mb = mailboxes.get(rid);
+            const curSince = sinceMap.get(rid);
+            const items = {};
+            if (mb && curSince !== undefined && curSince <= mb.nextSeq) {
+              const now = Date.now();
+              mb.ephemeral = (mb.ephemeral || []).filter((e) => now - e.ts < 3500);
+              const fBlobs = mb.blobs.filter((b) => (!isForeground && b.silent ? false : b.seq > curSince));
+              const fEph = isForeground ? mb.ephemeral.filter((e) => e.seq > curSince) : [];
+              const merged = [...fBlobs, ...fEph];
+              if (merged.length > 0) items[rid] = merged;
+            }
+            const rawBuf = Buffer.from(JSON.stringify({ ok: true, epoch: SERVER_BOOT_EPOCH, items }), 'utf8');
             const gzBuf = rawBuf.length > 512 ? zlib.gzipSync(rawBuf, { level: 5 }) : null;
             cached = { rawBuf, gzBuf };
             sharedSnapCache.set(cKey, cached);
@@ -626,7 +719,7 @@ const server = http.createServer(async (req, res) => {
 
     // Batch pull endpoint (resume catch-up + SSE disconnect fallback only — 0 req/s when SSE is healthy!)
     if (req.method === 'GET' && p === '/api/mailbox/pull') {
-      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 32);
+      const rawIds = String(url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(validId).slice(0, 64);
       const items = {};
       for (const id of rawIds) {
         const mb = mailboxes.get(id);
@@ -635,19 +728,31 @@ const server = http.createServer(async (req, res) => {
           items[id] = mb.blobs;
         }
       }
-      return sendJson(res, 200, { ok: true, items }, req);
+      return sendJson(res, 200, { ok: true, epoch: SERVER_BOOT_EPOCH, items }, req);
     }
 
     if (req.method === 'POST' && p === '/api/mailbox/ack') {
+      if (!checkRateLimit(req, 'ack', 120)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       const mailboxId = String(b.mailboxId || '');
-      const ids = Array.isArray(b.ids) ? new Set(b.ids.map(String)) : new Set([String(b.id || '')]);
+      if (!validId(mailboxId)) return sendJson(res, 400, { ok: false, error: 'invalid_mailbox_id' }, req);
+      const idsList = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 32) : [String(b.id || '')];
+      const ids = new Set(idsList.filter((x) => /^[a-f0-9]{16}$/i.test(x)));
       const mb = mailboxes.get(mailboxId);
       let purged = 0;
-      if (mb) {
-        const before = mb.blobs.length;
-        mb.blobs = mb.blobs.filter((x) => !ids.has(x.id));
-        purged = before - mb.blobs.length;
+      if (mb && ids.size > 0) {
+        const kept = [];
+        for (const x of mb.blobs) {
+          if (ids.has(x.id)) {
+            purged += 1;
+            totalMailboxRamBytes = Math.max(0, totalMailboxRamBytes - (x?.blob?.length || 0));
+          } else {
+            kept.push(x);
+          }
+        }
+        mb.blobs = kept;
         mb.lastAccess = Date.now();
       }
       return sendJson(res, 200, { ok: true, purged }, req);
@@ -655,6 +760,9 @@ const server = http.createServer(async (req, res) => {
 
     /* ── C. Zero-Storage RAM-Only PC Mirror (Phone Vault <-> Volatile PC Display) ── */
     if (req.method === 'POST' && p === '/api/mirror/create') {
+      if (!checkRateLimit(req, 'mirror_create', 20)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       if (!b.pcPub || typeof b.pcPub !== 'string') return sendJson(res, 400, { ok: false, error: 'pcPub required' }, req);
       if (mirrorSessions.size >= LIMITS.MAX_MIRROR_SESSIONS) {
@@ -691,6 +799,9 @@ const server = http.createServer(async (req, res) => {
 
     // Anonymous Zero-Log NMT Translation Proxy (Opt-in per room only; RAM hashed cache + in-flight dedup prevents 36x 429 storms!)
     if (req.method === 'POST' && p === '/api/translate') {
+      if (!checkRateLimit(req, 'translate', 90)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       const text = String(b.text || '').trim().slice(0, 2000);
       const fromRaw = String(b.from || 'auto').trim();
@@ -703,7 +814,7 @@ const server = http.createServer(async (req, res) => {
       const nowMs = Date.now();
       const cachedHit = translateCache.get(cacheKey);
       if (cachedHit && nowMs - cachedHit.ts < LIMITS.TRANSLATE_CACHE_TTL_MS) {
-        return sendJson(res, 200, { ok: true, translated: cachedHit.translated, detectedLang: cachedHit.detectedLang, cached: true }, req);
+        return sendJson(res, 200, { ok: true, translated: cachedHit.translated, detectedLang: cachedHit.detectedLang }, req);
       }
       let work = translateInFlight.get(cacheKey);
       if (!work) {
@@ -783,6 +894,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && p === '/api/mirror/pair') {
+      if (!checkRateLimit(req, 'mirror_pair', 15)) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' }, req);
+      }
       const b = await readJsonBody(req);
       const code = String(b.code || '').replace(/\D/g, '').slice(0, 6);
       const sid = mirrorByCode.get(code);

@@ -138,7 +138,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 423
+        private const val CURRENT_APK_VERSION_CODE = 424
         private const val MSG_NOTIF_CHANNEL_ID = "groundtalk_msg_vib_v1"
         private const val EXTRA_OPEN_ROOM_ID = "gt_open_room_id"
         private const val REQ_CAMERA = 9401
@@ -169,6 +169,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     @Volatile private var bgRelayUrl: String = DEFAULT_RELAY_URL
     @Volatile private var bgMailboxIdsCsv: String = ""
     private val bgRoomMeta = ConcurrentHashMap<String, Pair<String, String>>() // mailboxId -> (roomId, roomName)
+    private val bgMailboxCursors = ConcurrentHashMap<String, Long>() // mailboxId -> last seen seq
+    @Volatile private var bgServerBootEpoch: Long = 0L
     private val bgSeenBlobIds = ArrayDeque<String>()
     private val bgSeenLock = Any()
     private val bgWatcherRunning = AtomicBoolean(false)
@@ -250,6 +252,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
+                    val originHost = request.origin?.host ?: ""
+                    if (originHost != ASSET_HOST) {
+                        request.deny()
+                        return
+                    }
                     val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                     val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                     if (!wantsVideo && !wantsAudio) {
@@ -283,6 +290,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     callback: GeolocationPermissions.Callback?
                 ) {
                     if (origin == null || callback == null) return
+                    val originHost = try { Uri.parse(origin).host ?: "" } catch (_: Throwable) { "" }
+                    if (originHost != ASSET_HOST) {
+                        callback.invoke(origin, false, false)
+                        return
+                    }
                     runOnUiThread {
                         val hasLoc = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                             checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -340,13 +352,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    if (uri.host != ASSET_HOST && (uri.scheme == "http" || uri.scheme == "https")) {
+                    if (uri.host == ASSET_HOST && uri.scheme == "https") return false
+                    if (uri.scheme == "http" || uri.scheme == "https") {
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {}
-                        return true
                     }
-                    return false
+                    return true
                 }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -517,15 +529,18 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
                 val localUiHash = try { prefs.getString("ui_hash", "") ?: "" } catch (_: Throwable) { "" }
                 val assetsArr = json.optJSONArray("uiAssets")
+                val assetHashesObj = json.optJSONObject("uiAssetHashes")
                 if (remoteUiHash.isNotEmpty() && remoteUiHash != localUiHash && assetsArr != null && assetsArr.length() > 0) {
                     val stageDir = File(filesDir, "ota_ui_stage")
                     stageDir.deleteRecursively()
                     stageDir.mkdirs()
+                    val stageCanon = stageDir.canonicalPath + File.separator
                     var allOk = true
                     for (i in 0 until assetsArr.length()) {
                         val rel = assetsArr.optString(i, "").trimStart('/')
                         if (rel.isEmpty() || rel.contains("..")) { allOk = false; break }
                         val dst = File(stageDir, rel)
+                        if (!dst.canonicalPath.startsWith(stageCanon)) { allOk = false; break }
                         dst.parentFile?.mkdirs()
                         val fc = (URL("$OTA_BASE_URL$rel?_v=$remoteUiHash").openConnection() as HttpURLConnection).apply {
                             connectTimeout = 8000
@@ -533,9 +548,25 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                             useCaches = false
                         }
                         if (fc.responseCode != 200) { fc.disconnect(); allOk = false; break }
-                        fc.inputStream.use { inp -> FileOutputStream(dst).use { out -> inp.copyTo(out) } }
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        fc.inputStream.use { inp ->
+                            FileOutputStream(dst).use { out ->
+                                val buf = ByteArray(16384)
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    digest.update(buf, 0, n)
+                                    out.write(buf, 0, n)
+                                }
+                            }
+                        }
                         fc.disconnect()
                         if (dst.length() <= 0L) { allOk = false; break }
+                        val expectedSha = assetHashesObj?.optString(rel, "")?.trim()?.lowercase(Locale.US) ?: ""
+                        if (expectedSha.length == 64) {
+                            val gotSha = digest.digest().joinToString("") { "%02x".format(it) }
+                            if (gotSha != expectedSha) { allOk = false; break }
+                        }
                     }
                     if (allOk) {
                         val liveDir = File(filesDir, "ota_ui")
@@ -575,12 +606,32 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                             readTimeout = 30000
                         }
                         if (ac.responseCode == 200) {
-                            ac.inputStream.use { inp -> FileOutputStream(tmpFile).use { out -> inp.copyTo(out) } }
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                            ac.inputStream.use { inp ->
+                                FileOutputStream(tmpFile).use { out ->
+                                    val buf = ByteArray(16384)
+                                    while (true) {
+                                        val n = inp.read(buf)
+                                        if (n <= 0) break
+                                        digest.update(buf, 0, n)
+                                        out.write(buf, 0, n)
+                                    }
+                                }
+                            }
                             ac.disconnect()
-                            if (tmpFile.length() > 100_000L) {
+                            val expectedApkSha = json.optString("apkSha256", "").trim().lowercase(Locale.US)
+                            val shaOk = expectedApkSha.length != 64 || digest.digest().joinToString("") { "%02x".format(it) } == expectedApkSha
+                            val pkgInfo = try {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageArchiveInfo(tmpFile.absolutePath, 0)
+                            } catch (_: Throwable) { null }
+                            val pkgOk = (pkgInfo != null && pkgInfo.packageName == packageName)
+                            if (tmpFile.length() > 100_000L && shaOk && pkgOk) {
                                 if (apkFile.exists()) apkFile.delete()
                                 tmpFile.renameTo(apkFile)
                                 ready = true
+                            } else {
+                                tmpFile.delete()
                             }
                         } else {
                             ac.disconnect()
@@ -858,7 +909,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 var conn: HttpURLConnection? = null
                 try {
                     val seenCsv = synchronized(bgSeenLock) { bgSeenBlobIds.takeLast(96).joinToString(",") }
+                    val sinceCsv = bgMailboxCursors.entries
+                        .filter { it.value > 0L }
+                        .take(64)
+                        .joinToString(",") { "${it.key}:${it.value}" }
                     val qs = "ids=${URLEncoder.encode(curIds, "UTF-8")}&bg=1" +
+                        (if (sinceCsv.isNotEmpty()) "&since=${URLEncoder.encode(sinceCsv, "UTF-8")}" else "") +
                         (if (seenCsv.isNotEmpty()) "&seen=${URLEncoder.encode(seenCsv, "UTF-8")}" else "")
                     conn = (URL("$curBase/api/mailbox/wait?$qs").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
@@ -869,15 +925,27 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     if (conn.responseCode == 200) {
                         val txt = conn.inputStream.bufferedReader().use { it.readText() }
                         val json = JSONObject(txt)
+                        val srvEpoch = json.optLong("epoch", 0L)
+                        if (srvEpoch > 0L) {
+                            if (bgServerBootEpoch > 0L && bgServerBootEpoch != srvEpoch) {
+                                bgMailboxCursors.clear()
+                            }
+                            bgServerBootEpoch = srvEpoch
+                        }
                         val itemsObj = json.optJSONObject("items")
+                        var gotAnyItem = false
                         if (itemsObj != null && !isActivityForeground) {
                             val keys = itemsObj.keys()
                             while (keys.hasNext()) {
                                 val mbId = keys.next()
                                 val arr = itemsObj.optJSONArray(mbId) ?: continue
                                 var freshCount = 0
+                                var maxSeq = bgMailboxCursors[mbId] ?: 0L
                                 for (i in 0 until arr.length()) {
                                     val entry = arr.optJSONObject(i) ?: continue
+                                    gotAnyItem = true
+                                    val seqVal = entry.optLong("seq", 0L)
+                                    if (seqVal > maxSeq) maxSeq = seqVal
                                     val blobId = entry.optString("id", "")
                                     val isSilent = entry.optBoolean("silent", false)
                                     val blobStr = entry.optString("blob", "")
@@ -894,6 +962,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                                         if (isNew) freshCount++
                                     }
                                 }
+                                if (maxSeq > 0L) bgMailboxCursors[mbId] = maxSeq
                                 if (freshCount > 0 && !isActivityForeground) {
                                     val meta = bgRoomMeta[mbId]
                                     val rid = meta?.first ?: ""
@@ -903,6 +972,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                                 }
                             }
                         }
+                        if (gotAnyItem) Thread.sleep(350)
                     } else {
                         Thread.sleep(2500)
                     }
@@ -1103,9 +1173,15 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             else -> "application/octet-stream"
         }
         return try {
-            val otaFile = File(File(filesDir, "ota_ui"), clean)
-            val stream = if (otaFile.exists() && otaFile.isFile) FileInputStream(otaFile) else assets.open(clean)
-            WebResourceResponse(mime, "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), stream)
+            if (clean.contains("..")) {
+                return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            val otaRoot = File(filesDir, "ota_ui")
+            val otaFile = File(otaRoot, clean)
+            val otaSafe = otaFile.exists() && otaFile.isFile &&
+                otaFile.canonicalPath.startsWith(otaRoot.canonicalPath + File.separator)
+            val stream = if (otaSafe) FileInputStream(otaFile) else assets.open(clean)
+            WebResourceResponse(mime, "utf-8", 200, "OK", mapOf("X-Content-Type-Options" to "nosniff"), stream)
         } catch (_: Throwable) {
             WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
@@ -1216,14 +1292,17 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     val txt = String(resp, 0, resp.size - 2, Charsets.UTF_8)
                     if (txt.startsWith("GT:") && txt.length == 9) {
                         val tok = txt.substring(3)
-                        if (tok == autoFlipToken) return
-                        val proxOk = !c11Ready || TalkNative.verifyNfcPresence(minOf(rttUs, 7900.0), 0) == 1
+                        if (!tok.all { it.isLetterOrDigit() } || tok == autoFlipToken) return
+                        // Physical NFC proximity guard: reject remote Internet NFC relay attacks (>90ms RTT)!
+                        val hwRttOk = rttUs > 0.0 && rttUs <= 90_000.0
+                        val proxOk = hwRttOk && (!c11Ready || TalkNative.verifyNfcPresence(minOf(rttUs, 7900.0), 0) == 1)
                         if (proxOk) {
                             nfcLockedHandled = true
+                            val quotedTok = JSONObject.quote(tok)
                             runOnUiThread {
                                 stopAllNfcModes()
                                 webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode('$tok')", null)
+                                webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode($quotedTok)", null)
                             }
                         }
                     }
@@ -1685,7 +1764,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     inner class GroundTalkBridge {
         @JavascriptInterface
-        fun getRelayUrl(): String = DEFAULT_RELAY_URL
+        fun getRelayUrl(): String = bgRelayUrl.ifBlank { DEFAULT_RELAY_URL }
 
         @JavascriptInterface
         fun getHardwareStatus(): String {
@@ -1746,7 +1825,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         @JavascriptInterface
         fun saveFileBase64(filename: String?, mime: String?, b64: String?): Boolean {
-            val safeName = (filename ?: "groundtalk_file").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
+            val safeName = File((filename ?: "groundtalk_file").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_"))
+                .name.replace("..", "_").take(80).ifBlank { "groundtalk_file" }
             val safeMime = (mime ?: "application/octet-stream").take(64)
             val rawB64 = b64 ?: return false
             return try {
@@ -1774,7 +1854,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         @JavascriptInterface
         fun shareFileBase64(filename: String?, mime: String?, b64: String?): Boolean {
-            val safeName = (filename ?: "groundtalk_file.jpg").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
+            val safeName = File((filename ?: "groundtalk_file.jpg").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_"))
+                .name.replace("..", "_").take(80).ifBlank { "groundtalk_file.jpg" }
             val safeMime = (mime ?: "application/octet-stream").take(64)
             val rawB64 = b64 ?: return false
             return try {
@@ -1805,6 +1886,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         @JavascriptInterface
         fun installApkBase64(filename: String?, b64: String?): Boolean {
+            // SEC-C6: Never install arbitrary untrusted .apk files received in chat!
+            return false
+        }
+
+        @Suppress("unused")
+        private fun legacyInstallApkBase64Disabled(filename: String?, b64: String?): Boolean {
             val base = (filename ?: "ground_app.apk").replace(Regex("[^A-Za-z0-9._가-힣 -]"), "_").take(80)
             val safeName = if (base.lowercase().endsWith(".apk")) base else "$base.apk"
             val rawB64 = b64 ?: return false
@@ -1910,6 +1997,22 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     bleMesh?.updateRooms(mbToRid)
                     lanDirect?.updateRooms(mbToRid)
                 } catch (_: Throwable) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun syncMailboxCursors(sinceCsv: String?) {
+            if (sinceCsv.isNullOrBlank()) return
+            for (pair in sinceCsv.split(',')) {
+                val idx = pair.indexOf(':')
+                if (idx > 0) {
+                    val mb = pair.substring(0, idx).trim()
+                    val seq = pair.substring(idx + 1).trim().toLongOrNull() ?: 0L
+                    if (mb.isNotEmpty() && seq > 0L) {
+                        val cur = bgMailboxCursors[mb] ?: 0L
+                        if (seq > cur) bgMailboxCursors[mb] = seq
+                    }
+                }
             }
         }
 
