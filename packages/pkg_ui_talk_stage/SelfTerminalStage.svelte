@@ -135,28 +135,27 @@
   }
 
   const TOOL_ITEMS: Array<{ id: AiToolId; label: string; icon: 'terminal' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate'; accent: string }> = [
-    { id: 'shell', label: 'Shell', icon: 'terminal', accent: 'bg-emerald-500 text-white' },
+    { id: 'shell', label: '터미널', icon: 'terminal', accent: 'bg-emerald-600 text-white' },
     { id: 'agy', label: 'agy', icon: 'agy', accent: 'bg-sky-500 text-white' },
     { id: 'gemini', label: 'Gemini', icon: 'gemini', accent: 'bg-blue-600 text-white' },
     { id: 'claude', label: 'Claude', icon: 'claude', accent: 'bg-amber-600 text-white' },
     { id: 'openai', label: 'OpenAI', icon: 'openai', accent: 'bg-teal-600 text-white' },
-    { id: 'orchestrate', label: '오케스트라', icon: 'orchestrate', accent: 'bg-violet-600 text-white' },
+    { id: 'orchestrate', label: 'AI 오케스트레이션', icon: 'orchestrate', accent: 'bg-violet-600 text-white' },
   ];
 </script>
 
-<!-- 3. OUT: Built-In Linux PTY Terminal + Multi-AI Icon Orchestration Dock -->
+<!-- 3. OUT: Clean Regular Linux POSIX PTY Terminal + Minimal AI Tool Icon Strip -->
 <div
   class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#0b0e14] text-slate-100 select-text"
   style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
 >
   {#if heightPx > 32}
-    <!-- Top AI Tool Icon Dock (1-Tap Connect to Shell / agy / Gemini / Claude / OpenAI / Orchestrate) -->
-    <div class="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-[#111622] px-2 py-1.5">
+    <!-- Minimal Regular Terminal Bar (Compact Icon-Only AI Connectors + Standard ^C / Zoom / Clear) -->
+    <div class="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-[#111622] px-2 py-1">
       <div class="flex min-w-0 items-center gap-1 overflow-x-auto">
         {#each TOOL_ITEMS as t (t.id)}
           {@const selected = activeTool === t.id}
           {@const readyDot =
-            t.id === 'shell' ||
             (t.id === 'agy' && agyOnline) ||
             (t.id === 'gemini' && Boolean(vault.geminiKey)) ||
             (t.id === 'claude' && Boolean(vault.claudeKey)) ||
@@ -165,14 +164,17 @@
             type="button"
             onclick={() => onSelectTool(t.id)}
             title={t.label}
-            class={`relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold transition active:scale-95 ${
+            aria-label={t.label}
+            class={`relative inline-flex h-6.5 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-[11px] font-bold transition active:scale-95 ${
               selected ? t.accent : 'bg-white/6 text-slate-300 hover:bg-white/12'
             }`}
           >
             <TalkIcons name={t.icon} size={13} />
-            <span>{t.label}</span>
+            {#if t.id === 'shell' || selected}
+              <span>{t.label}</span>
+            {/if}
             {#if readyDot && !selected}
-              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+              <span class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
             {/if}
           </button>
         {/each}

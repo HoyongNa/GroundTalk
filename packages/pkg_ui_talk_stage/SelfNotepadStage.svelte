@@ -81,6 +81,13 @@
     persistCmds(freqCmds.filter((c) => c !== cmd));
   }
 
+  function copyFreqCommand(cmd: string) {
+    try { navigator.clipboard?.writeText(cmd); } catch {}
+    savedLabel = '복사됨';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { savedLabel = ''; }, 1200);
+  }
+
   function handleSaveFile() {
     persistNoteNow(true);
     const body = noteText.trim() || freqCmds.join('\n');
@@ -160,21 +167,31 @@
       </div>
     </div>
 
-    <!-- Frequently-Used Command Chips (1-Tap Run or Insert) -->
+    <!-- Frequently-Used Command Chips (1-Tap Copy + Quick Run) -->
     <div class="gt-hairline-b flex shrink-0 items-center gap-1 overflow-x-auto bg-white/75 px-2.5 py-1.5">
       {#each freqCmds as cmd (cmd)}
         <div class="inline-flex shrink-0 items-center overflow-hidden rounded-lg bg-slate-900 text-emerald-200">
           <button
             type="button"
+            onclick={() => copyFreqCommand(cmd)}
+            class="inline-flex cursor-pointer items-center gap-1 px-2 py-1 font-mono text-[11px] font-semibold transition hover:bg-slate-800 active:scale-95"
+            title="탭하여 명령어 복사"
+          >
+            <span>{cmd}</span>
+            <TalkIcons name="copy" size={10} class="opacity-65" />
+          </button>
+          <button
+            type="button"
             onclick={() => onRunCommand(cmd)}
-            class="cursor-pointer px-2 py-1 font-mono text-[11px] font-semibold transition hover:bg-slate-800 active:scale-95"
-            title={isSelfRoom ? '터미널에서 바로 실행' : '입력창에 넣기'}
-          >{cmd}</button>
+            aria-label="바로 실행"
+            title="터미널에 바로 입력"
+            class="cursor-pointer border-l border-white/10 px-1.5 py-1 text-[10px] font-bold text-sky-300 hover:bg-sky-600 hover:text-white"
+          >▶</button>
           <button
             type="button"
             onclick={() => removeFreqCommand(cmd)}
             aria-label="명령어 삭제"
-            class="cursor-pointer px-1 py-1 text-[10px] text-slate-400 hover:bg-rose-600 hover:text-white"
+            class="cursor-pointer border-l border-white/10 px-1 py-1 text-[10px] text-slate-400 hover:bg-rose-600 hover:text-white"
           >×</button>
         </div>
       {/each}

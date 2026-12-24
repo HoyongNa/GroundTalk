@@ -21,6 +21,7 @@
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
+    execPtyCommandWithResponse,
     extractShellCommands,
     getNativePtyBridge,
     invokeSingleAiProvider,
@@ -426,30 +427,59 @@
       await talk.sendStagedAttachments(room.id);
     }
     if (txt) {
-      if (isSelfRoom && selfTerminalMode) {
-        await submitSelfTerminalOrAi(txt, room.id);
+      if (isSelfRoom) {
+        // MemoTalk Smart Command Detector: works from ANY top view (File / Notepad / Terminal)!
+        // If it's a shell command -> writes to the built-in PTY terminal and posts the real response!
+        if (isShellCommandText(txt)) {
+          await executeSelfMemoCommand(txt, room.id);
+        } else if (selfTerminalMode) {
+          await submitSelfTerminalOrAi(txt, room.id);
+        } else {
+          await talk.sendMessage(txt, room.id);
+        }
       } else {
         await talk.sendMessage(txt, room.id);
       }
     }
   }
 
+  async function executeSelfMemoCommand(cmdRaw: string, roomId: string) {
+    const clean = cmdRaw.trim();
+    const lower = clean.toLowerCase();
+    // 1-word AI tool switchers (`agy`, `gemini`, `claude`, `openai`, `codex`)
+    if (lower === 'agy' || lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
+      const targetTool: AiToolId = lower === 'codex' ? 'openai' : (lower as AiToolId);
+      selfAiTool = targetTool;
+      setTopPane('terminal');
+      await talk.sendMessage(`$ ${clean}`, roomId);
+      if (targetTool === 'agy' && selfAgyOnline) {
+        await talk.sendMessage(`[agy] 로컬 브리지 연결됨`, roomId);
+        return;
+      }
+      const res = await execPtyCommandWithResponse(clean);
+      await talk.sendMessage(res.output, roomId);
+      return;
+    }
+
+    // Regular shell command -> write directly to built-in C11 POSIX PTY and post real response in MemoTalk!
+    await talk.sendMessage(`$ ${clean}`, roomId);
+    selfAiBusy = true;
+    try {
+      const res = await execPtyCommandWithResponse(clean);
+      await talk.sendMessage(res.output, roomId);
+    } finally {
+      selfAiBusy = false;
+    }
+  }
+
   function runCommandInSelfTerminal(cmd: string) {
     if (!cmd.trim()) return;
-    if (!isSelfRoom) {
+    if (!isSelfRoom || !room) {
       draft = draft ? `${draft} ${cmd}` : cmd;
       inputEl?.focus({ preventScroll: true });
       return;
     }
-    setTopPane('terminal');
-    if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
-    const native = getNativePtyBridge();
-    if (selfAiTool === 'agy' && selfAgyOnline && native?.agyBridgeSend) {
-      native.agyBridgeSend(cmd, true);
-    } else {
-      native?.ptyStart?.(22, 68);
-      native?.ptyWrite?.(cmd, true);
-    }
+    executeSelfMemoCommand(cmd, room.id);
   }
 
   async function handleNotepadPrompt(text: string) {

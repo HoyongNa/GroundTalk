@@ -6,6 +6,7 @@
 - **Totals**: **20** commits · **36** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
@@ -25,7 +26,6 @@
 - [[Daily/2026-12-23|2026-12-23]] 00:13 `d4ff64f` — GroundTalk v1.4.1: fix continuous NFC buzz (FLAG_READER_NO_PLATFORM_SOUNDS + pause RF inside chat rooms)
 - [[Daily/2026-12-22|2026-12-22]] 23:49 `dd7eae7` — GroundTalk v1.3.0: always-on ambient NFC with 100% 2-way dual-path fix, inline room rename, QR camera PC mirror
 - [[Daily/2026-12-22|2026-12-22]] 23:28 `d1dbab5` — GroundTalk v1.2.0: auto-flip touch-only NFC, multi-person NFC rooms, 20 emoticons, 5 cognitive fonts, persistent signing key
-- [[Daily/2026-12-22|2026-12-22]] 23:14 `ceccafd` — fix(nfc): v1.1.1 separate HCE Host (disableReaderMode + setPreferredService) vs ReaderMode (NFC-A/B + Le=0x00)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**

@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 431
+        private const val CURRENT_APK_VERSION_CODE = 432
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -2319,6 +2319,23 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         fun ptyWrite(text: String?, newline: Boolean): Boolean {
             if (text == null) return false
             return ptyShell?.writeInput(text, newline) == true
+        }
+
+        @JavascriptInterface
+        fun ptyExecCaptureAsync(reqId: String?, cmd: String?): Boolean {
+            val rid = (reqId ?: "").trim()
+            val c = (cmd ?: "").trim()
+            if (rid.isEmpty() || c.isEmpty()) return false
+            val shell = ptyShell ?: return false
+            return shell.execAndCaptureAsync(c) { rawOut ->
+                val qId = JSONObject.quote(rid)
+                val qOut = JSONObject.quote(rawOut)
+                runOnUiThread {
+                    if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.__gtOnPtyCmdResult && window.__gtOnPtyCmdResult($qId, $qOut)", null)
+                    }
+                }
+            }
         }
 
         @JavascriptInterface

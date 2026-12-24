@@ -351,6 +351,13 @@ check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, S
   chatSvelteTxt.includes('loadLastTopPane') &&
   chatSvelteTxt.includes('onTopStagePointerUp') &&
   chatSvelteTxt.includes('saveMemoTextFile'));
+check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + 1-Tap Copy Command Chips + Clean Regular Terminal',
+  ptyKtTxt.includes('execAndCaptureAsync') &&
+  ktTxt.includes('ptyExecCaptureAsync') &&
+  aiOrchTxt.includes('execPtyCommandWithResponse') &&
+  notepadSvelteTxt.includes('copyFreqCommand') &&
+  chatSvelteTxt.includes('executeSelfMemoCommand') &&
+  chatSvelteTxt.includes('isShellCommandText'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

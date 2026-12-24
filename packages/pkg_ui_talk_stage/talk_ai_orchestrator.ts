@@ -29,6 +29,7 @@ export interface AiOrchResult {
 export interface NativePtyBridge {
   ptyStart?: (rows: number, cols: number) => boolean;
   ptyWrite?: (text: string, newline: boolean) => boolean;
+  ptyExecCaptureAsync?: (reqId: string, cmd: string) => boolean;
   ptyCtrlC?: () => boolean;
   ptyResize?: (rows: number, cols: number) => void;
   ptySnapshot?: () => string;
@@ -149,8 +150,73 @@ export function extractShellCommands(md: string): string[] {
 }
 
 const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
+const pendingPtyCalls = new Map<string, (rawOut: string) => void>();
 let aiCallbackHooked = false;
+let ptyCallbackHooked = false;
 let aiReqSeq = 0;
+
+function ensurePtyCallbackHook(): void {
+  if (ptyCallbackHooked || typeof window === 'undefined') return;
+  ptyCallbackHooked = true;
+  (window as unknown as Record<string, unknown>).__gtOnPtyCmdResult = (reqId: string, rawOut: string) => {
+    const cb = pendingPtyCalls.get(reqId);
+    if (!cb) return;
+    pendingPtyCalls.delete(reqId);
+    cb(String(rawOut || ''));
+  };
+}
+
+function cleanCapturedPtyOutput(cmd: string, rawOut: string): string {
+  const clean = stripAnsiSequences(rawOut);
+  const lines = clean.split('\n');
+  const trimmedCmd = cmd.trim();
+  const out: string[] = [];
+  let skippedEcho = false;
+  for (const rawLine of lines) {
+    const ln = rawLine.replace(/^gt\$\s*/, '');
+    if (!skippedEcho && (ln.trim() === trimmedCmd || rawLine.trim() === trimmedCmd)) {
+      skippedEcho = true;
+      continue;
+    }
+    if (/^gt\$\s*$/.test(rawLine.trim())) continue;
+    out.push(rawLine);
+  }
+  while (out.length > 0 && out[0].trim() === '') out.shift();
+  while (out.length > 0 && out[out.length - 1].trim() === '') out.pop();
+  return out.join('\n').trim();
+}
+
+/** Writes a command into the built-in C11 POSIX PTY and returns its clean terminal response */
+export async function execPtyCommandWithResponse(cmd: string): Promise<{ ok: boolean; output: string }> {
+  const native = getNativePtyBridge();
+  if (!native) {
+    return { ok: false, output: '내장 터미널은 Android 앱에서 실행됩니다.' };
+  }
+  native.ptyStart?.(22, 68);
+  if (!native.ptyExecCaptureAsync) {
+    const ok = Boolean(native.ptyWrite?.(cmd, true));
+    return { ok, output: ok ? '(터미널에 입력됨)' : '터미널 실행 실패' };
+  }
+  ensurePtyCallbackHook();
+  const reqId = `pty_${Date.now()}_${++aiReqSeq}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingPtyCalls.delete(reqId);
+      resolve({ ok: true, output: '(실행 중 — 상단 터미널에서 출력을 확인하세요)' });
+    }, 4500);
+    pendingPtyCalls.set(reqId, (rawOut) => {
+      clearTimeout(timer);
+      const cleaned = cleanCapturedPtyOutput(cmd, rawOut);
+      resolve({ ok: true, output: cleaned || '(완료 — 출력 없음)' });
+    });
+    const started = native.ptyExecCaptureAsync?.(reqId, cmd);
+    if (!started) {
+      clearTimeout(timer);
+      pendingPtyCalls.delete(reqId);
+      resolve({ ok: false, output: '터미널 실행 실패' });
+    }
+  });
+}
 
 function ensureAiCallbackHook(): void {
   if (aiCallbackHooked || typeof window === 'undefined') return;

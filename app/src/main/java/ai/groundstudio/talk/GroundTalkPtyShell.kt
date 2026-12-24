@@ -41,6 +41,7 @@ class GroundTalkPtyShell(
     private var pfd: ParcelFileDescriptor? = null
     private var outStream: FileOutputStream? = null
     private val ringBuf = StringBuilder(4096)
+    private val chunkListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
 
     private fun ensureWorkspace(): File {
         val ws = File(context.filesDir, "workspace")
@@ -83,6 +84,9 @@ class GroundTalkPtyShell(
             }
         }
         try { onOutputChunk(chunk) } catch (_: Throwable) {}
+        for (l in chunkListeners) {
+            try { l(chunk) } catch (_: Throwable) {}
+        }
     }
 
     fun startIfNeeded(rows: Int = 22, cols: Int = 64): Boolean {
@@ -158,6 +162,53 @@ class GroundTalkPtyShell(
         } catch (_: Throwable) {
             false
         }
+    }
+
+    /**
+     * Writes a command into the live interactive POSIX PTY and captures its response until
+     * prompt/idle settle (up to 3.5s) so MemoTalk displays the real terminal output cleanly!
+     */
+    fun execAndCaptureAsync(cmd: String, onDone: (String) -> Unit): Boolean {
+        if (!isAlive() && !startIfNeeded()) return false
+        Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
+            val collected = StringBuilder()
+            val lastDataAt = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+            val gotAny = AtomicBoolean(false)
+            val listener: (String) -> Unit = { chunk ->
+                synchronized(collected) {
+                    if (collected.length < 16_384) collected.append(chunk)
+                }
+                gotAny.set(true)
+                lastDataAt.set(System.currentTimeMillis())
+            }
+            chunkListeners.add(listener)
+            try {
+                writeInput(cmd, true)
+                val startedAt = System.currentTimeMillis()
+                while (System.currentTimeMillis() - startedAt < 3500L) {
+                    Thread.sleep(65L)
+                    val now = System.currentTimeMillis()
+                    if (gotAny.get()) {
+                        val snap = synchronized(collected) { collected.toString() }
+                        val hasPrompt = snap.trimEnd().endsWith("gt$") || snap.trimEnd().endsWith("$") || snap.trimEnd().endsWith("#")
+                        val quietMs = now - lastDataAt.get()
+                        if ((hasPrompt && quietMs >= 140L) || quietMs >= 420L) break
+                    } else if (now - startedAt >= 1200L) {
+                        break
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                chunkListeners.remove(listener)
+            }
+            val raw = synchronized(collected) { collected.toString() }
+            onDone(raw)
+        }, "gt-pty-capture").apply {
+            isDaemon = true
+            start()
+        }
+        return true
     }
 
     fun sendCtrlC(): Boolean {

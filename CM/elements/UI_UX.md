@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **84** AI moments
+- **Totals**: **60** commits · **85** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:15 `378c25c` — GroundTalk v3.8.0 (GTALK-10): Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone file/photo/paste transfer
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
 - [[Daily/2026-12-23|2026-12-23]] 23:53 `b133d7f` — GroundTalk v3.6.1: Happy-Eyeballs 3-path parallel racing (LAN Wi-Fi + Turbo BLE + Blind Relay) with synchronous 0.001ms dedup
-- [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
 - [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
+  - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
   - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **
@@ -107,6 +109,4 @@
   - **`GroundTalk v3.13.0` (방별 글자 크기 · 글꼴 설정 — Instant OTA)** 적용·검증·배포 완료했습니다! (`v3.12.1` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 적용 내용 - **대화방별 개별 설정 (`내 메모` · PC 미러 포함)** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTal
 - [[Daily/2026-12-24|2026-12-24]] 01:16 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 뭐죠? 상대측에서 배경만 바꿨는데도, 메시지 왔다고 뜨네요?**
   - **`GroundTalk v3.12.1` (`vc 411`, `312 KB` R8 서명 APK)** 배포 완료했습니다! 이제 상대방이 배경이나 자동소거 설정만 바꿨을 때 `"새 메시지가 도착했습니다"` 오알림이 더 이상 뜨지 않습니다. - **수정 파일**: [serve_talk_hub.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_blind_relay/serve_talk_h
-- [[Daily/2026-12-24|2026-12-24]] 01:04 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 실제로 전화하는 느낌으로 할 수는 없나요? 전화하듯하는 모드 있고 지금처럼 그냥 스피커모드가 있구요**
-  - **`GroundTalk v3.12.0` (`vc 410`, `312 KB` R8 서명 APK)** — **실제 전화 수화기 모드 ↔ 스피커 모드** 구현·검증·배포 완료했습니다. --- ### 1. 실제 전화 느낌 구현 ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/talk/MainActivity.kt), [Android
 <!-- AUTO-CM-END -->

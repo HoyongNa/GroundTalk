@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **51** commits · **70** AI moments
+- **Totals**: **52** commits · **72** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
@@ -40,9 +41,11 @@
 - [[Daily/2026-12-23|2026-12-23]] 23:05 `4ae4a4c` — GroundTalk v3.4.0 (GTALK-06): Unpaired Direct BLE GATT Mesh (zero OS pairing, rotating 5m privacy beacons, offline E2E chunked transfer) + Luminous Sapphire Blue Room UI
 - [[Daily/2026-12-23|2026-12-23]] 22:13 `e1f39da` — GroundTalk v3.3.0 (GTALK-05): SMS-style vibration-only heads-up notifications (zero sound), lockscreen privacy, native Zero-Knowledge background watcher, tap-to-open-room
 - [[Daily/2026-12-23|2026-12-23]] 03:25 `e0b24f0` — GroundTalk v3.2.6: per-room hardware fingerprint gate on entry + masked home previews + biometric guard to disable
-- [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
+- [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
+  - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
   - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
@@ -108,8 +111,4 @@
   - **GroundTalk `v3.10.0` (네비게이션 GPS 지도 + NFC 방 복제 단체방)** 구현·검증·즉시 OTA 배포까지 완료했습니다. (`v3.9.0` APK가 설치된 폰은 재설치 없이 상단 바 **`지금 적용`** 1탭으로 0.1초 만에 `v3.10.0`이 적용됩니다.) --- ### 1. GroundBus급 네비게이션 GPS 지도 ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobi
 - [[Daily/2026-12-24|2026-12-24]] 00:22 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 저희 그냥 직결하는 김에 자기 핸드폰 위치나 카메라 정보나 이런 것들도 실시간으로 통신해서 공유할 수 있도록 기능을 제공합시다. 그냥 각 방에서 권한 허용하기만 하면 1:1로 직결로 카메라 전송, GPS공유 등을 할 수 있게 해서 전시 상황같은 경우 유용하게 활용할 수 있게 합시다. 핸드폰 자체가 감시망이 되는거죠. 1:1이면 통신부하도 많이 안걸릴거고, 쏘고 받는 것은 하나의 방에서만 가능하도록 하면 좋겠어요. 그냥 영상통화 같은거죠. 근데, 영상 톡.**
   - 1:1 단일 방 전용 **실시간 카메라("영상 톡") & 오프라인 전술 GPS 레이더**까지 모두 탑재한 **GroundTalk `v3.9.0` (`vc 390`)** 빌드·배포를 완료했습니다. ### 적용 내용 (`GTALK-11`) 1. **1:1 단일 방 전용 실시간 카메라 ("영상 톡")** ([LiveTacticalStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg
-- [[Daily/2026-12-24|2026-12-24]] 00:12 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **기본적으로 셀프방을 줍시다. Self 무슨 코딩스타일이긴 한데 노션처럼 메모장으로 사용할 수 있는 공간이 되면 좋겠어요. 자기 자신에게 데이터 보내놓고, PC로 연동해서 데이터 왔다갔다 하게 할 수 있으면 좋잖아요? 보안걱정 전혀없이요**
-  - 기본 셀프 메모장 **`내 메모`**와 **PC ↔ 휴대폰 양방향 보안 파일·사진·메모 전송**을 탑재한 **GroundTalk `v3.8.0`**을 **APK 재설치 없는 즉시 OTA**로 배포 완료했습니다. ### 적용 내용 (`GTALK-10`) 1. **기본 셀프방 `내 메모` 자동 생성 (외부 송출 `0 B`)** - [talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/p
-- [[Daily/2026-12-23|2026-12-23]] 23:59 ([[Conversations/2026-12-23_4e8e627a|4e8e627a]]): **카톡보다 느린데요? 그리고 같은 대화방에 있을 때는 진동이 울리면 안됩니다.**
-  - 카톡보다 느렸던 **4대 병목 원인을 전부 제거**하고, **같은 대화방 무진동**까지 반영한 **GroundTalk `v3.7.0` (`vc 370`)** 배포를 완료했습니다. ### 카톡보다 느렸던 원인 4가지 & 해결 (`GTALK-09`) 1. **매 메시지마다 전체 사진 금고(`IndexedDB`) 동기 암호화 대기 (`200~800 ms` 병목)** - 기존에는 짧은 텍스트 1줄을 보내고 받을 때마다 모든 방의 사진까지 포함한 전체 금고를 AES 암호화·디스크 기록(`await pers
 <!-- AUTO-CM-END -->
