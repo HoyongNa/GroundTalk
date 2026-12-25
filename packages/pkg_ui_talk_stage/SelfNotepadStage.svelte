@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.0.0 — Pure Clean Notepad (Pre-Seeded Once With --dangerously-skip-permissions Commands + Long-Press Copy/Line Copy/Paste)
+  // 1. IN: GroundTalk v4.3.2 — Pure Subtle Ruled-Notebook Notepad (Faint Horizontal Lines + Long-Press Copy/Line Copy/Paste)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
@@ -27,6 +27,13 @@
   }: Props = $props();
 
   const INITIAL_SELF_NOTE = [
+    AGY_AUTO_FRESH_CMD,
+    AGY_AUTO_CONTINUE_CMD,
+    'agy --mode auto --dangerously-skip-permissions --resume <ID>',
+    'agy off',
+  ].join('\n');
+
+  const LEGACY_DOUBLE_SPACED_SEED = [
     AGY_AUTO_FRESH_CMD,
     AGY_AUTO_CONTINUE_CMD,
     'agy --mode auto --dangerously-skip-permissions --resume <ID>',
@@ -61,8 +68,8 @@
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
       let chosen = local.trim() ? local : disk;
-      // Cleanly strip any legacy auto-generated boilerplate if present, or seed clean commands once when empty
-      if (isSelfRoom && (!chosen.trim() || chosen.includes('# GroundTalk AI 실행 명령어'))) {
+      // Cleanly strip any legacy auto-generated boilerplate or untouched v4.2.0 double-spaced seed
+      if (isSelfRoom && (!chosen.trim() || chosen.includes('# GroundTalk AI 실행 명령어') || chosen.trim() === LEGACY_DOUBLE_SPACED_SEED)) {
         chosen = INITIAL_SELF_NOTE;
       }
       noteText = chosen;
@@ -206,13 +213,12 @@
     onSaveToPhone(title, body);
   }
 
-  async function handleEditorInput(e: Event) {
+  function handleEditorInput(e: Event) {
     ctxMenu = null;
     const el = e.currentTarget as HTMLTextAreaElement;
-    let cur = el.value;
+    const cur = el.value;
     const prev = prevNoteText;
 
-    // Unconditional 1-blank-line spacing: finishing any non-empty line with Enter leaves 1 empty line before the next line!
     let finishedLine = '';
     if (cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
@@ -220,30 +226,11 @@
         const before = cur.slice(0, caret - 1);
         const lastNl = before.lastIndexOf('\n');
         finishedLine = before.slice(lastNl + 1).trim();
-        const nextChar = cur[caret] ?? '';
-        if (finishedLine.length > 0 && nextChar !== '\n') {
-          cur = cur.slice(0, caret) + '\n' + cur.slice(caret);
-          noteText = cur;
-          prevNoteText = cur;
-          persistCurrent(false);
-          const nextPos = caret + 1;
-          await tick();
-          try { el.setSelectionRange(nextPos, nextPos); } catch {}
-        } else {
-          noteText = cur;
-          prevNoteText = cur;
-          persistCurrent(false);
-        }
-      } else {
-        noteText = cur;
-        prevNoteText = cur;
-        persistCurrent(false);
       }
-    } else {
-      noteText = cur;
-      prevNoteText = cur;
-      persistCurrent(false);
     }
+    noteText = cur;
+    prevNoteText = cur;
+    persistCurrent(false);
 
     // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
     if (isSelfRoom && onRunCommand && finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
@@ -318,7 +305,8 @@
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
       placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 font-mono text-[12px] leading-[1.7] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
+      style="background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 23px, rgba(15, 23, 42, 0.075) 23px, rgba(15, 23, 42, 0.075) 24px); background-size: 100% 24px; background-position: 0 8px; background-attachment: local;"
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2 font-mono text-[12px] leading-[24px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
     ></textarea>
 
     {#if ctxMenu}

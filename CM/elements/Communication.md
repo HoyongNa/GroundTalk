@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **105** AI moments
+- **Totals**: **59** commits · **106** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
 - [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:50 `f93f85d` — GroundTalk v3.18.2: fix Svelte 5 proxy reactivity for live translation in 내 메모 + 번역 중 indicator + direct CORS fallback (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
+  - **`GroundTalk v4.3.1` (`vc 450`) 빌드 · 서명 APK 배포 · 라이브 검증까지 모두 완료되었습니다!** ### 검증 결과 - **자동 회귀 게이트**: [verify_requirements.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_release_gate/verify_requirements.mjs) **47/47 PASS** (`GT-47` 버전코드 동적
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
   - **`GroundTalk v4.3.0` (`vc 449`, 커밋 `e6e4c38`) — 표준 NFC Forum Type-4 NDEF 듀얼 스택 구현 및 전체 배포·라이브 검증을 완료했습니다.** --- ### 동작 방식 (그냥 맞대기만 하면 상식적으로 자동 분기) 1. **상대 폰에 GroundTalk이 이미 설치돼 있는 경우 → 바로 채팅방 오픈** - 앱이 켜져 있을 때: 기존 고속 페어링(`AID: F04754414C4B01`)으로 **0.1초 즉시 암호화 대화방** 생성 - 앱이 꺼져 있을
 - [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
@@ -109,6 +111,4 @@
   - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
 - [[Daily/2026-12-24|2026-12-24]] 13:59 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아, 그리고 이거 상대방이 읽었는지 않읽었는지 확인할 수 있도록해주세요. 인지적으로 명확하게 카톡은 1이 사라지는 식으로 되어있는데(읽은 사람 수 차감), 저희는 음... 읽었다고 알려주는것도 해줍시다. 누구에게 메시지 보내고 실제로 그 사람이 수신했다는 정보를 노티해주는거죠 TCP처럼요.**
   - **`GroundTalk v3.19.0 (vc 423)`** 먼저 완료되어 배포되었습니다 (`326 KB` · `24/24` 게이트 · `:8798` & 터널 `HTTP/2 200` · 앱 상단 자동 업데이트 배너 반영)! * [GroundTalk v3.19.0 APK 바로 다운로드 (326 KB)](https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.19.0-android.apk) **`Ground Studi
-- [[Daily/2026-12-24|2026-12-24]] 13:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에서 써봤는데, 번역이 안되네요?**
-  - **`GroundTalk v3.18.2`** 수정 및 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 원인 및 수정 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts#L2732-L2851), [ChatPane.svelte](file:///da
 <!-- AUTO-CM-END -->

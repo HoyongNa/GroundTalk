@@ -35,3 +35,5 @@
      - 상대 폰에 GroundTalk이 설치돼 있지만 꺼져 있으면 `AndroidManifest.xml`의 `NDEF_DISCOVERED` 필터(`/gt`, `/talk/install`)가 GroundTalk을 자동 실행해 바로 채팅방을 연다(`extractNfcPairIntent` → `__gtOnNativeNfcCode`).
      - 상대 폰에 GroundTalk이 없으면 브라우저가 표준 NDEF URI를 열어, 같은 Wi-Fi에서는 내 폰의 `GroundTalkNfcApkServer`(포트 `38800`)가 `applicationInfo.sourceDir` 서명 APK를 **1~2초 Wi-Fi 직통**으로 즉시 다운로드·설치하고, 모바일 데이터(5G/LTE)에서는 `hoyongna.github.io/talk/install.html`로 자동 폴백한다(홈 `··· → NFC로 앱 보내기` 1탭 호스트 잠금 지원).
    - **동적 설치 버전코드 조회 & 잔류 업데이트 배너 원천 차단 (`v4.3.1`, `GT-47`)**: `MainActivity.kt`가 하드코딩 상수 대신 `packageManager.getPackageInfo(packageName, 0)`의 실제 설치 `versionCode`(`getInstalledVersionCode()`)를 동적으로 조회하고, `verify_requirements.mjs` `GT-47`에서 `build.gradle.kts` `versionCode` 일치를 기계적으로 검증해 설치 완료 후 업데이트 배너가 다시 남는 회귀를 영구 차단한다.
+15. **GTALK-15 · 메모장 미니 줄노트(Subtle Ruled Notebook) 표현 (`v4.3.2`, `GT-44`)**:
+   - 빈 줄 강제 삽입(`\n\n`)을 제거하고, `SelfNotepadStage.svelte` 입력창에 `24px` 고정 줄간격(`leading-[24px]`)과 정확히 일치하는 연한 수평선(`repeating-linear-gradient`, `rgba(15, 23, 42, 0.075)`, `background-attachment: local`)을 적용해 스크롤과 1:1로 동기화되는 눈에 띄지 않는 깔끔한 미니 줄노트 스타일을 제공한다.

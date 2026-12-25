@@ -461,10 +461,12 @@ check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button 
   !chatSvelteTxt.includes('agyProbeTimer') &&
   chatSvelteTxt.includes('stopRunningAi') &&
   notepadSvelteTxt.includes('isShellCommandText'));
-check('GT-44', 'Notepad Unconditional Blank-Line Paragraph Spacing on Enter (\\n\\n) for Mobile 3-Line Readability (v4.2.0)',
-  notepadSvelteTxt.includes("join('\\n\\n')") &&
-  notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n' + cur.slice(caret)") &&
-  notepadSvelteTxt.includes('leading-[1.7]'));
+check('GT-44', 'Subtle Ruled-Notebook Notepad Lines (repeating-linear-gradient + local scroll sync + 24px line rhythm, single-line spacing, v4.3.2)',
+  notepadSvelteTxt.includes("join('\\n')") &&
+  notepadSvelteTxt.includes('repeating-linear-gradient') &&
+  notepadSvelteTxt.includes('background-attachment: local') &&
+  notepadSvelteTxt.includes('leading-[24px]') &&
+  !notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n' + cur.slice(caret)"));
 
 // GT-45: Zero Undeclared Runtime Identifiers in Built JS Bundle (Prevents Svelte ReferenceError Crashes on Room Entry!)
 const forbiddenDeadIds = [

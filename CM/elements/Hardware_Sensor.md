@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **34** commits · **38** AI moments
+- **Totals**: **35** commits · **39** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
 - [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
@@ -42,6 +43,8 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
+  - **`GroundTalk v4.3.1` (`vc 450`) 빌드 · 서명 APK 배포 · 라이브 검증까지 모두 완료되었습니다!** ### 검증 결과 - **자동 회귀 게이트**: [verify_requirements.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_release_gate/verify_requirements.mjs) **47/47 PASS** (`GT-47` 버전코드 동적
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
   - **`GroundTalk v4.3.0` (`vc 449`, 커밋 `e6e4c38`) — 표준 NFC Forum Type-4 NDEF 듀얼 스택 구현 및 전체 배포·라이브 검증을 완료했습니다.** --- ### 동작 방식 (그냥 맞대기만 하면 상식적으로 자동 분기) 1. **상대 폰에 GroundTalk이 이미 설치돼 있는 경우 → 바로 채팅방 오픈** - 앱이 켜져 있을 때: 기존 고속 페어링(`AID: F04754414C4B01`)으로 **0.1초 즉시 암호화 대화방** 생성 - 앱이 꺼져 있을
 - [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
@@ -110,6 +113,4 @@
   - 실제 국내 행사에서 식권·쿠폰이 어떻게 돌아가는지, 그리고 **어디가 진짜로 우리 시스템(128KB · 수수료 0% · 인터넷 끊겨도 0.01초 NFC · 정산 오차 0원)을 가장 절실하게 필요로 하는지** 조사해 정리했습니다. --- ### 1. 실제 행사 식권 시스템의 3가지 '현장 지옥' (30초 이해) 행사장 식권은 보통 **`주최 측이 종이 식권 인쇄 → 입구에서 배포/판매 → 방문객이 부스에 제출 → 밤에 상인·공무원이 수천 장을 손으로 세서 현금 정산`** 구조로 돌아갑니다. 여기서 
 - [[Daily/2026-12-21|2026-12-21]] 16:08 ([[Conversations/2026-12-21_efc6ec3d|efc6ec3d]]): **그냥 결제하기 누르면 차감되는데요? 다른 폰이랑 연결되어있을 때 되어야 맞는거 아닌가요?**
   - **`GroundPay v2.1.1-nfc-armed` (`vc 6`, `110.5 KB` / `113,119 B`, CI `#50749003849`)** 업데이트 완료했습니다. ### 바로 설치하기 * **폰 다운로드 폴더**: `/sdcard/Download/GroundPay-v2.1.1-minimal.apk` * **브라우저 즉시 다운로드 (`HTTP 200`)**: http://127.0.0.1:8840/GroundPay-v2.1.1-minimal.apk --- ### 바뀐 실제 동작 방식
-- [[Daily/2026-12-21|2026-12-21]] 00:26 ([[Conversations/2026-12-21_efc6ec3d|efc6ec3d]]): **네, 진행해보시고 실제 apk를 설치해서 진행해볼 수 있도록해봐주세요.그 막 코인을 쓰는데, 지금은 투기로 하잖아요? 이거 말고 실제로 탈중앙화를 만들어봅시다. 그냥 채굴 이런거 없이도 뭐 다른 걸로도 해볼 수 있는거 아니겠어요?**
-  - **`GroundPay v1.0.0` (FlowState Protocol · 채굴 없는 실물 NFC + P2P 탈중앙 결제)** 서명 R8 Release APK 빌드와 실기기 검증이 완료되었습니다. --- ### 1. 바로 설치하기 (서명 R8 APK · `101.3 KB`) * 폰 내 로컬 다운로드 링크 (가장 빠름): http://127.0.0.1:8840/GroundPay-v1.0.0-nfc-p2p.apk * GitHub 공식 릴리즈 링크 (다른 폰에도 설치 가능): https://githu
 <!-- AUTO-CM-END -->
