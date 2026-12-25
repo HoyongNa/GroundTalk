@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **40** commits · **39** AI moments
+- **Totals**: **41** commits · **39** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
@@ -40,7 +41,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:48 `3f3b948` — GroundTalk v3.16.0: GTL.2. military-grade live E2E (PFS session keys, hidden senderId, fixed-bucket padding, 64-frame replay bitmap, strict local-first LAN zero-relay) + map-free pure GPS coordinates (20/20 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**

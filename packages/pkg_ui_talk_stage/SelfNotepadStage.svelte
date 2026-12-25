@@ -2,6 +2,8 @@
   // 1. IN: GroundTalk v4.3.7 — Pure Visual 2-Row Decorative Ruled Notebook (16px Rule × 2 = 32px Pitch, pt-2 -> Exact 1 Empty Ruled Row Between Lines!)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+  import type { RoomBgConfig } from '../pkg_ui_talk_shell/talk_store.svelte';
+  import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
     AGY_AUTO_CONTINUE_CMD,
     AGY_AUTO_FRESH_CMD,
@@ -15,6 +17,7 @@
     roomId: string;
     heightPx: number;
     isSelfRoom: boolean;
+    topBg?: RoomBgConfig | null;
     onRunCommand?: (cmd: string) => void;
     onSaveToPhone: (title: string, content: string) => void;
   }
@@ -22,9 +25,22 @@
     roomId,
     heightPx,
     isSelfRoom,
+    topBg = null,
     onRunCommand,
     onSaveToPhone,
   }: Props = $props();
+
+  let safeTopBg = $derived(sanitizeRoomBgConfig(topBg));
+  let isDarkTop = $derived(safeTopBg?.kind === 'color' && safeTopBg.value.toLowerCase() === '#18181b');
+  let isPhotoTop = $derived(safeTopBg?.kind === 'photo' && Boolean(safeTopBg.value));
+  let stageBgStyle = $derived.by(() => {
+    const base = `height: ${Math.max(0, Math.round(heightPx))}px;`;
+    if (safeTopBg?.kind === 'color' && safeTopBg.value) return `${base} background-color: ${safeTopBg.value};`;
+    if (safeTopBg?.kind === 'photo' && safeTopBg.value) {
+      return `${base} background-image: url(${safeTopBg.value}); background-size: cover; background-position: center;`;
+    }
+    return `${base} background-color: #fafaf8;`;
+  });
 
   const SEED_COMMANDS = [
     AGY_AUTO_FRESH_CMD,
@@ -285,14 +301,17 @@
 <!-- 3. OUT: Pure Clean Notepad + Long-Press Copy / Line Copy / Paste Popup -->
 <div
   bind:this={rootEl}
-  class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#fafaf8] text-slate-800"
-  style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
+  class={`absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden ${isDarkTop ? 'text-slate-100' : 'text-slate-800'}`}
+  style={stageBgStyle}
 >
+  {#if isPhotoTop}
+    <div class="pointer-events-none absolute inset-0 bg-white/75 backdrop-blur-[1px]"></div>
+  {/if}
   {#if heightPx > 36}
-    <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-1.5 bg-white/95 px-2.5 py-1.5">
+    <div class={`gt-hairline-b relative z-10 flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-1.5 ${isDarkTop ? 'bg-zinc-900/90' : 'bg-white/95'}`}>
       <div class="flex min-w-0 items-center gap-1.5">
         <TalkIcons name="note" size={14} class="text-amber-600" />
-        <span class="text-[12px] font-bold text-slate-800">메모장</span>
+        <span class={`text-[12px] font-bold ${isDarkTop ? 'text-slate-100' : 'text-slate-800'}`}>메모장</span>
         {#if savedLabel}
           <span class="truncate rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
         {/if}
@@ -301,7 +320,7 @@
       <button
         type="button"
         onclick={handleSaveFile}
-        class="inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg bg-[#111113] px-2.5 text-[10.5px] font-bold text-white transition hover:bg-zinc-800 active:scale-95"
+        class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
         title="기기에 저장"
       >저장</button>
     </div>
@@ -319,8 +338,10 @@
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
       placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
-      style="background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(15, 23, 42, 0.085) 15px, rgba(15, 23, 42, 0.085) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local;"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 pt-[8px] pb-4 font-mono text-[12px] leading-[32px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
+      style={isDarkTop
+        ? 'background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(255, 255, 255, 0.12) 15px, rgba(255, 255, 255, 0.12) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local; font-family: var(--gt-font-family);'
+        : 'background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(15, 23, 42, 0.085) 15px, rgba(15, 23, 42, 0.085) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local; font-family: var(--gt-font-family);'}
+      class={`relative z-10 min-h-0 flex-1 resize-none bg-transparent px-3.5 pt-[8px] pb-4 text-[12px] leading-[32px] outline-none placeholder:font-sans ${isDarkTop ? 'text-slate-100 placeholder:text-slate-400' : 'text-slate-800 placeholder:text-slate-400'}`}
     ></textarea>
 
     {#if ctxMenu}

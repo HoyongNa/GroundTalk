@@ -564,6 +564,7 @@
     try {
       const res = await execPtyCommandWithResponse(clean);
       talk.upsertSelfStreamMessage(roomId, `sh_${Date.now()}`, res.output, '터미널', true);
+      talk.notifyAiTaskCompleted(roomId, res.output, '터미널');
       getNativePtyBridge()?.notesAppendMemoLog?.('out', res.output);
     } finally {
       selfAiBusy = false;
@@ -638,9 +639,11 @@
         if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
         if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
       }
-      talk.upsertSelfStreamMessage(roomId, replyMsgId, res.text || streamedAnswer || '(응답 없음)', 'AI', true);
+      const finalReplyText = res.text || streamedAnswer || '(응답 없음)';
+      talk.upsertSelfStreamMessage(roomId, replyMsgId, finalReplyText, 'AI', true);
+      talk.notifyAiTaskCompleted(roomId, finalReplyText, 'AI');
       scrollDown();
-      getNativePtyBridge()?.notesAppendMemoLog?.('AI', res.text);
+      getNativePtyBridge()?.notesAppendMemoLog?.('AI', finalReplyText);
     } finally {
       selfAiBusy = false;
     }
@@ -932,6 +935,22 @@
             onclick={beginRename}
             class="flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
           >방 이름 변경</button>
+          <button
+            type="button"
+            onclick={() => openBgSheet('bottom')}
+            class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+          >
+            <span>배경 변경</span>
+            <TalkIcons name="photo" size={14} class="text-slate-400" />
+          </button>
+          <button
+            type="button"
+            onclick={() => openMsgAction('', '', 'font')}
+            class="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-slate-700 transition hover:bg-[var(--gt-surface)]"
+          >
+            <span>글자 크기 · 글꼴</span>
+            <span class="font-serif text-[13px] font-bold text-slate-400">가</span>
+          </button>
           <button
             type="button"
             onclick={() => { showRoomMenu = false; showLangSheet = true; }}
@@ -1254,6 +1273,7 @@
             roomId={room.id}
             heightPx={mediaHeightPx}
             {isSelfRoom}
+            topBg={room.topBg || null}
             onRunCommand={runCommandInSelfTerminal}
             onSaveToPhone={(title, body) => talk.saveMemoTextFile(title, body)}
           />

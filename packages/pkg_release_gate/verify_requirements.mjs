@@ -513,6 +513,14 @@ check('GT-47', 'Dynamic Installed VersionCode (PackageManager) + Exact build.gra
   ktTxt.includes('packageManager.getPackageInfo(packageName, 0)'),
   `gradle=${gradleVcMatch?.[1]} kt=${ktVcMatch?.[1]}`);
 
+check('GT-48', 'AI Task Completion Talk-Style Notification + Room Menu 1-Tap Background & Font Controls + Notepad Theme/Font Sync (v4.3.8)',
+  storeSvelteTxt.includes('notifyAiTaskCompleted(') &&
+  chatSvelteTxt.includes('talk.notifyAiTaskCompleted(') &&
+  chatSvelteTxt.includes("openBgSheet('bottom')") &&
+  chatSvelteTxt.includes("openMsgAction('', '', 'font')") &&
+  notepadSvelteTxt.includes('topBg?: RoomBgConfig | null') &&
+  notepadSvelteTxt.includes('--gt-font-family'));
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

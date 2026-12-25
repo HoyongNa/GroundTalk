@@ -37,3 +37,6 @@
    - **동적 설치 버전코드 조회 & 잔류 업데이트 배너 원천 차단 (`v4.3.1`, `GT-47`)**: `MainActivity.kt`가 하드코딩 상수 대신 `packageManager.getPackageInfo(packageName, 0)`의 실제 설치 `versionCode`(`getInstalledVersionCode()`)를 동적으로 조회하고, `verify_requirements.mjs` `GT-47`에서 `build.gradle.kts` `versionCode` 일치를 기계적으로 검증해 설치 완료 후 업데이트 배너가 다시 남는 회귀를 영구 차단한다.
 15. **GTALK-15 · 메모장 순수 UI 무늬 1줄 간격 줄노트 (`16px` 줄무늬 × 2 = `32px` 행간 + `pt-[8px]` · 가짜 빈줄 `\n` 0개, `v4.3.7`, `GT-44`)**:
    - 텍스트 안에 가짜 빈 줄(`\n\n`)을 넣지 않고 순수 1줄 개행(`\n`)만 유지하되, `SelfNotepadStage.svelte` 배경에 `16px` 간격의 연한 수평 줄무늬(`repeating-linear-gradient`, `background-attachment: local`)와 `pt-[8px] leading-[32px]`(`2 × 16px`)을 정확히 정렬해 **첫 줄 빈 무늬(`0..16px`) · 문장 본줄(`16..32px`) · 문장 사이 정확히 1줄 빈 무늬(`32..48px`) · 다음 문장(`48..64px`)**으로 배치하고, 엔터 1번으로 시각적 다다음줄(정확히 1줄 간격)로 이동하도록 구현한다.
+16. **GTALK-16 · AI 작업 완료 톡 알람 & `···` 메뉴 배경·글꼴 즉시 설정 + 메모장 테마·글꼴 연동 (`v4.3.8`, `GT-48`)**:
+   - **AI 완료 톡 알람 (`talk_store.svelte.ts:notifyAiTaskCompleted`)**: AI(또는 터미널 명령) 작업이 완료되면 사람과 톡할 때와 동일한 Android 헤즈업 상단 알림 + SMS 2단 진동(`notifyIncomingMessage`)과 미열람 배지(`unread`)를 발생시켜 다른 앱/대화방에 있거나 폰을 내려둔 상태에서도 완료를 즉시 인지할 수 있다.
+   - **배경 · 글꼴 즉시 변경 (`ChatPane.svelte` · `SelfNotepadStage.svelte`)**: 대화방 우측 상단 `···` 메뉴에 `배경 변경`·`글자 크기 · 글꼴` 버튼을 추가해 `내 메모` 포함 모든 방에서 1탭으로 상·하단 색상/사진 배경과 5종 글꼴·크기를 변경할 수 있으며, 상단 메모장도 방의 `topBg`(다크/파스텔/사진)와 글꼴(`--gt-font-family`)을 즉시 반영한다.

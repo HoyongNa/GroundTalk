@@ -1760,6 +1760,52 @@ class GroundTalkStore {
     } catch {}
   }
 
+  /** Fires the same talk-style heads-up notification + SMS 2-step vibration when AI finishes a task */
+  notifyAiTaskCompleted(roomId: string, replyText: string, senderLabel = 'AI') {
+    if (this.isPcMirrorMode) return;
+    const room = this.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    const isAway =
+      this.appInBackground ||
+      !this.isChatViewOpen ||
+      this.activeRoomId !== roomId ||
+      (typeof document !== 'undefined' && document.hidden);
+
+    if (isAway) {
+      room.unread = (room.unread || 0) + 1;
+      this.rooms = [...this.rooms];
+      this.schedulePersistVault();
+    }
+
+    const cleanPreview = String(replyText || '')
+      .replace(/```[\s\S]*?```/g, '[코드]')
+      .replace(/[*#`>_]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const preview = room.biometricLock
+      ? 'AI 작업이 완료되었습니다'
+      : (cleanPreview || 'AI 작업이 완료되었습니다');
+    const title = `${room.name || '내 메모'} · ${senderLabel}`;
+    const native = this.getNative();
+    if (native?.notifyIncomingMessage) {
+      native.notifyIncomingMessage(room.id, title, preview);
+      return;
+    }
+    try { native?.vibrateMessage?.(); } catch {}
+    try { navigator.vibrate?.([140, 90, 140]); } catch {}
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const n = new Notification(title, { body: preview, silent: true, tag: `${room.id}_ai` });
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          this.openRoomFromNotification(room.id);
+          n.close();
+        };
+      }
+    } catch {}
+  }
+
   setFontScale(next: FontScaleLevel) {
     this.fontScale = next;
     this.applyTypographyCss();
