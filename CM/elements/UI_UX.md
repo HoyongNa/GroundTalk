@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **92** AI moments
+- **Totals**: **59** commits · **94** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
 - [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
@@ -40,9 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:59 `770b1d1` — GroundTalk v3.15.0: remove separate splitter bar -> seamless integrated rising chat curtain sheet (Instant OTA, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
-- [[Daily/2026-12-24|2026-12-24]] 01:18 `f348603` — GroundTalk v3.12.1: eliminate false 'new message' alerts on background/TTL/live control sync (silent flag + fg=1 + JS-decrypted BLE/LAN, vc 411)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 17:17 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Does this mean you can do it independently by just leaving out the Dangerous Skip permission?**
+  - **No — independence and permissions are two separate things**, and I just tested leaving out `--dangerously-skip-permissions` in GroundTalk's independent mode: [diagram/code] ### Exact Breakdown 1. **What makes a session INDEPENDENT**: - **Omitting `--continue`** (so `agy` create
+- [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
+  - Done! All 3 upgrades are live in **`GroundTalk v3.35.0` (`vc 439`)** + the `:8760` independent session engine. ### Install GroundTalk `v3.35.0` (`vc 439`, Standalone Linux + Independent `agy` + Signed OTA) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk
 - [[Daily/2026-12-25|2026-12-25]] 16:06 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **지금 잘 인공지능 잘 되고 있나요?**
   - **네, 지금 모든 AI · 터미널 연결이 100% 정상 동작 중입니다!** (지금 보내신 메시지도 바로 수신되어 응답하고 있습니다!) [diagram/code] ### 실시간 점검 결과 - **AI (`agy`)**: `agyRunning: true` · 정상 응답 중 (`Step 7760`) - **로컬 브리지 (`:8760`)**: `ok: true` · 루프백 연결 정상 (`network_security_config.xml` 적용 완료) - **GroundTalk 릴레이 (`:8798`)*
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
@@ -107,8 +111,4 @@
   - **`GroundTalk v3.16.1`** 입력창 멀티라인 자동 크기 조절을 적용하고 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L209-L246)) * **실시간 줄 수 자동 확장 (`sync
 - [[Daily/2026-12-24|2026-12-24]] 12:42 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 진행해주세요. 맵은 없애고, GPS좌표만 찍어서 전달해주는걸로 합시다. 궁금하면 맵에 찍어보겠죠**
   - **`GroundTalk v3.16.0`** 실시간 음성·카메라·GPS 군사급 암호화 보강(`GTL.2.`)과 **지도 완전 제거(순수 GPS 좌표 전용)** 작업을 완료하고, **Instant OTA + `:8798` 릴레이(`HTTP/2 200`)**까지 즉시 배포했습니다. (APK 재설치 없이 기존 앱을 다시 열면 자동 적용됩니다.) --- ### 1. 적용된 4가지 핵심 보안 · UI 개선 1. **실시간 스트림 완전 순방향 비밀성(PFS) 적용** ([talk_crypto.ts](file
-- [[Daily/2026-12-24|2026-12-24]] 12:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이건 놔두고 그라운드톡으로 돌아갑시다. 그라운드톡에서 음성, 카메라, GPS정보를 주고 받을 때 정보가 암호화가 잘되어서 전달되고 있나요?**
-  - 결론부터 말씀드리면, **음성·카메라·GPS 내용 자체는 모두 종단간 암호화(AES-256-GCM)되어 전달되고 있습니다.** 다만 실제 코드를 끝까지 감사해 보니, **"대통령·군사급 보안"** 기준으로 지금 바로 조여두면 훨씬 완벽해지는 **4가지 허점(메타데이터·경로·PFS)**도 같이 발견했습니다. --- ### 1. 현재 적용되어 있는 암호화 (코드 확인 완료) * **전송 전 100% E2E 암호화** ([talk_crypto.ts](file:///data/data/com.termux/
-- [[Daily/2026-12-24|2026-12-24]] 11:03 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 앱 만들어보시죠. 그리고 실제로 BLE태그랑 NFC를 붙여서 직접 제가 제작해보게끔 물품 링크 주세요**
-  - **`찾아줘 (GroundTag v1.0.0)`** 앱 개발과 서명 APK 빌드(`72 KB`, `ARM64+ARMv7`, R8)가 **1회 통과(`8/8` 게이트 · `HTTP/2 200`)**로 완료되었습니다. --- ### 1. 앱 다운로드 (그라운드톡에 바로 붙여넣기 가능) * 클릭 설치: [GroundTag-v1.0.0-android.apk (72 KB)](https://github.com/HoyongNa/GroundTag/releases/latest/download/GroundTag-v
 <!-- AUTO-CM-END -->

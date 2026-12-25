@@ -25,9 +25,12 @@
     extractShellCommands,
     getNativePtyBridge,
     invokeSingleAiProvider,
+    extractAgyResumeId,
     isAgyIndependentCommand,
     isAgyLaunchCommand,
+    isAgyListCommand,
     isShellCommandText,
+    listAgySessionsBridge,
     loadAiKeyVault,
     loadOrchProviders,
     normalizeShellCommand,
@@ -104,6 +107,7 @@
   let selfAgyOnline = $state(false);
   let selfAgyAutoConnected = $state(false);
   let selfAgyMode = $state<'off' | 'independent' | 'shared'>('off');
+  let selfAgyConvId = $state('');
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
@@ -498,29 +502,49 @@
     const lower = clean.toLowerCase();
 
     if (lower === 'agy off') {
+      const savedId = selfAgyConvId;
       selfAgyAutoConnected = false;
       selfAgyMode = 'off';
       selfAiTool = 'shell';
       await talk.sendMessage(`$ agy off`, roomId);
-      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, 'agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.', 'agy', true);
+      const offNote = savedId
+        ? `agy 자동 모드를 종료했습니다.\n나중에 이어서 작업하려면 commands.md에 저장된 아래 명령어를 실행하세요:\nagy --mode auto --dangerously-skip-permissions --resume ${savedId}`
+        : 'agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.';
+      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, offNote, 'agy', true);
       return;
     }
 
-    // `agy --mode auto --new-session` / `agy --new` -> independent session (zero Ground Studio collision!)
+    // `agy --list` -> list saved conversation IDs with ready-to-use --resume commands!
+    if (isAgyListCommand(clean)) {
+      await talk.sendMessage(`$ ${clean}`, roomId);
+      selfAiBusy = true;
+      try {
+        const lr = await listAgySessionsBridge();
+        talk.upsertSelfStreamMessage(roomId, `agy_list_${Date.now()}`, lr.text, 'agy', true);
+      } finally {
+        selfAiBusy = false;
+      }
+      return;
+    }
+
+    // `agy --mode auto --new-session` / `agy --resume <ID>` -> independent session (skip-permissions kept ON!)
     // `agy --mode auto ... --continue` -> shared Ground Studio session
     if (isAgyLaunchCommand(clean)) {
-      const wantsIndependent = isAgyIndependentCommand(clean) || !lower.includes('--continue');
+      const resumeId = extractAgyResumeId(clean);
+      const wantsIndependent = Boolean(resumeId) || isAgyIndependentCommand(clean) || !lower.includes('--continue');
       await talk.sendMessage(`$ ${clean}`, roomId);
       selfAiBusy = true;
       try {
         const res = wantsIndependent
-          ? await runAgyIndependentBridge(clean, true, true)
+          ? await runAgyIndependentBridge(clean, true, !resumeId, undefined, resumeId)
           : await runAgyAutoBridge(clean, true);
         selfAgyOnline = res.connected;
         if (res.connected) {
           selfAgyAutoConnected = true;
           selfAgyMode = wantsIndependent ? 'independent' : 'shared';
           selfAiTool = 'agy';
+          if (res.conversationId) selfAgyConvId = res.conversationId;
+          else if (resumeId) selfAgyConvId = resumeId;
         }
         talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, wantsIndependent ? 'agy (독립)' : 'agy', true);
       } finally {
@@ -632,36 +656,67 @@
         const useIndependent = selfAgyMode !== 'shared';
         const senderLabel = useIndependent ? 'agy (독립)' : 'agy';
         const progressMsgId = `agy_proc_${Date.now()}`;
+        const answerMsgId = `agy_ans_${Date.now() + 1}`;
         const stepLines: string[] = [];
+        let lastElapsed = 0;
+        let currentStatus = '요청 수신 · 분석 시작';
+        let hasStreamedAnswer = false;
         const renderProgress = (done: boolean, sec?: number) => {
+          const t = typeof sec === 'number' && sec > 0 ? sec : lastElapsed;
+          const tTag = t > 0 ? ` · ${t.toFixed(1)}s` : '';
           const head = done
-            ? `✓ ${senderLabel} 작업 과정 (${stepLines.length}단계${sec ? ` · ${sec}s` : ''})`
-            : `● ${senderLabel} 작업 중...`;
+            ? `✓ ${senderLabel} 작업 완료 (${stepLines.length}단계${tTag})`
+            : `● ${senderLabel} 진행 중${tTag} — ${currentStatus}`;
           return stepLines.length > 0 ? `${head}\n${stepLines.join('\n')}` : head;
         };
+        const scrollDown = () => {
+          tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
+        };
         talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
-        const onStep = (st: { label: string }) => {
-          const line = `▸ ${st.label}`;
-          if (stepLines[stepLines.length - 1] !== line) {
-            stepLines.push(line);
-            if (stepLines.length > 24) stepLines.shift();
+        scrollDown();
+        const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
+          if (st.conversationId) selfAgyConvId = st.conversationId;
+          if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
+          if (st.kind === 'partial' && st.partialText) {
+            currentStatus = '답변 작성 중';
+            hasStreamedAnswer = true;
             talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+            talk.upsertSelfStreamMessage(roomId, answerMsgId, st.partialText, senderLabel, false);
+            scrollDown();
+            return;
+          }
+          if (st.kind === 'heartbeat') {
+            if (st.label) currentStatus = st.label;
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+            return;
+          }
+          if (st.label) {
+            currentStatus = st.label;
+            const line = `▸ ${st.label}`;
+            if (stepLines[stepLines.length - 1] !== line) {
+              stepLines.push(line);
+              if (stepLines.length > 24) stepLines.shift();
+            }
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+            scrollDown();
           }
         };
         const res = useIndependent
-          ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep)
+          ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep, selfAgyConvId)
           : await runAgyAutoBridge(effectivePrompt, false, onStep);
         selfAgyOnline = res.connected;
         if (res.connected) {
           selfAgyAutoConnected = true;
+          if (res.conversationId) selfAgyConvId = res.conversationId;
           if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
         }
-        if (stepLines.length > 0) {
+        if (stepLines.length > 0 || hasStreamedAnswer) {
           talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(true, res.durationSec), senderLabel, true);
-          talk.upsertSelfStreamMessage(roomId, `agy_ans_${Date.now()}`, res.text, senderLabel, true);
+          talk.upsertSelfStreamMessage(roomId, answerMsgId, res.text, senderLabel, true);
         } else {
           talk.upsertSelfStreamMessage(roomId, progressMsgId, res.text, senderLabel, true);
         }
+        scrollDown();
         getNativePtyBridge()?.notesAppendMemoLog?.(senderLabel, res.text);
       } else if (activeTarget === 'orchestrate') {
         const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);

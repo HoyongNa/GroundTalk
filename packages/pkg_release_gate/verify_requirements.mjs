@@ -343,19 +343,19 @@ check('GT-30', 'My Memo Built-In C11 POSIX PTY Terminal + Multi-AI Icon Orchestr
   chatSvelteTxt.includes('SelfTerminalStage') &&
   !chatSvelteTxt.includes('메모, 할 일(- [ ]), 링크 또는 파일...'));
 const notepadSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfNotepadStage.svelte'), 'utf8');
-check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, Side-Swipe Notepad + Command Pad + Save to Phone + Last-Opened Pane Memory)',
-  notepadSvelteTxt.includes('gt_dev_freq_cmds_v1') &&
+check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, Side-Swipe Dual-File Notepad commands.md/notepad.md + Save to Phone + Last-Opened Pane Memory)',
+  notepadSvelteTxt.includes('commands.md') &&
   notepadSvelteTxt.includes('onSaveToPhone') &&
   notepadSvelteTxt.includes('onPromptText') &&
   chatSvelteTxt.includes('SelfNotepadStage') &&
   chatSvelteTxt.includes('loadLastTopPane') &&
   chatSvelteTxt.includes('onTopStagePointerUp') &&
   chatSvelteTxt.includes('saveMemoTextFile'));
-check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + 1-Tap Copy Command Chips + Clean Regular Terminal',
+check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + Notepad Command File Execution + Clean Regular Terminal',
   ptyKtTxt.includes('execAndCaptureAsync') &&
   ktTxt.includes('ptyExecCaptureAsync') &&
   aiOrchTxt.includes('execPtyCommandWithResponse') &&
-  notepadSvelteTxt.includes('copyFreqCommand') &&
+  notepadSvelteTxt.includes('handleRunCurrentLine') &&
   chatSvelteTxt.includes('executeSelfMemoCommand') &&
   chatSvelteTxt.includes('isShellCommandText'));
 check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Height Non-Clipped Top Backdrop + Header/Stage Side-Swipe',
@@ -368,7 +368,7 @@ check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Hei
   chatSvelteTxt.includes('class="absolute inset-0 z-10 overflow-hidden"') &&
   !chatSvelteTxt.includes('title="메모장 · 자주 쓰는 명령어"'));
 check('GT-34', 'Notepad Auto-Run Command on Enter + Strict Command vs Self-Conversation Split in MemoTalk',
-  notepadSvelteTxt.includes('handleNoteInput') &&
+  notepadSvelteTxt.includes('handleEditorInput') &&
   notepadSvelteTxt.includes('isShellCommandText') &&
   chatSvelteTxt.includes("selfTerminalMode && selfAiTool !== 'shell'") &&
   !chatSvelteTxt.includes("selfTerminalMode && selfAiTool === 'shell'"));
@@ -416,6 +416,21 @@ check('GT-37', 'Independent agy Auto-Mode Session Command + Live Intermediate AI
   chatSvelteTxt.includes('upsertSelfStreamMessage') &&
   !selfTermTxt.includes('터미널 글자 작게') &&
   !selfTermTxt.includes('AI 입력 자동 번역 활성'));
+check('GT-38', 'Saved agy Conversation ID Resume (--resume <ID> + --list) + Notepad commands.md File (Zero Frequent-Command Chips) + Zero-Wait Live Streaming Talk Preview & Heartbeat',
+  embRtTxt.includes('commands.md') &&
+  ptyKtTxt.includes('saveResumeCommandToFile') &&
+  ptyKtTxt.includes('listAgyConversationsAsync') &&
+  ptyKtTxt.includes('partialText') &&
+  ktTxt.includes('commandsSyncRead') &&
+  ktTxt.includes('agyListSessionsAsync') &&
+  aiOrchTxt.includes('extractAgyResumeId') &&
+  aiOrchTxt.includes('listAgySessionsBridge') &&
+  notepadSvelteTxt.includes('commands.md') &&
+  notepadSvelteTxt.includes('__gtOnCommandsFileChanged') &&
+  !notepadSvelteTxt.includes('gt_dev_freq_cmds_v1') &&
+  !notepadSvelteTxt.includes('+ 명령어') &&
+  chatSvelteTxt.includes('extractAgyResumeId') &&
+  chatSvelteTxt.includes('partialText'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

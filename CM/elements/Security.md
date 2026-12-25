@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **51** commits · **77** AI moments
+- **Totals**: **50** commits · **78** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
 - [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 - [[Daily/2026-12-24|2026-12-24]] 00:15 `378c25c` — GroundTalk v3.8.0 (GTALK-10): Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone file/photo/paste transfer
-- [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
+  - Done! All 3 upgrades are live in **`GroundTalk v3.35.0` (`vc 439`)** + the `:8760` independent session engine. ### Install GroundTalk `v3.35.0` (`vc 439`, Standalone Linux + Independent `agy` + Signed OTA) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
   - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
@@ -110,6 +112,4 @@
   - **`GroundTalk v3.15.0` (일체형 라이징 대화 커튼 시트 — 별도 스플릿터 바 완전 제거, Instant OTA)** 배포 완료했습니다! (`v3.14.0` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 변경 내용 - **별도 스플릿터 바 `0px` 완전 제거 → 하단 대화 일체형 커튼** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio
 - [[Daily/2026-12-24|2026-12-24]] 01:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 화상회의 기능으로도 쓸수 있도록 해주시죠. 로그인 없이 그냥 오프라인에서 만났던 사람들끼리 직결로 화상회의를 할수 있게 한다. 가능하지 않나요? 화면 4개로 받아서 계속 스트리밍하면 실시간으로 영상이랑 스피커 공유하는게 가능할 것 같은데요? 핸드폰으로 중계서버 없이 다이렉트하게 폰투폰으로 핸드폰 하드웨어 정보들을 공유할 수 있도록 하는거죠. 그 서로 받을거냐 말거냐 그런거 없이 내정보를 뿌릴지 말지 결정하는것만 있고, 다른사람정보는 수신할지 말지를 그냥 이**
   - **`GroundTalk v3.14.0` (`vc 420`, `315 KB` R8 서명 APK)** — **로그인 없는 오프라인 직결 4분할 화상회의 & 사람별 신호 Enable 매트릭스** 빌드·검증·배포까지 모두 완료했습니다! --- ### 1. 중계서버 없는 다중 폰↔폰 직결 메시 + 4슬롯 동시 음성 믹서 - **다중 피어 Wi-Fi P2P 메시 팬아웃** ([GroundTalkLanDirect.kt](file:///data/data/com.termux/files/home/ground_st
-- [[Daily/2026-12-24|2026-12-24]] 01:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **방별로 글자크기, 글꼴 설정할 수 있도록 해주시죠**
-  - **`GroundTalk v3.13.0` (방별 글자 크기 · 글꼴 설정 — Instant OTA)** 적용·검증·배포 완료했습니다! (`v3.12.1` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 적용 내용 - **대화방별 개별 설정 (`내 메모` · PC 미러 포함)** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTal
 <!-- AUTO-CM-END -->

@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class GroundTalkPtyShell(
     private val context: Context,
     private val onOutputChunk: (String) -> Unit,
-    private val onNotesFileChanged: ((String) -> Unit)? = null
+    private val onNotesFileChanged: ((String) -> Unit)? = null,
+    private val onCommandsFileChanged: ((String) -> Unit)? = null
 ) {
     companion object {
         private const val MAX_RING_CHARS = 32_768
@@ -57,6 +58,7 @@ class GroundTalkPtyShell(
     private val historyCapture = ConcurrentHashMap<String, PendingCapture>()
     @Volatile private var standaloneLinuxReady: Boolean = false
     @Volatile private var lastKnownNoteText: String = ""
+    @Volatile private var lastKnownCmdsText: String = ""
 
     private fun ensureWorkspace(): File = EmbeddedRuntimeManager.getWorkHome(context)
 
@@ -65,14 +67,56 @@ class GroundTalkPtyShell(
     fun getRuntimeInfoJson(): String {
         val ws = ensureWorkspace()
         val nf = EmbeddedRuntimeManager.getNotepadFile(context)
+        val cf = EmbeddedRuntimeManager.getCommandsFile(context)
         val mf = EmbeddedRuntimeManager.getMemoLogFile(context)
         return JSONObject()
             .put("standalone", standaloneLinuxReady)
             .put("shell", if (standaloneLinuxReady) "bash" else "sh")
             .put("home", ws.absolutePath)
             .put("notesFile", nf.absolutePath)
+            .put("commandsFile", cf.absolutePath)
             .put("memoLogFile", mf.absolutePath)
             .toString()
+    }
+
+    fun writeCommandsFile(content: String): Boolean {
+        return try {
+            val f = EmbeddedRuntimeManager.getCommandsFile(context)
+            f.parentFile?.mkdirs()
+            f.writeText(content, Charsets.UTF_8)
+            lastKnownCmdsText = content
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun readCommandsFile(): String {
+        return try {
+            val f = EmbeddedRuntimeManager.getCommandsFile(context)
+            val txt = if (f.exists()) f.readText(Charsets.UTF_8) else ""
+            lastKnownCmdsText = txt
+            txt
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun saveResumeCommandToFile(convId: String, hint: String = "") {
+        val cid = convId.trim()
+        if (cid.length < 8) return
+        try {
+            val f = EmbeddedRuntimeManager.getCommandsFile(context)
+            val cur = if (f.exists()) f.readText(Charsets.UTF_8) else ""
+            val resumeCmd = "agy --mode auto --dangerously-skip-permissions --resume $cid"
+            if (cur.contains(cid)) return
+            val label = hint.replace('\n', ' ').trim().take(36)
+            val block = if (label.isNotEmpty()) "\n# saved: $label\n$resumeCmd\n" else "\n$resumeCmd\n"
+            val next = cur.trimEnd() + block
+            f.writeText(next, Charsets.UTF_8)
+            lastKnownCmdsText = next
+            onCommandsFileChanged?.invoke(next)
+        } catch (_: Throwable) {}
     }
 
     fun writeNotepadFile(content: String): Boolean {
@@ -117,11 +161,20 @@ class GroundTalkPtyShell(
     private fun notifyIfNotepadChangedOnDisk() {
         try {
             val f = EmbeddedRuntimeManager.getNotepadFile(context)
-            if (!f.exists()) return
-            val cur = f.readText(Charsets.UTF_8)
-            if (cur != lastKnownNoteText) {
-                lastKnownNoteText = cur
-                onNotesFileChanged?.invoke(cur)
+            if (f.exists()) {
+                val cur = f.readText(Charsets.UTF_8)
+                if (cur != lastKnownNoteText) {
+                    lastKnownNoteText = cur
+                    onNotesFileChanged?.invoke(cur)
+                }
+            }
+            val cf = EmbeddedRuntimeManager.getCommandsFile(context)
+            if (cf.exists()) {
+                val cCur = cf.readText(Charsets.UTF_8)
+                if (cCur != lastKnownCmdsText) {
+                    lastKnownCmdsText = cCur
+                    onCommandsFileChanged?.invoke(cCur)
+                }
             }
         } catch (_: Throwable) {}
     }
@@ -572,26 +625,66 @@ class GroundTalkPtyShell(
         return r.optBoolean("ok", false)
     }
 
+    fun listAgyConversationsAsync(onDone: (String) -> Unit): Boolean {
+        Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
+            try {
+                val r = getLocalJson("/api/talk-agy/list")
+                if (!r.optBoolean("ok", false)) {
+                    onDone(JSONObject().put("ok", false).put("text", "로컬 agy 서버(:8760)에 연결할 수 없습니다.").toString())
+                    return@Thread
+                }
+                val activeId = r.optString("activeConversationId", "")
+                val sessions = r.optJSONArray("sessions")
+                val sb = StringBuilder()
+                sb.append("저장된 agy 세션 목록 (복사 후 --resume <ID>로 이어서 실행):\n")
+                if (activeId.isNotEmpty()) {
+                    sb.append("● 현재 GroundTalk 세션: $activeId\n")
+                }
+                val count = sessions?.length() ?: 0
+                for (i in 0 until minOf(count, 10)) {
+                    val s = sessions?.optJSONObject(i) ?: continue
+                    val id = s.optString("id", "")
+                    val title = s.optString("title", "").take(38)
+                    val mod = s.optString("modified", "")
+                    sb.append("${i + 1}. $title ($mod)\n   agy --mode auto --dangerously-skip-permissions --resume $id\n")
+                }
+                if (count == 0) sb.append("(저장된 대화가 없습니다)\n")
+                onDone(JSONObject().put("ok", true).put("text", sb.toString().trim()).toString())
+            } catch (t: Throwable) {
+                onDone(JSONObject().put("ok", false).put("text", "세션 목록 오류: ${t.message}").toString())
+            }
+        }, "gt-agy-list").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
     /**
      * Runs an INDEPENDENT `agy --mode auto` session via `:8760/api/talk-agy/`
-     * (never collides with Ground Studio's active session!) and streams every intermediate
-     * AI step (`thinking`, `tool_start`, `tool_done`) live via `onStep` so Talk displays
-     * what the AI is doing in real time!
+     * (supports accurate `--resume <ID>` while keeping `--dangerously-skip-permissions` ON),
+     * auto-saves every conversation ID into `~/notes/commands.md`, and streams intermediate
+     * steps + live partial text + elapsed heartbeats so the user never waits blindly!
      */
     fun runAgyIndependentAsync(
         text: String,
         isLaunchCmd: Boolean,
         freshSession: Boolean,
+        resumeId: String,
         onStep: (String) -> Unit,
         onDone: (String) -> Unit
     ): Boolean {
         val clean = text.trim()
+        val cleanResume = resumeId.trim()
         if (clean.isEmpty()) return false
         Thread({
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 if (isLaunchCmd) {
-                    val started = postLocalJson("/api/talk-agy/start", JSONObject().put("fresh", freshSession))
+                    val reqBody = JSONObject().put("fresh", freshSession)
+                    if (cleanResume.isNotEmpty()) reqBody.put("conversationId", cleanResume)
+                    val started = postLocalJson("/api/talk-agy/start", reqBody)
                     if (!started.optBoolean("ok", false)) {
                         val err = JSONObject()
                             .put("ok", false)
@@ -604,11 +697,17 @@ class GroundTalkPtyShell(
                         onDone(err.toString())
                         return@Thread
                     }
-                    val cid = started.optString("conversationId", "")
-                    val tag = if (cid.isNotEmpty()) cid.take(8) else "new"
-                    val msg = "● 독립 agy 자동 모드 시작됨 (Ground Studio와 완전 분리 · #$tag)\n" +
-                        "이제 메모톡에 입력하면 AI의 중간 작업 과정과 답변이 실시간으로 표시됩니다. (종료: agy off)"
-                    appendOutput("$ agy --mode auto --new-session\n$msg\n")
+                    val cid = started.optString("conversationId", cleanResume)
+                    if (cid.isNotEmpty()) saveResumeCommandToFile(cid, "resumed")
+                    val msg = if (cid.isNotEmpty()) {
+                        "● 독립 agy 자동 모드 연결됨 (skip-permissions 유지)\n" +
+                            "ID: $cid\n" +
+                            "이제 메모톡에 입력하면 AI 작업 과정과 답변이 실시간으로 표시됩니다. (종료: agy off)"
+                    } else {
+                        "● 새 독립 agy 자동 모드 시작됨 (Ground Studio와 완전 분리 · skip-permissions 유지)\n" +
+                            "첫 질문을 보내면 고유 ID가 자동 발급되어 명령어 파일(~/notes/commands.md)에 저장됩니다. (종료: agy off)"
+                    }
+                    appendOutput("$ $clean\n$msg\n")
                     val res = JSONObject()
                         .put("ok", true)
                         .put("connected", true)
@@ -620,10 +719,9 @@ class GroundTalkPtyShell(
                 }
 
                 appendOutput("You -> agy(독립): $clean\n")
-                val sent = postLocalJson(
-                    "/api/talk-agy/send",
-                    JSONObject().put("prompt", clean).put("fresh", freshSession)
-                )
+                val sendBody = JSONObject().put("prompt", clean).put("fresh", freshSession)
+                if (cleanResume.isNotEmpty()) sendBody.put("conversationId", cleanResume)
+                val sent = postLocalJson("/api/talk-agy/send", sendBody)
                 if (!sent.optBoolean("ok", false)) {
                     val errCode = sent.optString("error", "offline")
                     val errMsg = if (errCode == "busy") {
@@ -636,6 +734,10 @@ class GroundTalkPtyShell(
                 }
 
                 var lastStepId = 0
+                var lastPartialLen = 0
+                var lastHeartbeatMs = System.currentTimeMillis()
+                var savedConvId = ""
+
                 val initSteps = sent.optJSONArray("steps")
                 if (initSteps != null) {
                     for (i in 0 until initSteps.length()) {
@@ -654,16 +756,24 @@ class GroundTalkPtyShell(
                 var finalReply = ""
                 var durationSec = 0.0
                 var totalSteps = lastStepId
-                var convId = sent.optString("conversationId", "")
+                var convId = sent.optString("conversationId", cleanResume)
 
                 while (System.currentTimeMillis() - startAt < 300_000L) {
-                    Thread.sleep(550L)
+                    Thread.sleep(450L)
                     val cur = getLocalJson("/api/talk-agy/status?since=$lastStepId")
                     if (!cur.optBoolean("ok", false)) continue
                     val cid = cur.optString("conversationId", "")
-                    if (cid.isNotEmpty()) convId = cid
+                    if (cid.isNotEmpty()) {
+                        convId = cid
+                        if (savedConvId != cid) {
+                            savedConvId = cid
+                            saveResumeCommandToFile(cid, clean)
+                        }
+                    }
                     totalSteps = cur.optInt("totalSteps", totalSteps)
+                    val elapsed = cur.optDouble("elapsedSec", (System.currentTimeMillis() - startAt) / 1000.0)
                     val arr = cur.optJSONArray("steps")
+                    var emittedNow = false
                     if (arr != null) {
                         for (i in 0 until arr.length()) {
                             val st = arr.optJSONObject(i) ?: continue
@@ -672,13 +782,45 @@ class GroundTalkPtyShell(
                                 lastStepId = sid
                                 val lbl = st.optString("label", "")
                                 if (lbl.isNotEmpty()) appendOutput("  $lbl\n")
+                                st.put("elapsedSec", elapsed)
+                                if (convId.isNotEmpty()) st.put("conversationId", convId)
                                 onStep(st.toString())
+                                emittedNow = true
                             }
                         }
                     }
+
+                    // Stream live partial answer text immediately as AI writes!
+                    val partial = cur.optString("partialText", "").trim()
+                    if (partial.length > lastPartialLen) {
+                        lastPartialLen = partial.length
+                        val pEv = JSONObject()
+                            .put("id", lastStepId)
+                            .put("kind", "partial")
+                            .put("label", "✍ 답변 작성 중...")
+                            .put("partialText", partial.take(2400))
+                            .put("elapsedSec", elapsed)
+                        if (convId.isNotEmpty()) pEv.put("conversationId", convId)
+                        onStep(pEv.toString())
+                        emittedNow = true
+                    }
+
+                    // Live heartbeat every 2.8s when silent so user NEVER wonders if AI is alive!
+                    val nowMs = System.currentTimeMillis()
+                    if (!emittedNow && !cur.optBoolean("done", false) && nowMs - lastHeartbeatMs >= 2800L) {
+                        lastHeartbeatMs = nowMs
+                        val hb = JSONObject()
+                            .put("id", lastStepId)
+                            .put("kind", "heartbeat")
+                            .put("label", cur.optString("status", "작업 중..."))
+                            .put("elapsedSec", elapsed)
+                        if (convId.isNotEmpty()) hb.put("conversationId", convId)
+                        onStep(hb.toString())
+                    }
+
                     if (cur.optBoolean("done", false)) {
                         finalReply = cur.optString("finalText", "").trim()
-                        durationSec = cur.optDouble("durationSec", 0.0)
+                        durationSec = cur.optDouble("durationSec", elapsed)
                         break
                     }
                 }
@@ -689,6 +831,10 @@ class GroundTalkPtyShell(
                         .ifEmpty { fin.optString("partialText", "").trim() }
                         .ifEmpty { "독립 agy 작업이 진행 중입니다. 잠시 후 상태를 확인하세요." }
                     durationSec = fin.optDouble("durationSec", durationSec)
+                }
+
+                if (convId.isNotEmpty() && savedConvId != convId) {
+                    saveResumeCommandToFile(convId, clean)
                 }
 
                 appendOutput("agy: ${finalReply.take(700)}\n")

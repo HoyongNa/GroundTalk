@@ -54,6 +54,26 @@ object EmbeddedRuntimeManager {
         return f
     }
 
+    fun getCommandsFile(context: Context): File {
+        val f = File(getNotesDir(context), "commands.md")
+        if (!f.exists() || f.length() == 0L) {
+            val seed = buildString {
+                appendLine("# GroundTalk Commands (Enter on any line or tap ▶ to run)")
+                appendLine("agy --mode auto --new-session")
+                appendLine("agy --list")
+                appendLine("agy --mode auto --dangerously-skip-permissions --resume <ID>")
+                appendLine("agy off")
+                appendLine("notes")
+                appendLine("python3 --version")
+                appendLine("mkvenv")
+                appendLine("git status")
+                appendLine("ls -la")
+            }
+            try { f.writeText(seed, Charsets.UTF_8) } catch (_: Throwable) {}
+        }
+        return f
+    }
+
     fun getMemoLogFile(context: Context): File {
         val f = File(getNotesDir(context), "memo_log.md")
         if (!f.exists()) {
@@ -96,6 +116,7 @@ object EmbeddedRuntimeManager {
 
     fun ensureBootstrapped(context: Context): Boolean {
         getNotepadFile(context)
+        getCommandsFile(context)
         getMemoLogFile(context)
         if (!isStandaloneRuntimeAvailable(context)) return false
         val stamp = appVersionStamp(context)
@@ -112,6 +133,7 @@ object EmbeddedRuntimeManager {
             val gitCoreDir = File(usrDir, "libexec/git-core").apply { mkdirs() }
             val homeDir = getWorkHome(context)
             val notesFile = getNotepadFile(context)
+            val cmdsFile = getCommandsFile(context)
             val memoLogFile = getMemoLogFile(context)
             val stampFile = File(usrDir, ".runtime_stamp")
 
@@ -251,9 +273,11 @@ object EmbeddedRuntimeManager {
                 appendLine("export PIP_CERT=\"${File(tlsDir, "cert.pem").absolutePath}\"")
                 appendLine("export GIT_EXEC_PATH=\"${gitCoreDir.absolutePath}\"")
                 appendLine("export NOTES_FILE=\"${notesFile.absolutePath}\"")
+                appendLine("export COMMANDS_FILE=\"${cmdsFile.absolutePath}\"")
                 appendLine("export MEMO_LOG=\"${memoLogFile.absolutePath}\"")
                 appendLine("export LANG=C.UTF-8")
                 appendLine("notes() { [ -s \"\$NOTES_FILE\" ] && cat \"\$NOTES_FILE\" || echo '(메모장이 비어 있습니다)'; }")
+                appendLine("cmds() { cat \"\$COMMANDS_FILE\"; }")
                 appendLine("note() { if [ \$# -eq 0 ]; then notes; else printf '%s\\n' \"\$*\" >> \"\$NOTES_FILE\" && echo \"[메모 추가됨] \$*\"; fi; }")
                 appendLine("memolog() { tail -n \${1:-30} \"\$MEMO_LOG\"; }")
                 appendLine("mkvenv() {")
@@ -285,6 +309,7 @@ object EmbeddedRuntimeManager {
         val gitCore = File(usrDir, "libexec/git-core").absolutePath
         val homeDir = getWorkHome(context).absolutePath
         val notesFile = getNotepadFile(context).absolutePath
+        val cmdsFile = getCommandsFile(context).absolutePath
         val memoLogFile = getMemoLogFile(context).absolutePath
         env["HOME"] = homeDir
         env["PWD"] = homeDir
@@ -300,6 +325,7 @@ object EmbeddedRuntimeManager {
         env["PIP_CERT"] = certPath
         env["GIT_EXEC_PATH"] = gitCore
         env["NOTES_FILE"] = notesFile
+        env["COMMANDS_FILE"] = cmdsFile
         env["MEMO_LOG"] = memoLogFile
         env["TERM"] = "dumb"
         env["LANG"] = "C.UTF-8"

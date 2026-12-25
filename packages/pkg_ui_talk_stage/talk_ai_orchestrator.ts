@@ -18,6 +18,9 @@ export interface AgyStepEvent {
   kind: string;
   label: string;
   detail?: string;
+  partialText?: string;
+  elapsedSec?: number;
+  conversationId?: string;
 }
 
 export interface AiKeyVault {
@@ -48,14 +51,17 @@ export interface NativePtyBridge {
   ptyRuntimeInfo?: () => string;
   notesSyncWrite?: (content: string) => boolean;
   notesSyncRead?: () => string;
+  commandsSyncWrite?: (content: string) => boolean;
+  commandsSyncRead?: () => string;
   notesAppendMemoLog?: (sender: string, text: string) => boolean;
   agyBridgeProbe?: () => boolean;
   agyBridgeSnapshot?: () => string;
   agyBridgeSend?: (text: string, newline: boolean) => boolean;
   agyBridgeCtrlC?: () => boolean;
   agyBridgeLive?: () => string;
+  agyListSessionsAsync?: (reqId: string) => boolean;
   agyRunAutoAsync?: (reqId: string, text: string, isLaunchCmd: boolean) => boolean;
-  agyRunIndependentAsync?: (reqId: string, text: string, isLaunchCmd: boolean, freshSession: boolean) => boolean;
+  agyRunIndependentAsync?: (reqId: string, text: string, isLaunchCmd: boolean, freshSession: boolean, resumeId: string) => boolean;
   aiCallHttpsAsync?: (reqId: string, urlStr: string, headersJson: string, bodyJson: string) => boolean;
 }
 
@@ -78,7 +84,7 @@ const SHELL_CMD_PREFIXES = new Set([
   'unset', 'which', 'clear', 'exit', 'history', 'help', 'ping', 'ip', 'ifconfig', 'netstat', 'curl', 'wget', 'toybox',
   'tar', 'gzip', 'gunzip', 'unzip', 'zip', 'sha256sum', 'md5sum', 'base64', 'getprop', 'pm', 'am', 'logcat', 'dumpsys', 'settings',
   'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'mkvenv', 'venv', 'clang', 'gcc', 'make', 'cmake', 'expr', 'seq', 'readlink',
-  'sh', 'bash', 'zsh', 'notes', 'note', 'memolog', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false', 'dirname', 'basename',
+  'sh', 'bash', 'zsh', 'notes', 'note', 'cmds', 'memolog', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false', 'dirname', 'basename',
 ]);
 
 export function getNativePtyBridge(): NativePtyBridge | null {
@@ -160,6 +166,17 @@ export function isAgyLaunchCommand(raw: string): boolean {
   return /^agy(\s|$)/i.test(cmd) && !/^agy\s+off$/i.test(cmd);
 }
 
+export function isAgyListCommand(raw: string): boolean {
+  const cmd = normalizeShellCommand(raw).toLowerCase();
+  return cmd === 'agy --list' || cmd === 'agy list' || cmd === 'agy conversations list';
+}
+
+export function extractAgyResumeId(raw: string): string {
+  const cmd = normalizeShellCommand(raw);
+  const m = cmd.match(/(?:--resume|--conversation|-r)\s+([0-9a-f-]{8,40})/i);
+  return m ? m[1].trim() : '';
+}
+
 export function isAgyIndependentCommand(raw: string): boolean {
   const cmd = normalizeShellCommand(raw).toLowerCase();
   return (
@@ -167,6 +184,7 @@ export function isAgyIndependentCommand(raw: string): boolean {
     cmd === 'agy new' ||
     cmd.includes('--new-session') ||
     cmd.includes('--independent') ||
+    Boolean(extractAgyResumeId(cmd)) ||
     cmd === 'agy --mode auto --new-session'
   );
 }
@@ -194,7 +212,7 @@ export function extractShellCommands(md: string): string[] {
 
 const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
 const pendingPtyCalls = new Map<string, (rawOut: string) => void>();
-const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text: string }) => void>();
+const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; independent?: boolean; conversationId?: string; totalSteps?: number; durationSec?: number; text: string }) => void>();
 const pendingAgySteps = new Map<string, (step: AgyStepEvent) => void>();
 let aiCallbackHooked = false;
 let ptyCallbackHooked = false;
@@ -209,8 +227,16 @@ function ensureAgyCallbackHook(): void {
     if (!cb) return;
     try {
       const p = JSON.parse(jsonStr) as Partial<AgyStepEvent>;
-      if (p && p.label) {
-        cb({ id: Number(p.id || 0), kind: String(p.kind || 'step'), label: String(p.label), detail: p.detail ? String(p.detail) : undefined });
+      if (p && (p.label || p.partialText)) {
+        cb({
+          id: Number(p.id || 0),
+          kind: String(p.kind || 'step'),
+          label: String(p.label || ''),
+          detail: p.detail ? String(p.detail) : undefined,
+          partialText: typeof p.partialText === 'string' ? p.partialText : undefined,
+          elapsedSec: typeof p.elapsedSec === 'number' ? p.elapsedSec : undefined,
+          conversationId: typeof p.conversationId === 'string' ? p.conversationId : undefined,
+        });
       }
     } catch {}
   };
@@ -220,11 +246,12 @@ function ensureAgyCallbackHook(): void {
     if (!cb) return;
     pendingAgyCalls.delete(reqId);
     try {
-      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text?: string };
+      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; independent?: boolean; conversationId?: string; totalSteps?: number; durationSec?: number; text?: string };
       cb({
         ok: Boolean(p.ok),
         connected: Boolean(p.connected),
         independent: Boolean(p.independent),
+        conversationId: typeof p.conversationId === 'string' ? p.conversationId : undefined,
         totalSteps: typeof p.totalSteps === 'number' ? p.totalSteps : undefined,
         durationSec: typeof p.durationSec === 'number' ? p.durationSec : undefined,
         text: String(p.text || ''),
@@ -235,13 +262,40 @@ function ensureAgyCallbackHook(): void {
   };
 }
 
-/** Runs an independent `agy --mode auto` session (never collides with Ground Studio) with live intermediate step streaming */
+/** Lists saved agy conversation IDs with copyable --resume commands */
+export async function listAgySessionsBridge(): Promise<{ ok: boolean; text: string }> {
+  const native = getNativePtyBridge();
+  if (!native?.agyListSessionsAsync) {
+    return { ok: false, text: '세션 목록 조회는 Android 앱에서 실행됩니다.' };
+  }
+  ensureAgyCallbackHook();
+  const reqId = `agyl_${Date.now()}_${++aiReqSeq}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingAgyCalls.delete(reqId);
+      resolve({ ok: false, text: '세션 목록 응답 시간 초과' });
+    }, 9000);
+    pendingAgyCalls.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve({ ok: res.ok, text: res.text });
+    });
+    const started = native.agyListSessionsAsync?.(reqId);
+    if (!started) {
+      clearTimeout(timer);
+      pendingAgyCalls.delete(reqId);
+      resolve({ ok: false, text: '세션 목록 요청 실패' });
+    }
+  });
+}
+
+/** Runs an independent `agy --mode auto` session (supports --resume <ID>) with live intermediate step + partial text streaming */
 export async function runAgyIndependentBridge(
   text: string,
   isLaunchCmd: boolean,
   freshSession: boolean,
-  onStep?: (step: AgyStepEvent) => void
-): Promise<{ ok: boolean; connected: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text: string }> {
+  onStep?: (step: AgyStepEvent) => void,
+  resumeId = ''
+): Promise<{ ok: boolean; connected: boolean; independent?: boolean; conversationId?: string; totalSteps?: number; durationSec?: number; text: string }> {
   const clean = isLaunchCmd ? normalizeShellCommand(text) : text.trim();
   const native = getNativePtyBridge();
   if (!native?.agyRunIndependentAsync) {
@@ -261,7 +315,7 @@ export async function runAgyIndependentBridge(
       clearTimeout(timer);
       resolve(res);
     });
-    const started = native.agyRunIndependentAsync?.(reqId, clean, isLaunchCmd, freshSession);
+    const started = native.agyRunIndependentAsync?.(reqId, clean, isLaunchCmd, freshSession, resumeId.trim());
     if (!started) {
       clearTimeout(timer);
       pendingAgyCalls.delete(reqId);

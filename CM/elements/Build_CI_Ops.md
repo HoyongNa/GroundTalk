@@ -6,6 +6,8 @@
 - **Totals**: **58** commits · **93** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:09 `8704141` — fix(kotlin): remove nested /* inside KDoc comment in GroundTalkPtyShell.kt
+- [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
 - [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
@@ -39,11 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:59 `770b1d1` — GroundTalk v3.15.0: remove separate splitter bar -> seamless integrated rising chat curtain sheet (Instant OTA, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
-- [[Daily/2026-12-24|2026-12-24]] 01:18 `f348603` — GroundTalk v3.12.1: eliminate false 'new message' alerts on background/TTL/live control sync (silent flag + fg=1 + JS-decrypted BLE/LAN, vc 411)
-- [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
+  - Done! All 3 upgrades are live in **`GroundTalk v3.35.0` (`vc 439`)** + the `:8760` independent session engine. ### Install GroundTalk `v3.35.0` (`vc 439`, Standalone Linux + Independent `agy` + Signed OTA) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk
 - [[Daily/2026-12-25|2026-12-25]] 16:06 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **지금 잘 인공지능 잘 되고 있나요?**
   - **네, 지금 모든 AI · 터미널 연결이 100% 정상 동작 중입니다!** (지금 보내신 메시지도 바로 수신되어 응답하고 있습니다!) [diagram/code] ### 실시간 점검 결과 - **AI (`agy`)**: `agyRunning: true` · 정상 응답 중 (`Step 7760`) - **로컬 브리지 (`:8760`)**: `ok: true` · 루프백 연결 정상 (`network_security_config.xml` 적용 완료) - **GroundTalk 릴레이 (`:8798`)*
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**

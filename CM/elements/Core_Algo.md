@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **8** commits · **25** AI moments
+- **Totals**: **6** commits · **25** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
@@ -12,8 +12,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 - [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
 - [[Daily/2026-12-23|2026-12-23]] 02:32 `a1f5415` — GroundTalk v3.2.0: Stage 1+2 military privacy (FS Ratchet, MPC Watermark, Fixed Padding, Photo EXIF strip/WebP, StrongBox Vault, FLAG_SECURE, Biometric Lock, PC Away Lock, Auto-Vanish TTL)
-- [[Daily/2026-12-23|2026-12-23]] 01:16 `5f2c8ca` — GroundTalk v3.0.0: flagship Swiss-White CNC custom UI, exact Ground Studio pixel Ruckig+acados 0.35kg splitter, KakaoTalk-style 2-tier OTA/APK auto-updater, 초대하기
-- [[Daily/2026-12-23|2026-12-23]] 01:02 `ea3bc5d` — GroundTalk v2.3.0: separate room photos/files (top 50%) from text/emoticons (bottom 50%) with 120Hz Ruckig+acados center splitter
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
