@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **112** AI moments
+- **Totals**: **59** commits · **113** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 - [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
-- [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 23:24 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **기존메모들도 업데이트해주세요**
+  - **`GroundTalk v4.3.5` (기존 메모 전체 자동 변환 포함 · 무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 변경 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **기존 메모 전체 1회 자동 정렬 (`formatToSpacio
 - [[Daily/2026-12-25|2026-12-25]] 23:19 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **그러니까 차근히 설명드리면, 첫 줄은 빈줄, 두번째줄은 내용. 세번째줄은 빈줄, 네번째줄은 빈줄. 이렇게요. 한 문장을 볼 때, 그냥 한 줄을 띄는거에요. 이렇게 해야 위아래 줄 공백이 있어서 정신적으로 여유가 생겨요**
   - **`GroundTalk v4.3.4` (무설치 즉시 UI OTA) 배포 및 라이브 검증을 완료했습니다!** ### 반영된 메모장 줄 구성 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **정확한 여백 구조**: - 1번째 줄: `(빈줄)` - 2번째 줄: `내용` (본줄
 - [[Daily/2026-12-25|2026-12-25]] 23:08 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **아니요, 지금 방식도 예쁜데, 제 이야기는 세줄 이라는거에요. 한 문장이 위아래로 한줄씩 비어있는 줄이 있어야해요. 본줄은 타이트하게 있구요.**
@@ -108,7 +110,5 @@
 - [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
   - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
 - [[Daily/2026-12-24|2026-12-24]] 18:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **When we created Ground Studio, instead of simply LPF processing user input, we attached an observer to the input, right? Is this applied?**
-  - ### Honest Answer: **YES in Ground Studio Mobile · NO in GroundTalk (still 1-Euro LPF)** You remembered it **100% accurately**. When we built Ground Studio (`v6.1.0` / `v7.3.0`), we replaced the simple LPF with a **3-State Singer Constant-Acceleration Kalman Observer** ($\hat{x} 
-- [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
-  - ### 1. Honest Answer to Your 2 Questions 1. **Is TypeScript `0`?** - **TypeScript errors = `0`** (verified with strict `tsc --noEmit` in `GT-27`; our audit caught and fixed **2 strict TS errors** in [talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
+  - ### Honest Answer: **YES in Ground Studio Mobile · NO in GroundTalk (still 1-Euro LPF)** You remembered it **100% accurately**. When we built Ground Studio (`v6.1.0` / `v7.3.0`), we replaced the simple LPF with a **3-State Singer Constant-Acceleration Kalman Observer** ($\hat{x}
 <!-- AUTO-CM-END -->

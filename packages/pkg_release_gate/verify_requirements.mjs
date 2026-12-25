@@ -461,14 +461,14 @@ check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button 
   !chatSvelteTxt.includes('agyProbeTimer') &&
   chatSvelteTxt.includes('stopRunningAi') &&
   notepadSvelteTxt.includes('isShellCommandText'));
-check('GT-44', 'Tight 18px Subtle Ruled-Notebook Lines + Spacious 3-Line Block Per Sentence + Existing Memo Migration (v4.3.5)',
-  notepadSvelteTxt.includes("join('\\n\\n\\n')") &&
-  notepadSvelteTxt.includes('formatToSpaciousBlocks') &&
-  notepadSvelteTxt.includes('gt_top_notepad_v435_migrated_') &&
-  notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n\\n' + cur.slice(caret)") &&
+check('GT-44', 'Pure Visual 3-Row Decorative Ruled Notebook (16px Rule x 3 = 48px Line Pitch, Zero Fake Blank Newlines, v4.3.6)',
+  notepadSvelteTxt.includes("SEED_COMMANDS.join('\\n')") &&
+  notepadSvelteTxt.includes('collapseLegacyBlankLines') &&
   notepadSvelteTxt.includes('repeating-linear-gradient') &&
+  notepadSvelteTxt.includes('background-size: 100% 16px') &&
   notepadSvelteTxt.includes('background-attachment: local') &&
-  notepadSvelteTxt.includes('leading-[18px]'));
+  notepadSvelteTxt.includes('leading-[48px]') &&
+  !notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n\\n'"));
 
 // GT-45: Zero Undeclared Runtime Identifiers in Built JS Bundle (Prevents Svelte ReferenceError Crashes on Room Entry!)
 const forbiddenDeadIds = [

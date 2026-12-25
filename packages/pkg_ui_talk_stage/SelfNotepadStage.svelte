@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.3.5 — Tight 18px Subtle Ruled Notebook + Spacious 3-Line Block Per Sentence + Auto-Migrate Existing Memos
+  // 1. IN: GroundTalk v4.3.6 — Pure Visual 3-Row Decorative Ruled Notebook (16px Rule × 3 = 48px Line Pitch · Zero Fake Blank Newlines)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
@@ -33,11 +33,8 @@
     'agy off',
   ];
 
-  // Spacious 3-line block per sentence: [Line 1: blank, Line 2: content, Line 3: blank, Line 4: blank, Line 5: next content...]
-  const INITIAL_SELF_NOTE = `\n${SEED_COMMANDS.join('\n\n\n')}\n`;
-  const LEGACY_SINGLE_SPACED_SEED = SEED_COMMANDS.join('\n');
-  const LEGACY_DOUBLE_SPACED_SEED = SEED_COMMANDS.join('\n\n');
-  const LEGACY_V433_SEED = `\n${SEED_COMMANDS.join('\n\n')}\n`;
+  // Pure single-newline text; visual 3-row ruled notebook (16px x 3 = 48px) renders decorative empty rows above & below each line!
+  const INITIAL_SELF_NOTE = SEED_COMMANDS.join('\n');
 
   let noteText = $state('');
   let prevNoteText = '';
@@ -57,19 +54,18 @@
   }
 
   function migrateFlagKey(rid: string): string {
-    return `gt_top_notepad_v435_migrated_${rid}`;
+    return `gt_top_notepad_v436_purelines_${rid}`;
   }
 
-  /** Reformats any existing memo lines into the spacious [blank / content / blank / blank] 3-line block layout */
-  function formatToSpaciousBlocks(raw: string): string {
+  /** Strips legacy fake blank lines (\n\n / \n\n\n) back to clean 1-line-per-entry text for visual 3-row ruled rendering */
+  function collapseLegacyBlankLines(raw: string): string {
     const entries = String(raw || '')
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
       .split('\n')
       .map((l) => l.trimEnd())
       .filter((l) => l.trim().length > 0);
-    if (entries.length === 0) return '';
-    return `\n${entries.join('\n\n\n')}\n`;
+    return entries.join('\n');
   }
 
   function flashBadge(msg: string) {
@@ -83,19 +79,10 @@
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
       let chosen = local.trim() ? local : disk;
-      // Upgrade untouched legacy seeds cleanly to 3-line block spacing
-      if (
-        isSelfRoom &&
-        (!chosen.trim() ||
-          chosen.includes('# GroundTalk AI 실행 명령어') ||
-          chosen.trim() === LEGACY_SINGLE_SPACED_SEED ||
-          chosen.trim() === LEGACY_DOUBLE_SPACED_SEED ||
-          chosen === LEGACY_V433_SEED)
-      ) {
+      if (isSelfRoom && (!chosen.trim() || chosen.includes('# GroundTalk AI 실행 명령어'))) {
         chosen = INITIAL_SELF_NOTE;
       } else if (chosen.trim().length > 0 && localStorage.getItem(migrateFlagKey(rid)) !== '1') {
-        // One-time migration: apply [blank / content / blank / blank] layout to all existing user memos!
-        chosen = formatToSpaciousBlocks(chosen);
+        chosen = collapseLegacyBlankLines(chosen);
       }
       localStorage.setItem(migrateFlagKey(rid), '1');
       noteText = chosen;
@@ -239,13 +226,13 @@
     onSaveToPhone(title, body);
   }
 
-  async function handleEditorInput(e: Event) {
+  function handleEditorInput(e: Event) {
     ctxMenu = null;
     const el = e.currentTarget as HTMLTextAreaElement;
-    let cur = el.value;
+    const cur = el.value;
     const prev = prevNoteText;
 
-    // Spacious 3-line block per sentence: finishing a sentence with Enter inserts 2 empty ruled lines (below current + above next)
+    // Pure single Enter -> visually jumps cleanly to the next ruled text line across decorative empty rows!
     let finishedLine = '';
     if (cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
@@ -253,30 +240,11 @@
         const before = cur.slice(0, caret - 1);
         const lastNl = before.lastIndexOf('\n');
         finishedLine = before.slice(lastNl + 1).trim();
-        const nextChar = cur[caret] ?? '';
-        if (finishedLine.length > 0 && nextChar !== '\n') {
-          cur = cur.slice(0, caret) + '\n\n' + cur.slice(caret);
-          noteText = cur;
-          prevNoteText = cur;
-          persistCurrent(false);
-          const nextPos = caret + 2;
-          await tick();
-          try { el.setSelectionRange(nextPos, nextPos); } catch {}
-        } else {
-          noteText = cur;
-          prevNoteText = cur;
-          persistCurrent(false);
-        }
-      } else {
-        noteText = cur;
-        prevNoteText = cur;
-        persistCurrent(false);
       }
-    } else {
-      noteText = cur;
-      prevNoteText = cur;
-      persistCurrent(false);
     }
+    noteText = cur;
+    prevNoteText = cur;
+    persistCurrent(false);
 
     // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
     if (isSelfRoom && onRunCommand && finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
@@ -351,8 +319,8 @@
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
       placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
-      style="background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 17px, rgba(15, 23, 42, 0.075) 17px, rgba(15, 23, 42, 0.075) 18px); background-size: 100% 18px; background-position: 0 8px; background-attachment: local;"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2 font-mono text-[12px] leading-[18px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
+      style="background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(15, 23, 42, 0.085) 15px, rgba(15, 23, 42, 0.085) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local;"
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 pt-0 pb-4 font-mono text-[12px] leading-[48px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
     ></textarea>
 
     {#if ctxMenu}
