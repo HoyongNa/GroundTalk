@@ -573,7 +573,7 @@ class GroundTalkPtyShell(
     }
 
     /**
-     * Runs an INDEPENDENT `agy --mode auto` session via `:8760/api/talk-agy/*`
+     * Runs an INDEPENDENT `agy --mode auto` session via `:8760/api/talk-agy/`
      * (never collides with Ground Studio's active session!) and streams every intermediate
      * AI step (`thinking`, `tool_start`, `tool_done`) live via `onStep` so Talk displays
      * what the AI is doing in real time!
