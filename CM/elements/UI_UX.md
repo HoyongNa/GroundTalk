@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **109** AI moments
+- **Totals**: **59** commits · **110** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
 - [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:50 `f93f85d` — GroundTalk v3.18.2: fix Svelte 5 proxy reactivity for live translation in 내 메모 + 번역 중 indicator + direct CORS fallback (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:41 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, 좋아요. 이제 메모장에 줄을 표시합시다. 한줄 띄는 식으로 표현한것을 눈에 안띄는 작은 줄노트처럼 표현해주세요.**
+  - **`GroundTalk v4.3.2` 메모장 미니 줄노트(Subtle Ruled Notebook) 적용 및 무설치 즉시 UI OTA 배포를 완료했습니다!** ### 변경 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **강제 빈줄(`\n\n`) 제거 → 깔끔한 1줄
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
   - **`GroundTalk v4.3.1` (`vc 450`) 빌드 · 서명 APK 배포 · 라이브 검증까지 모두 완료되었습니다!** ### 검증 결과 - **자동 회귀 게이트**: [verify_requirements.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_release_gate/verify_requirements.mjs) **47/47 PASS** (`GT-47` 버전코드 동적
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
@@ -109,6 +111,4 @@
   - **Phase 3 + 120Hz GPU Rendering Overhaul (`GroundTalk v3.22.0`, `vc 426`, `333 KB`)** is complete, verified (`26/26` gates), ECDSA-signed, and deployed. [diagram/code] ### Honest 120Hz GPU & `Ruckig+acados` Audit — What We Found & Fixed Checking your question uncovered **5 real b
 - [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**
   - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
-- [[Daily/2026-12-24|2026-12-24]] 16:29 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now it runs well based on the built-in cell, right? Also, like Chrome, text trimming for readability is now implemented well, right? If you consider that this is done, let's move on. Ground talk. I think you can proceed with the supplementary measures.**
-  - 1. **Ground Studio Mobile (`v7.4.0`)**: Yes — it now runs permanently on the built-in Linux shell (`bash`, `python 3.14` + `venv` + `pip`, `git`, `busybox`) with Chrome-grade typography (`Pretendard` + `D2Coding`, `keep-all`, GPU Skia, pinch-zoom with stable scroll & persistent K
 <!-- AUTO-CM-END -->
