@@ -143,7 +143,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 448
+        private const val CURRENT_APK_VERSION_CODE = 450
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -500,18 +500,29 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         checkAutoUpdateAsync(force = true)
     }
 
+    private fun getInstalledVersionCode(): Int {
+        return try {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode.toInt()
+            else @Suppress("DEPRECATION") pi.versionCode
+        } catch (_: Throwable) {
+            CURRENT_APK_VERSION_CODE
+        }
+    }
+
     private fun purgeStaleOtaOnApkUpgrade() {
         try {
+            val installedCode = getInstalledVersionCode()
             val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
             val prevInstalled = prefs.getInt("installed_apk_code", 0)
-            if (prevInstalled != CURRENT_APK_VERSION_CODE) {
+            if (prevInstalled != installedCode) {
                 File(filesDir, "ota_ui").deleteRecursively()
                 File(filesDir, "ota_ui_stage").deleteRecursively()
                 File(filesDir, "ota_ui_old").deleteRecursively()
                 val cachedApk = File(File(cacheDir, "share"), "GroundTalk-update.apk")
                 if (cachedApk.exists()) cachedApk.delete()
                 prefs.edit()
-                    .putInt("installed_apk_code", CURRENT_APK_VERSION_CODE)
+                    .putInt("installed_apk_code", installedCode)
                     .remove("ui_hash")
                     .remove("ui_ver")
                     .remove("pending_apk_code")
@@ -523,11 +534,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     private fun restoreCachedPendingApkState() {
         try {
+            val installedCode = getInstalledVersionCode()
             val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
             val savedCode = prefs.getInt("pending_apk_code", 0)
             val savedVer = prefs.getString("pending_apk_ver", "") ?: ""
             val cached = File(File(cacheDir, "share"), "GroundTalk-update.apk")
-            if (savedCode <= CURRENT_APK_VERSION_CODE) {
+            if (savedCode <= installedCode) {
                 if (cached.exists()) cached.delete()
                 prefs.edit().remove("pending_apk_code").remove("pending_apk_ver").apply()
                 pendingApkUpdateFile = null
@@ -578,9 +590,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     private fun emitPendingUpdateBannerIfNeeded() {
+        val installedCode = getInstalledVersionCode()
         val f = pendingApkUpdateFile
         val ver = pendingApkVersionName
-        if (pendingApkVersionCode > CURRENT_APK_VERSION_CODE && f != null && f.exists() && f.length() > 100_000L && ver.isNotEmpty()) {
+        if (pendingApkVersionCode > installedCode && f != null && f.exists() && f.length() > 100_000L && ver.isNotEmpty()) {
             runOnUiThread {
                 if (this::webView.isInitialized) {
                     val safeVer = ver.replace("'", "")
@@ -775,12 +788,13 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                 }
 
-                // Tier 2: Background Native APK Auto-Download when apkVersionCode > CURRENT_APK_VERSION_CODE
+                // Tier 2: Background Native APK Auto-Download when apkVersionCode > getInstalledVersionCode()
+                val installedCode = getInstalledVersionCode()
                 val remoteApkUrl = json.optString("apkUrl", "").trim()
-                if (remoteApkCode <= CURRENT_APK_VERSION_CODE) {
+                if (remoteApkCode <= installedCode) {
                     clearPendingUpdateStateAndBanner()
                 }
-                if (remoteApkCode > CURRENT_APK_VERSION_CODE && remoteApkUrl.startsWith("https://")) {
+                if (remoteApkCode > installedCode && remoteApkUrl.startsWith("https://")) {
                     val shareDir = File(cacheDir, "share").apply { mkdirs() }
                     val apkFile = File(shareDir, "GroundTalk-update.apk")
                     val alreadyCached = pendingApkVersionCode == remoteApkCode && apkFile.exists() && apkFile.length() > 100_000L
@@ -2223,12 +2237,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
 
         @JavascriptInterface
-        fun getAppVersionCode(): Int = CURRENT_APK_VERSION_CODE
+        fun getAppVersionCode(): Int = getInstalledVersionCode()
 
         @JavascriptInterface
         fun getPendingUpdateVersion(): String {
             val f = pendingApkUpdateFile
-            return if (pendingApkVersionCode > CURRENT_APK_VERSION_CODE && f != null && f.exists() && f.length() > 100_000L) {
+            return if (pendingApkVersionCode > getInstalledVersionCode() && f != null && f.exists() && f.length() > 100_000L) {
                 pendingApkVersionName
             } else ""
         }

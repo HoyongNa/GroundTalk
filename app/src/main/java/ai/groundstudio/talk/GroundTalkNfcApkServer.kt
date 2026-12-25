@@ -30,7 +30,7 @@ class GroundTalkNfcApkServer(private val context: Context) {
     companion object {
         const val DEFAULT_PORT = 38800
         const val FALLBACK_INSTALL_BASE = "https://hoyongna.github.io/talk/install.html"
-        const val FALLBACK_APK_URL = "https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.3.0-android.apk"
+        const val FALLBACK_APK_URL = "https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.3.1-android.apk"
     }
 
     private val running = AtomicBoolean(false)
@@ -150,9 +150,9 @@ class GroundTalkNfcApkServer(private val context: Context) {
     private fun getVersionName(): String {
         return try {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
-            pi.versionName ?: "4.3.0"
+            pi.versionName ?: "4.3.1"
         } catch (_: Throwable) {
-            "4.3.0"
+            "4.3.1"
         }
     }
 

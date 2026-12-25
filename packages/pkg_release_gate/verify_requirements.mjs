@@ -499,6 +499,15 @@ check('GT-46', 'Standard NFC Forum Type-4 NDEF Dual-Stack HCE (Installed -> Open
   storeSvelteTxt.includes('__gtOnNativeNfcNdefServed') &&
   appShellSrc.includes('NFC로 앱 보내기'));
 
+const gradleTxt = fs.readFileSync(path.join(ROOT, 'app/build.gradle.kts'), 'utf8');
+const gradleVcMatch = gradleTxt.match(/versionCode\s*=\s*(\d+)/);
+const ktVcMatch = ktTxt.match(/CURRENT_APK_VERSION_CODE\s*=\s*(\d+)/);
+check('GT-47', 'Dynamic Installed VersionCode (PackageManager) + Exact build.gradle.kts Sync (Zero Sticky Update Banner, v4.3.1)',
+  Boolean(gradleVcMatch && ktVcMatch && gradleVcMatch[1] === ktVcMatch[1]) &&
+  ktTxt.includes('fun getInstalledVersionCode()') &&
+  ktTxt.includes('packageManager.getPackageInfo(packageName, 0)'),
+  `gradle=${gradleVcMatch?.[1]} kt=${ktVcMatch?.[1]}`);
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

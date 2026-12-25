@@ -516,7 +516,7 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '4.3.0';
+  appVersion = '4.3.1';
   nfcBeamActive = $state<boolean>(false);
   nfcBeamMode = $state<'lan' | 'web' | ''>('');
   myLang = $state<string>('ko');

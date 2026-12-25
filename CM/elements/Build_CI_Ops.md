@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **58** commits · **109** AI moments
+- **Totals**: **59** commits · **110** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
 - [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
+  - **`GroundTalk v4.3.0` (`vc 449`, 커밋 `e6e4c38`) — 표준 NFC Forum Type-4 NDEF 듀얼 스택 구현 및 전체 배포·라이브 검증을 완료했습니다.** --- ### 동작 방식 (그냥 맞대기만 하면 상식적으로 자동 분기) 1. **상대 폰에 GroundTalk이 이미 설치돼 있는 경우 → 바로 채팅방 오픈** - 앱이 켜져 있을 때: 기존 고속 페어링(`AID: F04754414C4B01`)으로 **0.1초 즉시 암호화 대화방** 생성 - 앱이 꺼져 있을
 - [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
   - **네, 가능합니다!** 구글 플레이스토어 없이 **폰 뒷면을 0.2초 맞대는 것만으로** 상대방 폰에 GroundTalk 설치를 바로 띄울 수 있습니다. 다만 NFC 전파 자체의 물리 속도 한계 때문에 **“NFC로 0.1초 연결 + Wi-Fi/링크로 1~2초 APK 전송”** 구조로 동작합니다. --- ### 1. 왜 NFC 전파만으로 APK 파일을 직접 보내지 않나요? - 현재 `GroundTalk-v3.40.0-android.apk` 크기는 약 **19 MB**입니다. - NFC 물리 대역
 - [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
@@ -108,6 +110,4 @@
   - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
 - [[Daily/2026-12-24|2026-12-24]] 16:29 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now it runs well based on the built-in cell, right? Also, like Chrome, text trimming for readability is now implemented well, right? If you consider that this is done, let's move on. Ground talk. I think you can proceed with the supplementary measures.**
   - 1. **Ground Studio Mobile (`v7.4.0`)**: Yes — it now runs permanently on the built-in Linux shell (`bash`, `python 3.14` + `venv` + `pip`, `git`, `busybox`) with Chrome-grade typography (`Pretendard` + `D2Coding`, `keep-all`, GPU Skia, pinch-zoom with stable scroll & persistent K
-- [[Daily/2026-12-24|2026-12-24]] 14:29 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이것도 그라운드톡 처럼 상단에 설치링크 주세요**
-  - **Ground Studio Mobile `v7.1.0-ko-en-ai` (`vc 75` · `3.88 MB`) 바로 설치 링크:** http://127.0.0.1:8760/download/GroundStudioMobile-latest.apk --- ### 상단 자동 업데이트 배너도 바로 뜨도록 활성화했습니다 - Ground Studio Mobile(`v7.0.3+`)에도 GroundTalk과 동일한 **상단 업데이트 배너**가 이미 내장되어 있는데, 아까 저장된 파일명(`-android.apk`
 <!-- AUTO-CM-END -->

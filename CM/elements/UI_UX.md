@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **108** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
 - [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
+  - **`GroundTalk v4.3.0` (`vc 449`, 커밋 `e6e4c38`) — 표준 NFC Forum Type-4 NDEF 듀얼 스택 구현 및 전체 배포·라이브 검증을 완료했습니다.** --- ### 동작 방식 (그냥 맞대기만 하면 상식적으로 자동 분기) 1. **상대 폰에 GroundTalk이 이미 설치돼 있는 경우 → 바로 채팅방 오픈** - 앱이 켜져 있을 때: 기존 고속 페어링(`AID: F04754414C4B01`)으로 **0.1초 즉시 암호화 대화방** 생성 - 앱이 꺼져 있을
 - [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
   - **Fixed & Verified Live (`GroundTalk v4.2.1`, `vc 448`)!** Chat rooms open normally again. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.1-android.apk ### Root Cause & Fix [diagram/code] - **Removed all 4 dead references** in [ChatPane.svelte](fi
 - [[Daily/2026-12-25|2026-12-25]] 21:40 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Well... the update doesn't work. What should I do with this?**
