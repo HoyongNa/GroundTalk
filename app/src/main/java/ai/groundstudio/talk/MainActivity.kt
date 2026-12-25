@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 437
+        private const val CURRENT_APK_VERSION_CODE = 438
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -247,14 +247,25 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         GroundTalkBgService.uiLocalTxAckListener = { txId, ok -> emitLocalTxAckToJs(txId, ok) }
         lanDirect?.start(foreground = true)
         bleMesh?.start(foreground = true)
-        ptyShell = GroundTalkPtyShell(applicationContext) { chunk ->
-            val qChunk = JSONObject.quote(chunk)
-            runOnUiThread {
-                if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
-                    webView.evaluateJavascript("window.__gtOnPtyOutput && window.__gtOnPtyOutput($qChunk)", null)
+        ptyShell = GroundTalkPtyShell(
+            applicationContext,
+            onOutputChunk = { chunk ->
+                val qChunk = JSONObject.quote(chunk)
+                runOnUiThread {
+                    if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.__gtOnPtyOutput && window.__gtOnPtyOutput($qChunk)", null)
+                    }
+                }
+            },
+            onNotesFileChanged = { updatedNote ->
+                val qNote = JSONObject.quote(updatedNote)
+                runOnUiThread {
+                    if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.__gtOnNotesFileChanged && window.__gtOnNotesFileChanged($qNote)", null)
+                    }
                 }
             }
-        }
+        )
         Thread({
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             ptyShell?.startIfNeeded(22, 68)
@@ -710,8 +721,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                         val tmpFile = File(shareDir, "GroundTalk-update.tmp")
                         val ac = (URL(remoteApkUrl).openConnection() as HttpURLConnection).apply {
                             instanceFollowRedirects = true
-                            connectTimeout = 10000
-                            readTimeout = 30000
+                            connectTimeout = 15000
+                            readTimeout = 90000
                         }
                         if (ac.responseCode == 200) {
                             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -2356,6 +2367,22 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         @JavascriptInterface
         fun ptyClear() {
             ptyShell?.clearBuffer()
+        }
+
+        @JavascriptInterface
+        fun ptyRuntimeInfo(): String = ptyShell?.getRuntimeInfoJson() ?: "{\"standalone\":false}"
+
+        @JavascriptInterface
+        fun notesSyncWrite(content: String?): Boolean {
+            return ptyShell?.writeNotepadFile(content ?: "") == true
+        }
+
+        @JavascriptInterface
+        fun notesSyncRead(): String = ptyShell?.readNotepadFile() ?: ""
+
+        @JavascriptInterface
+        fun notesAppendMemoLog(sender: String?, text: String?): Boolean {
+            return ptyShell?.appendMemoLog(sender ?: "me", text ?: "") == true
         }
 
         @JavascriptInterface

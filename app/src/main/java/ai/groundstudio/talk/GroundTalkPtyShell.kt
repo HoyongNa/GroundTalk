@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class GroundTalkPtyShell(
     private val context: Context,
-    private val onOutputChunk: (String) -> Unit
+    private val onOutputChunk: (String) -> Unit,
+    private val onNotesFileChanged: ((String) -> Unit)? = null
 ) {
     companion object {
         private const val MAX_RING_CHARS = 32_768
@@ -54,11 +55,75 @@ class GroundTalkPtyShell(
     private val ringBuf = StringBuilder(4096)
     @Volatile private var activeCapture: PendingCapture? = null
     private val historyCapture = ConcurrentHashMap<String, PendingCapture>()
+    @Volatile private var standaloneLinuxReady: Boolean = false
+    @Volatile private var lastKnownNoteText: String = ""
 
-    private fun ensureWorkspace(): File {
-        val ws = File(context.filesDir, "workspace")
-        if (!ws.exists()) ws.mkdirs()
-        return ws
+    private fun ensureWorkspace(): File = EmbeddedRuntimeManager.getWorkHome(context)
+
+    fun isStandaloneLinuxReady(): Boolean = standaloneLinuxReady
+
+    fun getRuntimeInfoJson(): String {
+        val ws = ensureWorkspace()
+        val nf = EmbeddedRuntimeManager.getNotepadFile(context)
+        val mf = EmbeddedRuntimeManager.getMemoLogFile(context)
+        return JSONObject()
+            .put("standalone", standaloneLinuxReady)
+            .put("shell", if (standaloneLinuxReady) "bash" else "sh")
+            .put("home", ws.absolutePath)
+            .put("notesFile", nf.absolutePath)
+            .put("memoLogFile", mf.absolutePath)
+            .toString()
+    }
+
+    fun writeNotepadFile(content: String): Boolean {
+        return try {
+            val f = EmbeddedRuntimeManager.getNotepadFile(context)
+            f.parentFile?.mkdirs()
+            f.writeText(content, Charsets.UTF_8)
+            lastKnownNoteText = content
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun readNotepadFile(): String {
+        return try {
+            val f = EmbeddedRuntimeManager.getNotepadFile(context)
+            if (f.exists()) {
+                val txt = f.readText(Charsets.UTF_8)
+                lastKnownNoteText = txt
+                txt
+            } else ""
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun appendMemoLog(sender: String, text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        return try {
+            val f = EmbeddedRuntimeManager.getMemoLogFile(context)
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            val line = "[$stamp] ($sender) ${clean.replace('\n', ' ').take(800)}\n"
+            f.appendText(line, Charsets.UTF_8)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun notifyIfNotepadChangedOnDisk() {
+        try {
+            val f = EmbeddedRuntimeManager.getNotepadFile(context)
+            if (!f.exists()) return
+            val cur = f.readText(Charsets.UTF_8)
+            if (cur != lastKnownNoteText) {
+                lastKnownNoteText = cur
+                onNotesFileChanged?.invoke(cur)
+            }
+        } catch (_: Throwable) {}
     }
 
     fun isAlive(): Boolean {
@@ -94,24 +159,69 @@ class GroundTalkPtyShell(
             if (isAlive()) return true
             stopLocked()
             val ws = ensureWorkspace()
-            val shell = if (File("/system/bin/sh").exists()) "/system/bin/sh" else "/bin/sh"
+            val booted = EmbeddedRuntimeManager.ensureBootstrapped(context)
+            standaloneLinuxReady = booted
+            val shell = if (booted) {
+                EmbeddedRuntimeManager.getBashPath(context)
+            } else if (File("/system/bin/sh").exists()) {
+                "/system/bin/sh"
+            } else {
+                "/bin/sh"
+            }
             return try {
-                val pb = ProcessBuilder(shell)
+                val pb = if (booted) {
+                    ProcessBuilder(shell, "--noprofile", "--norc")
+                } else {
+                    ProcessBuilder(shell)
+                }
                 pb.directory(ws)
                 pb.redirectErrorStream(true)
                 val env = pb.environment()
-                env["HOME"] = ws.absolutePath
-                env["PWD"] = ws.absolutePath
-                env["TERM"] = "dumb"
-                env["LANG"] = "C.UTF-8"
-                env["PATH"] = "/system/bin:/system/xbin:/vendor/bin"
+                if (booted) {
+                    EmbeddedRuntimeManager.applyShellEnv(context, env)
+                } else {
+                    val notesFile = EmbeddedRuntimeManager.getNotepadFile(context)
+                    val memoLog = EmbeddedRuntimeManager.getMemoLogFile(context)
+                    env["HOME"] = ws.absolutePath
+                    env["PWD"] = ws.absolutePath
+                    env["NOTES_FILE"] = notesFile.absolutePath
+                    env["MEMO_LOG"] = memoLog.absolutePath
+                    env["TERM"] = "dumb"
+                    env["LANG"] = "C.UTF-8"
+                    env["PATH"] = "/system/bin:/system/xbin:/vendor/bin"
+                }
                 val p = pb.start()
                 proc = p
                 stdinStream = p.outputStream
                 running.set(true)
 
+                // Source .bashrc inside standalone bash so notes(), note(), memolog(), mkvenv(), aliases work!
+                if (booted) {
+                    val rc = File(ws, ".bashrc")
+                    if (rc.exists()) {
+                        try {
+                            p.outputStream.write("source \"${rc.absolutePath}\"\n".toByteArray(Charsets.UTF_8))
+                            p.outputStream.flush()
+                        } catch (_: Throwable) {}
+                    }
+                } else {
+                    try {
+                        val initFn = "notes(){ [ -s \"\$NOTES_FILE\" ] && cat \"\$NOTES_FILE\" || echo '(메모장 비어 있음)'; }; " +
+                            "note(){ if [ \$# -eq 0 ]; then notes; else printf '%s\\n' \"\$*\" >> \"\$NOTES_FILE\" && echo \"[메모 추가됨] \$*\"; fi; }; " +
+                            "memolog(){ tail -n 30 \"\$MEMO_LOG\"; }\n"
+                        p.outputStream.write(initFn.toByteArray(Charsets.UTF_8))
+                        p.outputStream.flush()
+                    } catch (_: Throwable) {}
+                }
+
                 if (ringBuf.isEmpty()) {
-                    appendOutput("GroundTalk Terminal (${ws.name}) · Ready\n")
+                    if (booted) {
+                        appendOutput("● GroundTalk Built-In Linux (bash · python3 · venv · git · curl · notes)\n")
+                        appendOutput("  Notes linked: ~/notes/notepad.md  |  Try: notes · note \"text\" · python3 --version · mkvenv\n")
+                    } else {
+                        appendOutput("● GroundTalk Built-In Terminal (sh · notes) · Ready\n")
+                        appendOutput("  Notes linked: ~/notes/notepad.md  |  Try: notes · note \"text\" · ls -la\n")
+                    }
                 }
 
                 Thread({
@@ -184,11 +294,18 @@ class GroundTalkPtyShell(
         Thread({
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             if (clean.equals("help", ignoreCase = true)) {
-                val guide = "사용 가능한 기본 명령어 예시:\n" +
-                    "  pwd · ls -la · date · uptime · uname -a\n" +
-                    "  df -h · free -h · getprop ro.product.model\n" +
-                    "  mkdir test · echo hello > a.txt · cat a.txt\n" +
-                    "  !명령어 (강제 실행) · agy (AI 연결)"
+                val guide = if (standaloneLinuxReady) {
+                    "GroundTalk 내장 Linux 터미널 (단독 실행 · 메모 연동):\n" +
+                        "  notes · note \"내용\" · memolog  (상단 메모장 ~/notes/notepad.md 실시간 연동)\n" +
+                        "  python3 --version · mkvenv · pip · git --version · curl\n" +
+                        "  ls -la · pwd · grep · sed · awk · find · tar · df -h\n" +
+                        "  !명령어 (강제 실행) · agy (로컬 agy 자동모드 연결)"
+                } else {
+                    "GroundTalk 내장 터미널 (메모 연동):\n" +
+                        "  notes · note \"내용\" · memolog  (~/notes/notepad.md 연동)\n" +
+                        "  pwd · ls -la · date · uptime · uname -a · df -h\n" +
+                        "  !명령어 (강제 실행) · agy (로컬 agy 연결)"
+                }
                 appendOutput("$ help\n$guide\n")
                 onDone(guide)
                 return@Thread
@@ -235,6 +352,7 @@ class GroundTalkPtyShell(
                 }
                 if (activeCapture === cap) activeCapture = null
                 historyCapture.remove(sentinel)
+                notifyIfNotepadChangedOnDisk()
                 val outTxt = synchronized(cap.buf) { cap.buf.toString().trim() }
                 val finalResp = when {
                     outTxt.isNotEmpty() -> outTxt
@@ -428,7 +546,11 @@ class GroundTalkPtyShell(
                     val err = JSONObject()
                         .put("ok", false)
                         .put("connected", false)
-                        .put("text", "Ground Studio 로컬 서버(:8760)가 꺼져 있습니다.\nGround Studio를 한 번 실행한 뒤 다시 agy를 입력해 주세요.")
+                        .put(
+                            "text",
+                            "내장 Linux 터미널(bash · python3 · git · notes)은 단독 실행 중입니다.\n" +
+                                "단, agy(273MB 외부 CLI)를 쓰려면 이 폰의 로컬 브리지(:8760)가 켜져 있거나, 상단 키 아이콘에서 Gemini/Claude/OpenAI 키를 입력해 주세요."
+                        )
                     onDone(err.toString())
                     return@Thread
                 }

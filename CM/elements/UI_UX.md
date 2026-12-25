@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **90** AI moments
+- **Totals**: **60** commits · **91** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
 - [[Daily/2026-12-24|2026-12-24]] 20:51 `4c9fe66` — fix(GroundTalk v3.31.0, vc 435): isolate touch vs mouse swipe (fix pointercancel race) so swiping anywhere on top screen flips File/Notepad/Terminal instantly
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:18 `f348603` — GroundTalk v3.12.1: eliminate false 'new message' alerts on background/TTL/live control sync (silent flag + fg=1 + JS-decrypted BLE/LAN, vc 411)
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
-- [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
+  - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
   - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
 - [[Daily/2026-12-24|2026-12-24]] 20:49 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now you have to swipe to the side where the notepad is written, but you can also just click anywhere on the top screen and swipe to move on.**
@@ -108,5 +110,4 @@
   - **`찾아줘 (GroundTag v1.0.0)`** 앱 개발과 서명 APK 빌드(`72 KB`, `ARM64+ARMv7`, R8)가 **1회 통과(`8/8` 게이트 · `HTTP/2 200`)**로 완료되었습니다. --- ### 1. 앱 다운로드 (그라운드톡에 바로 붙여넣기 가능) * 클릭 설치: [GroundTag-v1.0.0-android.apk (72 KB)](https://github.com/HoyongNa/GroundTag/releases/latest/download/GroundTag-v
 - [[Daily/2026-12-24|2026-12-24]] 02:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그 그라운드톡으로 보내면 설치링크가 클릭이 되도록 해달라는 말이였어요**
   - **`GroundTalk v3.15.1` (`vc 421`, `315 KB`)** 배포 완료했습니다! ### 이제 GroundTalk 채팅방에서 2가지 방식 모두 1탭 설치 가능합니다 1. **설치 링크 보내기 (가장 간편)** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte), [MainActivity.kt]
-- [[Daily/2026-12-24|2026-12-24]] 02:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그라운드톡으로 전달해서 설치할 수 있게 합시다**
 <!-- AUTO-CM-END -->

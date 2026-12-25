@@ -382,6 +382,25 @@ check('GT-35', 'Ground Studio agy Auto-Mode Command Registered + Live :8760 Brid
   notepadSvelteTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
   chatSvelteTxt.includes('isAgyLaunchCommand') &&
   chatSvelteTxt.includes('selfAgyAutoConnected'));
+const netSecPath = path.join(ROOT, 'app/src/main/res/xml/network_security_config.xml');
+const netSecTxt = fs.existsSync(netSecPath) ? fs.readFileSync(netSecPath, 'utf8') : '';
+const embRtPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/EmbeddedRuntimeManager.kt');
+const embRtTxt = fs.existsSync(embRtPath) ? fs.readFileSync(embRtPath, 'utf8') : '';
+const bundlerExists = fs.existsSync(path.join(ROOT, 'packages/pkg_release_gate/bundle_android_runtime.py'));
+check('GT-36', 'Ground-Studio-Grade Standalone Built-In Linux Terminal (bash/python3/git/curl/busybox) + Bidirectional ~/notes/notepad.md Linkage + Loopback-Only Cleartext Security Config',
+  bundlerExists &&
+  netSecTxt.includes('cleartextTrafficPermitted="false"') &&
+  netSecTxt.includes('127.0.0.1') &&
+  manifestTxt.includes('network_security_config') &&
+  embRtTxt.includes('libgs_bash.so') &&
+  embRtTxt.includes('notepad.md') &&
+  embRtTxt.includes('memo_log.md') &&
+  ptyKtTxt.includes('EmbeddedRuntimeManager.ensureBootstrapped') &&
+  ptyKtTxt.includes('notifyIfNotepadChangedOnDisk') &&
+  ktTxt.includes('notesSyncWrite') &&
+  ktTxt.includes('__gtOnNotesFileChanged') &&
+  notepadSvelteTxt.includes('notesSyncWrite') &&
+  notepadSvelteTxt.includes('__gtOnNotesFileChanged'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -37,6 +37,10 @@ export interface NativePtyBridge {
   ptyResize?: (rows: number, cols: number) => void;
   ptySnapshot?: () => string;
   ptyClear?: () => void;
+  ptyRuntimeInfo?: () => string;
+  notesSyncWrite?: (content: string) => boolean;
+  notesSyncRead?: () => string;
+  notesAppendMemoLog?: (sender: string, text: string) => boolean;
   agyBridgeProbe?: () => boolean;
   agyBridgeSnapshot?: () => string;
   agyBridgeSend?: (text: string, newline: boolean) => boolean;
@@ -64,8 +68,8 @@ const SHELL_CMD_PREFIXES = new Set([
   'ps', 'top', 'kill', 'df', 'du', 'free', 'uname', 'uptime', 'id', 'whoami', 'date', 'cal', 'env', 'export', 'set', 'stat', 'file',
   'unset', 'which', 'clear', 'exit', 'history', 'help', 'ping', 'ip', 'ifconfig', 'netstat', 'curl', 'wget', 'toybox',
   'tar', 'gzip', 'gunzip', 'unzip', 'zip', 'sha256sum', 'md5sum', 'base64', 'getprop', 'pm', 'am', 'logcat', 'dumpsys', 'settings',
-  'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'clang', 'gcc', 'make', 'cmake', 'expr', 'seq', 'readlink',
-  'sh', 'bash', 'zsh', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false', 'dirname', 'basename',
+  'git', 'npm', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'mkvenv', 'venv', 'clang', 'gcc', 'make', 'cmake', 'expr', 'seq', 'readlink',
+  'sh', 'bash', 'zsh', 'notes', 'note', 'memolog', 'agy', 'gemini', 'claude', 'codex', 'openai', 'vi', 'nano', 'sleep', 'true', 'false', 'dirname', 'basename',
 ]);
 
 export function getNativePtyBridge(): NativePtyBridge | null {

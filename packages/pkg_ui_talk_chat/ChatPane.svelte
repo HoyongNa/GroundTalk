@@ -482,6 +482,7 @@
           await submitSelfTerminalOrAi(txt, room.id);
         } else {
           await talk.sendMessage(txt, room.id);
+          getNativePtyBridge()?.notesAppendMemoLog?.('me', txt);
         }
       } else {
         await talk.sendMessage(txt, room.id);
@@ -531,10 +532,12 @@
 
     // Regular shell command -> write directly to built-in persistent shell and post real response in MemoTalk!
     await talk.sendMessage(`$ ${clean}`, roomId);
+    getNativePtyBridge()?.notesAppendMemoLog?.('cmd', `$ ${clean}`);
     selfAiBusy = true;
     try {
       const res = await execPtyCommandWithResponse(clean);
       await talk.sendMessage(res.output, roomId);
+      getNativePtyBridge()?.notesAppendMemoLog?.('out', res.output);
     } finally {
       selfAiBusy = false;
     }

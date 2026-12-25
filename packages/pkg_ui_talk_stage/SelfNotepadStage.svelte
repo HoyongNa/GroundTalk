@@ -5,6 +5,7 @@
   import {
     AGY_AUTO_CONTINUE_CMD,
     AGY_AUTO_FRESH_CMD,
+    getNativePtyBridge,
     isShellCommandText,
   } from './talk_ai_orchestrator';
 
@@ -25,7 +26,7 @@
     onSaveToPhone,
   }: Props = $props();
 
-  const DEFAULT_CMDS = [AGY_AUTO_CONTINUE_CMD, AGY_AUTO_FRESH_CMD, 'git status', 'ls -la', 'pwd'];
+  const DEFAULT_CMDS = [AGY_AUTO_CONTINUE_CMD, 'notes', 'python3 --version', 'mkvenv', 'git status', 'ls -la', AGY_AUTO_FRESH_CMD];
   const CMD_STORAGE_KEY = 'gt_dev_freq_cmds_v1';
 
   let noteText = $state('');
@@ -43,8 +44,14 @@
 
   function loadForRoom(rid: string) {
     try {
-      noteText = localStorage.getItem(noteKey(rid)) || '';
-      prevNoteText = noteText;
+      const local = localStorage.getItem(noteKey(rid)) || '';
+      const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
+      const chosen = disk.trim().length > 0 && !local.trim() ? disk : local;
+      noteText = chosen;
+      prevNoteText = chosen;
+      if (isSelfRoom && chosen !== disk) {
+        getNativePtyBridge()?.notesSyncWrite?.(chosen);
+      }
     } catch {
       noteText = '';
       prevNoteText = '';
@@ -67,6 +74,9 @@
   function persistNoteNow(showBadge = true) {
     try {
       localStorage.setItem(noteKey(roomId), noteText);
+      if (isSelfRoom) {
+        getNativePtyBridge()?.notesSyncWrite?.(noteText);
+      }
       if (showBadge) {
         savedLabel = '저장됨';
         if (saveTimer) clearTimeout(saveTimer);
@@ -148,7 +158,24 @@
   }
 
   onMount(() => {
-    return () => { if (saveTimer) clearTimeout(saveTimer); };
+    const win = window as unknown as Record<string, unknown>;
+    const prevCb = win.__gtOnNotesFileChanged;
+    win.__gtOnNotesFileChanged = (diskContent: string) => {
+      if (typeof prevCb === 'function') prevCb(diskContent);
+      if (!isSelfRoom || typeof diskContent !== 'string') return;
+      if (diskContent !== noteText) {
+        noteText = diskContent;
+        prevNoteText = diskContent;
+        try { localStorage.setItem(noteKey(roomId), diskContent); } catch {}
+        savedLabel = '터미널 동기화';
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => { savedLabel = ''; }, 1600);
+      }
+    };
+    return () => {
+      win.__gtOnNotesFileChanged = prevCb;
+      if (saveTimer) clearTimeout(saveTimer);
+    };
   });
 
   $effect(() => {
@@ -170,6 +197,9 @@
       <div class="flex items-center gap-1.5">
         <TalkIcons name="note" size={14} class="text-amber-600" />
         <span class="text-[12px] font-bold text-slate-800">메모장</span>
+        {#if isSelfRoom}
+          <span class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500">~/notes/notepad.md</span>
+        {/if}
         {#if savedLabel}
           <span class="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
         {/if}

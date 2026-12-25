@@ -48,7 +48,7 @@
   let visibleOutput = $derived(
     activeTool === 'agy' && agyOnline
       ? (agyText || 'agy 로컬 브리지 연결됨 · 아래 입력창에 질문 또는 명령어 입력')
-      : (ptyText || 'GroundTalk 내장 터미널 준비 중...\n아래 입력창에서 명령어 실행 또는 상단 AI 아이콘 선택')
+      : (ptyText || 'GroundTalk 내장 Linux 터미널 (bash · python3 · git · notes) 준비 중...\n~/notes/notepad.md 실시간 연동 · 아래 입력창에서 바로 실행')
   );
 
   onMount(() => {

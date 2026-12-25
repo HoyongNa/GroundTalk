@@ -58,7 +58,13 @@ jobs:
               -dname "CN=GroundTalk, OU=ZeroServerE2E, O=GroundStudio, L=Seoul, C=KR"
           fi
 
-      - name: Build Signed R8 Universal Release APK (minSdk 24 · ARM64+ARMv7)
+      - name: Bundle Standalone Linux + Python Venv Runtime (arm64-v8a, targetSdk 35 W^X Clean)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq patchelf
+          python3 packages/pkg_release_gate/bundle_android_runtime.py
+
+      - name: Build Signed R8 Universal Release APK (minSdk 24 · ARM64 Standalone Linux + ARMv7)
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -67,6 +73,25 @@ jobs:
           APK_NAME="GroundTalk-v${VER}-android.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           ls -lh "$APK_NAME"
+          python3 -c '
+          import zipfile, sys
+          p = sys.argv[1]
+          with zipfile.ZipFile(p) as z:
+              names = set(z.namelist())
+              assert "lib/arm64-v8a/libtermux.so" not in names, "libtermux.so must NOT be packaged!"
+              for req in [
+                  "lib/arm64-v8a/libgs_talk_core.so",
+                  "lib/arm64-v8a/libgs_bash.so",
+                  "lib/arm64-v8a/libgs_busybox.so",
+                  "lib/arm64-v8a/libgs_python3.so",
+                  "lib/arm64-v8a/libgs_git.so",
+                  "lib/arm64-v8a/libgs_curl.so",
+                  "assets/runtime/python_stdlib.zip",
+                  "assets/runtime/runtime_manifest.json",
+              ]:
+                  assert req in names, f"Missing required standalone runtime asset: {req}"
+              print("GROUNDTALK_STANDALONE_RUNTIME_GATE_PASS:", p)
+          ' "$APK_NAME"
           AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           "$AAPT2" dump permissions "$APK_NAME"
 
