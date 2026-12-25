@@ -140,7 +140,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 438
+        private const val CURRENT_APK_VERSION_CODE = 439
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -2398,7 +2398,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
 
         @JavascriptInterface
-        fun agyBridgeCtrlC(): Boolean = ptyShell?.sendLocalAgyCtrlC() == true
+        fun agyBridgeCtrlC(): Boolean {
+            val a = ptyShell?.stopIndependentAgyTurn() == true
+            val b = ptyShell?.sendLocalAgyCtrlC() == true
+            return a || b
+        }
 
         @JavascriptInterface
         fun agyBridgeLive(): String = ptyShell?.fetchLocalAgyLive() ?: "{\"ok\":false}"
@@ -2409,15 +2413,59 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             val payload = (text ?: "").trim()
             if (rid.isEmpty() || payload.isEmpty()) return false
             val shell = ptyShell ?: return false
-            return shell.runAgyAutoAsync(payload, isLaunchCmd) { resJson ->
-                val qId = JSONObject.quote(rid)
-                val qRes = JSONObject.quote(resJson)
-                runOnUiThread {
-                    if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
-                        webView.evaluateJavascript("window.__gtOnAgyResult && window.__gtOnAgyResult($qId, $qRes)", null)
+            return shell.runAgyAutoAsync(
+                payload,
+                isLaunchCmd,
+                onStep = { stepJson ->
+                    val qId = JSONObject.quote(rid)
+                    val qStep = JSONObject.quote(stepJson)
+                    runOnUiThread {
+                        if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                            webView.evaluateJavascript("window.__gtOnAgyStep && window.__gtOnAgyStep($qId, $qStep)", null)
+                        }
+                    }
+                },
+                onDone = { resJson ->
+                    val qId = JSONObject.quote(rid)
+                    val qRes = JSONObject.quote(resJson)
+                    runOnUiThread {
+                        if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                            webView.evaluateJavascript("window.__gtOnAgyResult && window.__gtOnAgyResult($qId, $qRes)", null)
+                        }
                     }
                 }
-            }
+            )
+        }
+
+        @JavascriptInterface
+        fun agyRunIndependentAsync(reqId: String?, text: String?, isLaunchCmd: Boolean, freshSession: Boolean): Boolean {
+            val rid = (reqId ?: "").trim()
+            val payload = (text ?: "").trim()
+            if (rid.isEmpty() || payload.isEmpty()) return false
+            val shell = ptyShell ?: return false
+            return shell.runAgyIndependentAsync(
+                payload,
+                isLaunchCmd,
+                freshSession,
+                onStep = { stepJson ->
+                    val qId = JSONObject.quote(rid)
+                    val qStep = JSONObject.quote(stepJson)
+                    runOnUiThread {
+                        if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                            webView.evaluateJavascript("window.__gtOnAgyStep && window.__gtOnAgyStep($qId, $qStep)", null)
+                        }
+                    }
+                },
+                onDone = { resJson ->
+                    val qId = JSONObject.quote(rid)
+                    val qRes = JSONObject.quote(resJson)
+                    runOnUiThread {
+                        if (this@MainActivity::webView.isInitialized && !isFinishing && !isDestroyed) {
+                            webView.evaluateJavascript("window.__gtOnAgyResult && window.__gtOnAgyResult($qId, $qRes)", null)
+                        }
+                    }
+                }
+            )
         }
 
         @JavascriptInterface

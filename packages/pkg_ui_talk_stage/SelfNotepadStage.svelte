@@ -5,6 +5,7 @@
   import {
     AGY_AUTO_CONTINUE_CMD,
     AGY_AUTO_FRESH_CMD,
+    AGY_AUTO_INDEPENDENT_CMD,
     getNativePtyBridge,
     isShellCommandText,
   } from './talk_ai_orchestrator';
@@ -26,7 +27,7 @@
     onSaveToPhone,
   }: Props = $props();
 
-  const DEFAULT_CMDS = [AGY_AUTO_CONTINUE_CMD, 'notes', 'python3 --version', 'mkvenv', 'git status', 'ls -la', AGY_AUTO_FRESH_CMD];
+  const DEFAULT_CMDS = [AGY_AUTO_INDEPENDENT_CMD, 'notes', 'python3 --version', 'mkvenv', 'git status', 'ls -la', AGY_AUTO_CONTINUE_CMD];
   const CMD_STORAGE_KEY = 'gt_dev_freq_cmds_v1';
 
   let noteText = $state('');
@@ -64,7 +65,7 @@
           const cleaned = parsed
             .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
             .map((c) => (c.trim() === 'agy' ? AGY_AUTO_CONTINUE_CMD : c.trim()));
-          if (!cleaned.includes(AGY_AUTO_CONTINUE_CMD)) cleaned.unshift(AGY_AUTO_CONTINUE_CMD);
+          if (!cleaned.includes(AGY_AUTO_INDEPENDENT_CMD)) cleaned.unshift(AGY_AUTO_INDEPENDENT_CMD);
           freqCmds = Array.from(new Set(cleaned)).slice(0, 24);
         }
       }

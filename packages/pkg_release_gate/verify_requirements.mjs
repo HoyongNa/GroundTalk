@@ -401,6 +401,21 @@ check('GT-36', 'Ground-Studio-Grade Standalone Built-In Linux Terminal (bash/pyt
   ktTxt.includes('__gtOnNotesFileChanged') &&
   notepadSvelteTxt.includes('notesSyncWrite') &&
   notepadSvelteTxt.includes('__gtOnNotesFileChanged'));
+const storeSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/talk_store.svelte.ts'), 'utf8');
+check('GT-37', 'Independent agy Auto-Mode Session Command + Live Intermediate AI Steps Expressed in Talk + Minimal Clean Terminal Top Bar',
+  ptyKtTxt.includes('runAgyIndependentAsync') &&
+  ptyKtTxt.includes('/api/talk-agy/send') &&
+  ktTxt.includes('agyRunIndependentAsync') &&
+  ktTxt.includes('__gtOnAgyStep') &&
+  aiOrchTxt.includes('AGY_AUTO_INDEPENDENT_CMD') &&
+  aiOrchTxt.includes('runAgyIndependentBridge') &&
+  aiOrchTxt.includes('__gtOnAgyStep') &&
+  notepadSvelteTxt.includes('AGY_AUTO_INDEPENDENT_CMD') &&
+  storeSvelteTxt.includes('upsertSelfStreamMessage') &&
+  chatSvelteTxt.includes('runAgyIndependentBridge') &&
+  chatSvelteTxt.includes('upsertSelfStreamMessage') &&
+  !selfTermTxt.includes('터미널 글자 작게') &&
+  !selfTermTxt.includes('AI 입력 자동 번역 활성'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

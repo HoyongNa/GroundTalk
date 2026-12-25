@@ -3256,6 +3256,47 @@ class GroundTalkStore {
     this.schedulePersistVault();
   }
 
+  upsertSelfStreamMessage(
+    roomId: string,
+    msgId: string,
+    text: string,
+    senderName = 'agy',
+    persistNow = false
+  ): string {
+    const room = this.rooms.find((r) => r.id === roomId && r.isSelf);
+    if (!room) return msgId;
+    const nowTs = Date.now();
+    const idx = room.messages.findIndex((m) => m.id === msgId);
+    if (idx >= 0) {
+      const nextMsgs = [...room.messages];
+      nextMsgs[idx] = { ...nextMsgs[idx], text, ts: nowTs };
+      room.messages = nextMsgs;
+    } else {
+      room.sendSeq += 1;
+      room.messages = [
+        ...room.messages,
+        {
+          id: msgId,
+          sender: 'peer',
+          senderId: 'agy_auto',
+          senderName,
+          text,
+          ts: nowTs,
+          seq: room.sendSeq,
+          msgHash: '',
+          prevHash: room.lastHash,
+        },
+      ];
+    }
+    room.updatedAt = nowTs;
+    this.rooms = [...this.rooms];
+    if (persistNow) {
+      this.schedulePersistVault();
+      if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+    }
+    return msgId;
+  }
+
   async sendMessage(rawText: string, targetRoomId?: string, stickerId?: string) {
     const text = rawText.trim();
     if (!text && !stickerId) return;

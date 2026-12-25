@@ -215,13 +215,7 @@ class GroundTalkPtyShell(
                 }
 
                 if (ringBuf.isEmpty()) {
-                    if (booted) {
-                        appendOutput("● GroundTalk Built-In Linux (bash · python3 · venv · git · curl · notes)\n")
-                        appendOutput("  Notes linked: ~/notes/notepad.md  |  Try: notes · note \"text\" · python3 --version · mkvenv\n")
-                    } else {
-                        appendOutput("● GroundTalk Built-In Terminal (sh · notes) · Ready\n")
-                        appendOutput("  Notes linked: ~/notes/notepad.md  |  Try: notes · note \"text\" · ls -la\n")
-                    }
+                    appendOutput(if (booted) "bash · ~/notes\n" else "sh · ~/notes\n")
                 }
 
                 Thread({
@@ -529,12 +523,201 @@ class GroundTalkPtyShell(
         return Pair(0, "")
     }
 
+    private fun postLocalJson(path: String, bodyObj: JSONObject): JSONObject {
+        var conn: HttpURLConnection? = null
+        return try {
+            val bytes = bodyObj.toString().toByteArray(Charsets.UTF_8)
+            conn = (URL("$LOCAL_AGY_BASE$path").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 1500
+                readTimeout = 4000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setFixedLengthStreamingMode(bytes.size)
+            }
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val txt = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            JSONObject(txt)
+        } catch (_: Throwable) {
+            JSONObject().put("ok", false)
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun getLocalJson(path: String): JSONObject {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$LOCAL_AGY_BASE$path").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 1500
+                readTimeout = 3500
+                useCaches = false
+            }
+            if (conn.responseCode == 200) {
+                JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            } else {
+                JSONObject().put("ok", false)
+            }
+        } catch (_: Throwable) {
+            JSONObject().put("ok", false)
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    fun stopIndependentAgyTurn(): Boolean {
+        val r = postLocalJson("/api/talk-agy/stop", JSONObject())
+        return r.optBoolean("ok", false)
+    }
+
+    /**
+     * Runs an INDEPENDENT `agy --mode auto` session via `:8760/api/talk-agy/*`
+     * (never collides with Ground Studio's active session!) and streams every intermediate
+     * AI step (`thinking`, `tool_start`, `tool_done`) live via `onStep` so Talk displays
+     * what the AI is doing in real time!
+     */
+    fun runAgyIndependentAsync(
+        text: String,
+        isLaunchCmd: Boolean,
+        freshSession: Boolean,
+        onStep: (String) -> Unit,
+        onDone: (String) -> Unit
+    ): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
+            try {
+                if (isLaunchCmd) {
+                    val started = postLocalJson("/api/talk-agy/start", JSONObject().put("fresh", freshSession))
+                    if (!started.optBoolean("ok", false)) {
+                        val err = JSONObject()
+                            .put("ok", false)
+                            .put("connected", false)
+                            .put(
+                                "text",
+                                "내장 Linux 터미널(bash · python3 · git · notes)은 단독 실행 중입니다.\n" +
+                                    "독립 agy 자동 모드를 쓰려면 이 폰의 로컬 브리지(:8760)가 켜져 있어야 합니다."
+                            )
+                        onDone(err.toString())
+                        return@Thread
+                    }
+                    val cid = started.optString("conversationId", "")
+                    val tag = if (cid.isNotEmpty()) cid.take(8) else "new"
+                    val msg = "● 독립 agy 자동 모드 시작됨 (Ground Studio와 완전 분리 · #$tag)\n" +
+                        "이제 메모톡에 입력하면 AI의 중간 작업 과정과 답변이 실시간으로 표시됩니다. (종료: agy off)"
+                    appendOutput("$ agy --mode auto --new-session\n$msg\n")
+                    val res = JSONObject()
+                        .put("ok", true)
+                        .put("connected", true)
+                        .put("independent", true)
+                        .put("conversationId", cid)
+                        .put("text", msg)
+                    onDone(res.toString())
+                    return@Thread
+                }
+
+                appendOutput("You -> agy(독립): $clean\n")
+                val sent = postLocalJson(
+                    "/api/talk-agy/send",
+                    JSONObject().put("prompt", clean).put("fresh", freshSession)
+                )
+                if (!sent.optBoolean("ok", false)) {
+                    val errCode = sent.optString("error", "offline")
+                    val errMsg = if (errCode == "busy") {
+                        "독립 agy 세션이 이전 작업을 실행 중입니다. 잠시 후 다시 보내거나 ^C로 중단하세요."
+                    } else {
+                        "독립 agy 브리지(:8760)에 연결할 수 없습니다."
+                    }
+                    onDone(JSONObject().put("ok", false).put("connected", errCode == "busy").put("text", errMsg).toString())
+                    return@Thread
+                }
+
+                var lastStepId = 0
+                val initSteps = sent.optJSONArray("steps")
+                if (initSteps != null) {
+                    for (i in 0 until initSteps.length()) {
+                        val st = initSteps.optJSONObject(i) ?: continue
+                        val sid = st.optInt("id", 0)
+                        if (sid > lastStepId) {
+                            lastStepId = sid
+                            val lbl = st.optString("label", "")
+                            if (lbl.isNotEmpty()) appendOutput("  $lbl\n")
+                            onStep(st.toString())
+                        }
+                    }
+                }
+
+                val startAt = System.currentTimeMillis()
+                var finalReply = ""
+                var durationSec = 0.0
+                var totalSteps = lastStepId
+                var convId = sent.optString("conversationId", "")
+
+                while (System.currentTimeMillis() - startAt < 300_000L) {
+                    Thread.sleep(550L)
+                    val cur = getLocalJson("/api/talk-agy/status?since=$lastStepId")
+                    if (!cur.optBoolean("ok", false)) continue
+                    val cid = cur.optString("conversationId", "")
+                    if (cid.isNotEmpty()) convId = cid
+                    totalSteps = cur.optInt("totalSteps", totalSteps)
+                    val arr = cur.optJSONArray("steps")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val st = arr.optJSONObject(i) ?: continue
+                            val sid = st.optInt("id", 0)
+                            if (sid > lastStepId) {
+                                lastStepId = sid
+                                val lbl = st.optString("label", "")
+                                if (lbl.isNotEmpty()) appendOutput("  $lbl\n")
+                                onStep(st.toString())
+                            }
+                        }
+                    }
+                    if (cur.optBoolean("done", false)) {
+                        finalReply = cur.optString("finalText", "").trim()
+                        durationSec = cur.optDouble("durationSec", 0.0)
+                        break
+                    }
+                }
+
+                if (finalReply.isEmpty()) {
+                    val fin = getLocalJson("/api/talk-agy/status?since=$lastStepId")
+                    finalReply = fin.optString("finalText", "").trim()
+                        .ifEmpty { fin.optString("partialText", "").trim() }
+                        .ifEmpty { "독립 agy 작업이 진행 중입니다. 잠시 후 상태를 확인하세요." }
+                    durationSec = fin.optDouble("durationSec", durationSec)
+                }
+
+                appendOutput("agy: ${finalReply.take(700)}\n")
+                val res = JSONObject()
+                    .put("ok", true)
+                    .put("connected", true)
+                    .put("independent", true)
+                    .put("conversationId", convId)
+                    .put("totalSteps", totalSteps)
+                    .put("durationSec", durationSec)
+                    .put("text", finalReply)
+                onDone(res.toString())
+            } catch (t: Throwable) {
+                val err = JSONObject().put("ok", false).put("connected", false).put("text", "독립 agy 오류: ${t.message}")
+                onDone(err.toString())
+            }
+        }, "gt-agy-indep").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
     /**
      * Launches `agy` in auto mode (`agy --mode auto --dangerously-skip-permissions --continue`)
      * OR sends a conversational prompt to the live Ground Studio `agy` bridge (`127.0.0.1:8760`)
      * and polls `/api/term/agy-live` until `agy` finishes answering!
      */
-    fun runAgyAutoAsync(text: String, isLaunchCmd: Boolean, onDone: (String) -> Unit): Boolean {
+    fun runAgyAutoAsync(text: String, isLaunchCmd: Boolean, onStep: ((String) -> Unit)? = null, onDone: (String) -> Unit): Boolean {
         val clean = text.trim()
         if (clean.isEmpty()) return false
         Thread({
@@ -641,6 +824,7 @@ class GroundTalkPtyShell(
                     if (st.isNotEmpty() && st != lastStatus) {
                         lastStatus = st
                         appendOutput("  · $st\n")
+                        onStep?.invoke(JSONObject().put("id", System.currentTimeMillis().toInt()).put("kind", "tool_start").put("label", "⚙ $st").toString())
                     }
                     val (astStep, astText) = extractLastAssistantFromLive(cur)
                     val curLastStep = cur.optInt("lastStep", 0)

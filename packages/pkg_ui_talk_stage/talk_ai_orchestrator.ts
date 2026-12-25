@@ -9,8 +9,16 @@
 export type AiToolId = 'shell' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate';
 export type AiProviderId = 'agy' | 'gemini' | 'claude' | 'openai';
 
+export const AGY_AUTO_INDEPENDENT_CMD = 'agy --mode auto --new-session';
 export const AGY_AUTO_CONTINUE_CMD = 'agy --mode auto --dangerously-skip-permissions --continue';
 export const AGY_AUTO_FRESH_CMD = 'agy --mode auto --dangerously-skip-permissions';
+
+export interface AgyStepEvent {
+  id: number;
+  kind: string;
+  label: string;
+  detail?: string;
+}
 
 export interface AiKeyVault {
   geminiKey: string;
@@ -47,6 +55,7 @@ export interface NativePtyBridge {
   agyBridgeCtrlC?: () => boolean;
   agyBridgeLive?: () => string;
   agyRunAutoAsync?: (reqId: string, text: string, isLaunchCmd: boolean) => boolean;
+  agyRunIndependentAsync?: (reqId: string, text: string, isLaunchCmd: boolean, freshSession: boolean) => boolean;
   aiCallHttpsAsync?: (reqId: string, urlStr: string, headersJson: string, bodyJson: string) => boolean;
 }
 
@@ -151,6 +160,17 @@ export function isAgyLaunchCommand(raw: string): boolean {
   return /^agy(\s|$)/i.test(cmd) && !/^agy\s+off$/i.test(cmd);
 }
 
+export function isAgyIndependentCommand(raw: string): boolean {
+  const cmd = normalizeShellCommand(raw).toLowerCase();
+  return (
+    cmd === 'agy --new' ||
+    cmd === 'agy new' ||
+    cmd.includes('--new-session') ||
+    cmd.includes('--independent') ||
+    cmd === 'agy --mode auto --new-session'
+  );
+}
+
 /** Strips ANSI escape sequences for crisp high-contrast terminal display */
 export function stripAnsiSequences(raw: string): string {
   return raw
@@ -174,7 +194,8 @@ export function extractShellCommands(md: string): string[] {
 
 const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
 const pendingPtyCalls = new Map<string, (rawOut: string) => void>();
-const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; text: string }) => void>();
+const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text: string }) => void>();
+const pendingAgySteps = new Map<string, (step: AgyStepEvent) => void>();
 let aiCallbackHooked = false;
 let ptyCallbackHooked = false;
 let agyCallbackHooked = false;
@@ -183,24 +204,79 @@ let aiReqSeq = 0;
 function ensureAgyCallbackHook(): void {
   if (agyCallbackHooked || typeof window === 'undefined') return;
   agyCallbackHooked = true;
+  (window as unknown as Record<string, unknown>).__gtOnAgyStep = (reqId: string, jsonStr: string) => {
+    const cb = pendingAgySteps.get(reqId);
+    if (!cb) return;
+    try {
+      const p = JSON.parse(jsonStr) as Partial<AgyStepEvent>;
+      if (p && p.label) {
+        cb({ id: Number(p.id || 0), kind: String(p.kind || 'step'), label: String(p.label), detail: p.detail ? String(p.detail) : undefined });
+      }
+    } catch {}
+  };
   (window as unknown as Record<string, unknown>).__gtOnAgyResult = (reqId: string, jsonStr: string) => {
     const cb = pendingAgyCalls.get(reqId);
+    pendingAgySteps.delete(reqId);
     if (!cb) return;
     pendingAgyCalls.delete(reqId);
     try {
-      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; text?: string };
-      cb({ ok: Boolean(p.ok), connected: Boolean(p.connected), text: String(p.text || '') });
+      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text?: string };
+      cb({
+        ok: Boolean(p.ok),
+        connected: Boolean(p.connected),
+        independent: Boolean(p.independent),
+        totalSteps: typeof p.totalSteps === 'number' ? p.totalSteps : undefined,
+        durationSec: typeof p.durationSec === 'number' ? p.durationSec : undefined,
+        text: String(p.text || ''),
+      });
     } catch {
       cb({ ok: false, connected: false, text: 'agy 응답 파싱 실패' });
     }
   };
 }
 
-/** Launches or talks to Ground Studio `agy` in auto mode via local :8760 bridge */
+/** Runs an independent `agy --mode auto` session (never collides with Ground Studio) with live intermediate step streaming */
+export async function runAgyIndependentBridge(
+  text: string,
+  isLaunchCmd: boolean,
+  freshSession: boolean,
+  onStep?: (step: AgyStepEvent) => void
+): Promise<{ ok: boolean; connected: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text: string }> {
+  const clean = isLaunchCmd ? normalizeShellCommand(text) : text.trim();
+  const native = getNativePtyBridge();
+  if (!native?.agyRunIndependentAsync) {
+    return runAgyAutoBridge(text, isLaunchCmd, onStep);
+  }
+  ensureAgyCallbackHook();
+  const reqId = `agyi_${Date.now()}_${++aiReqSeq}`;
+  const timeoutMs = isLaunchCmd ? 12_000 : 305_000;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingAgyCalls.delete(reqId);
+      pendingAgySteps.delete(reqId);
+      resolve({ ok: true, connected: true, independent: true, text: '독립 agy 세션이 작업을 계속 진행 중입니다.' });
+    }, timeoutMs);
+    if (onStep) pendingAgySteps.set(reqId, onStep);
+    pendingAgyCalls.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve(res);
+    });
+    const started = native.agyRunIndependentAsync?.(reqId, clean, isLaunchCmd, freshSession);
+    if (!started) {
+      clearTimeout(timer);
+      pendingAgyCalls.delete(reqId);
+      pendingAgySteps.delete(reqId);
+      resolve({ ok: false, connected: false, text: '독립 agy 실행 실패' });
+    }
+  });
+}
+
+/** Launches or talks to shared Ground Studio `agy` in auto mode via local :8760 bridge */
 export async function runAgyAutoBridge(
   text: string,
-  isLaunchCmd: boolean
-): Promise<{ ok: boolean; connected: boolean; text: string }> {
+  isLaunchCmd: boolean,
+  onStep?: (step: AgyStepEvent) => void
+): Promise<{ ok: boolean; connected: boolean; independent?: boolean; totalSteps?: number; durationSec?: number; text: string }> {
   const clean = isLaunchCmd ? normalizeShellCommand(text) : text.trim();
   const native = getNativePtyBridge();
   if (!native?.agyRunAutoAsync) {
@@ -212,8 +288,10 @@ export async function runAgyAutoBridge(
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pendingAgyCalls.delete(reqId);
+      pendingAgySteps.delete(reqId);
       resolve({ ok: true, connected: true, text: 'agy가 작업을 계속 진행 중입니다. 상단 터미널에서 출력을 확인하세요.' });
     }, timeoutMs);
+    if (onStep) pendingAgySteps.set(reqId, onStep);
     pendingAgyCalls.set(reqId, (res) => {
       clearTimeout(timer);
       resolve(res);
@@ -222,6 +300,7 @@ export async function runAgyAutoBridge(
     if (!started) {
       clearTimeout(timer);
       pendingAgyCalls.delete(reqId);
+      pendingAgySteps.delete(reqId);
       resolve({ ok: false, connected: false, text: 'agy 자동 모드 실행 실패' });
     }
   });

@@ -39,7 +39,6 @@
 
   let ptyText = $state('');
   let agyText = $state('');
-  let termFontPx = $state(11.5);
   let showKeyModal = $state(false);
   let vault = $state<AiKeyVault>(loadAiKeyVault());
   let orchProviders = $state<AiProviderId[]>(loadOrchProviders());
@@ -47,8 +46,8 @@
 
   let visibleOutput = $derived(
     activeTool === 'agy' && agyOnline
-      ? (agyText || 'agy 로컬 브리지 연결됨 · 아래 입력창에 질문 또는 명령어 입력')
-      : (ptyText || 'GroundTalk 내장 Linux 터미널 (bash · python3 · git · notes) 준비 중...\n~/notes/notepad.md 실시간 연동 · 아래 입력창에서 바로 실행')
+      ? (agyText || 'agy · ready')
+      : (ptyText || 'bash · ~/notes')
   );
 
   onMount(() => {
@@ -144,14 +143,14 @@
   ];
 </script>
 
-<!-- 3. OUT: Clean Regular Linux POSIX PTY Terminal + Minimal AI Tool Icon Strip -->
+<!-- 3. OUT: Ultra-Clean Minimal Terminal Top Bar + Monospace Viewport -->
 <div
   class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#0b0e14] text-slate-100 select-text"
   style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
 >
   {#if heightPx > 32}
-    <!-- Minimal Regular Terminal Bar (Compact Icon-Only AI Connectors + Standard ^C / Zoom / Clear) -->
-    <div data-no-stage-swipe="1" class="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-[#111622] px-2 py-1">
+    <!-- Single Razor-Clean Slim Bar (Icon-Only AI Connectors + Minimal ^C / CLR / Key) -->
+    <div data-no-stage-swipe="1" class="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-white/8 bg-[#0f141f] px-2">
       <div class="flex min-w-0 items-center gap-1 overflow-x-auto">
         {#each TOOL_ITEMS as t (t.id)}
           {@const selected = activeTool === t.id}
@@ -165,87 +164,63 @@
             onclick={() => onSelectTool(t.id)}
             title={t.label}
             aria-label={t.label}
-            class={`relative inline-flex h-6.5 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-[11px] font-bold transition active:scale-95 ${
-              selected ? t.accent : 'bg-white/6 text-slate-300 hover:bg-white/12'
+            class={`relative inline-flex h-6 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition active:scale-95 ${
+              selected ? t.accent : 'text-slate-400 hover:bg-white/8 hover:text-slate-200'
             }`}
           >
             <TalkIcons name={t.icon} size={13} />
-            {#if t.id === 'shell' || selected}
-              <span>{t.label}</span>
-            {/if}
             {#if readyDot && !selected}
               <span class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
             {/if}
           </button>
         {/each}
+        {#if busy}
+          <span class="ml-1 h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-400" title="실행 중"></span>
+        {/if}
       </div>
 
       <div class="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          onclick={() => { termFontPx = Math.max(9.5, +(termFontPx - 1).toFixed(1)); }}
-          class="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md bg-white/8 text-[10.5px] font-bold text-slate-300 hover:bg-white/15"
-          title="터미널 글자 작게"
-        >A-</button>
-        <button
-          type="button"
-          onclick={() => { termFontPx = Math.min(18, +(termFontPx + 1).toFixed(1)); }}
-          class="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md bg-white/8 text-[10.5px] font-bold text-slate-300 hover:bg-white/15"
-          title="터미널 글자 크게"
-        >A+</button>
-        <button
-          type="button"
           onclick={sendCtrlC}
-          class="h-6.5 cursor-pointer rounded-md bg-rose-500/20 px-1.5 font-mono text-[10px] font-bold text-rose-300 hover:bg-rose-500/35"
+          class="h-6 cursor-pointer rounded-md px-1.5 font-mono text-[10px] font-bold text-rose-300/90 hover:bg-rose-500/20"
           title="실행 중단 (Ctrl+C)"
         >^C</button>
         <button
           type="button"
           onclick={clearTerm}
-          class="h-6.5 cursor-pointer rounded-md bg-white/8 px-1.5 text-[10px] font-semibold text-slate-300 hover:bg-white/15"
+          class="h-6 cursor-pointer rounded-md px-1.5 text-[10px] font-semibold text-slate-400 hover:bg-white/10 hover:text-slate-200"
           title="화면 지우기"
         >CLR</button>
         <button
           type="button"
           onclick={() => { showKeyModal = true; }}
-          class="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md bg-white/8 text-slate-300 hover:bg-white/15"
-          title="AI API 키 설정 (로컬 저장)"
+          class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-200"
+          title="AI API 키 설정"
         >
           <TalkIcons name="key" size={12} />
         </button>
       </div>
     </div>
 
-    <!-- Orchestration Multi-AI Selector Strip (visible only in Orchestrate mode) -->
+    <!-- Orchestration Multi-AI Selector Strip (visible ONLY in Orchestrate mode) -->
     {#if activeTool === 'orchestrate'}
-      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-violet-500/25 bg-violet-950/35 px-2.5 py-1 text-[10.5px]">
-        <div class="flex items-center gap-1.5">
-          <span class="font-bold text-violet-300">동시 호출:</span>
-          {#each (['agy', 'gemini', 'claude', 'openai'] as AiProviderId[]) as p}
-            {@const on = orchProviders.includes(p)}
-            <button
-              type="button"
-              onclick={() => toggleOrchProvider(p)}
-              class={`cursor-pointer rounded-md px-1.5 py-0.5 font-bold uppercase transition ${on ? 'bg-violet-500 text-white' : 'bg-white/8 text-slate-400'}`}
-            >{p}</button>
-          {/each}
-        </div>
-        {#if peerLangLabel}
-          <span class="font-semibold text-indigo-300">→ {peerLangLabel} 자동 번역</span>
-        {/if}
-      </div>
-    {:else if peerLangLabel}
-      <div class="flex shrink-0 items-center justify-between border-b border-white/6 bg-[#0e131e] px-2.5 py-0.5 text-[10px] text-indigo-300">
-        <span>AI 입력 자동 번역 활성: <b>{peerLangLabel}</b> (명령어는 원문 실행)</span>
-        {#if busy}<span class="animate-pulse font-bold text-emerald-400">실행 중…</span>{/if}
+      <div class="flex shrink-0 items-center gap-1.5 border-b border-violet-500/20 bg-violet-950/30 px-2.5 py-1 text-[10px]">
+        {#each (['agy', 'gemini', 'claude', 'openai'] as AiProviderId[]) as p}
+          {@const on = orchProviders.includes(p)}
+          <button
+            type="button"
+            onclick={() => toggleOrchProvider(p)}
+            class={`cursor-pointer rounded px-1.5 py-0.5 font-bold uppercase transition ${on ? 'bg-violet-500 text-white' : 'bg-white/8 text-slate-400'}`}
+          >{p}</button>
+        {/each}
       </div>
     {/if}
 
-    <!-- Live Monospace POSIX PTY / agy Output Viewport -->
+    <!-- Live Monospace Built-In Linux Terminal Output Viewport -->
     <pre
       bind:this={outEl}
-      style={`font-size: ${termFontPx}px; line-height: 1.42;`}
-      class="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono whitespace-pre-wrap break-all text-emerald-100/95"
+      class="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11.5px] leading-[1.42] whitespace-pre-wrap break-all text-emerald-100/95"
     >{visibleOutput}</pre>
   {/if}
 </div>

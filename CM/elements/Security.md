@@ -6,6 +6,7 @@
 - **Totals**: **51** commits · **77** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 - [[Daily/2026-12-24|2026-12-24]] 00:15 `378c25c` — GroundTalk v3.8.0 (GTALK-10): Default Self Memo Room (내 메모, Notion-style checkboxes/copy/delete) + Bidirectional E2E PC<->Phone file/photo/paste transfer
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
-- [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
+  - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
   - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**

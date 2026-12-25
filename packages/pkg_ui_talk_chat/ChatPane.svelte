@@ -25,12 +25,14 @@
     extractShellCommands,
     getNativePtyBridge,
     invokeSingleAiProvider,
+    isAgyIndependentCommand,
     isAgyLaunchCommand,
     isShellCommandText,
     loadAiKeyVault,
     loadOrchProviders,
     normalizeShellCommand,
     runAgyAutoBridge,
+    runAgyIndependentBridge,
     runAiOrchestration,
     type AiKeyVault,
     type AiProviderId,
@@ -101,6 +103,7 @@
   let selfAiTool = $state<AiToolId>('shell');
   let selfAgyOnline = $state(false);
   let selfAgyAutoConnected = $state(false);
+  let selfAgyMode = $state<'off' | 'independent' | 'shared'>('off');
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
@@ -496,24 +499,30 @@
 
     if (lower === 'agy off') {
       selfAgyAutoConnected = false;
+      selfAgyMode = 'off';
       selfAiTool = 'shell';
       await talk.sendMessage(`$ agy off`, roomId);
-      await talk.sendMessage('agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.', roomId);
+      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, 'agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.', 'agy', true);
       return;
     }
 
-    // `agy` or `agy --mode auto ...` -> execute in Ground Studio :8760 real shell in Auto Mode!
+    // `agy --mode auto --new-session` / `agy --new` -> independent session (zero Ground Studio collision!)
+    // `agy --mode auto ... --continue` -> shared Ground Studio session
     if (isAgyLaunchCommand(clean)) {
+      const wantsIndependent = isAgyIndependentCommand(clean) || !lower.includes('--continue');
       await talk.sendMessage(`$ ${clean}`, roomId);
       selfAiBusy = true;
       try {
-        const res = await runAgyAutoBridge(clean, true);
+        const res = wantsIndependent
+          ? await runAgyIndependentBridge(clean, true, true)
+          : await runAgyAutoBridge(clean, true);
         selfAgyOnline = res.connected;
         if (res.connected) {
           selfAgyAutoConnected = true;
+          selfAgyMode = wantsIndependent ? 'independent' : 'shared';
           selfAiTool = 'agy';
         }
-        await talk.sendMessage(res.text, roomId);
+        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, wantsIndependent ? 'agy (독립)' : 'agy', true);
       } finally {
         selfAiBusy = false;
       }
@@ -619,15 +628,49 @@
     selfAiBusy = true;
     try {
       const activeTarget: AiToolId = (selfAgyAutoConnected && selfAiTool === 'shell') ? 'agy' : selfAiTool;
-      if (activeTarget === 'orchestrate') {
+      if (activeTarget === 'agy') {
+        const useIndependent = selfAgyMode !== 'shared';
+        const senderLabel = useIndependent ? 'agy (독립)' : 'agy';
+        const progressMsgId = `agy_proc_${Date.now()}`;
+        const stepLines: string[] = [];
+        const renderProgress = (done: boolean, sec?: number) => {
+          const head = done
+            ? `✓ ${senderLabel} 작업 과정 (${stepLines.length}단계${sec ? ` · ${sec}s` : ''})`
+            : `● ${senderLabel} 작업 중...`;
+          return stepLines.length > 0 ? `${head}\n${stepLines.join('\n')}` : head;
+        };
+        talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+        const onStep = (st: { label: string }) => {
+          const line = `▸ ${st.label}`;
+          if (stepLines[stepLines.length - 1] !== line) {
+            stepLines.push(line);
+            if (stepLines.length > 24) stepLines.shift();
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+          }
+        };
+        const res = useIndependent
+          ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep)
+          : await runAgyAutoBridge(effectivePrompt, false, onStep);
+        selfAgyOnline = res.connected;
+        if (res.connected) {
+          selfAgyAutoConnected = true;
+          if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
+        }
+        if (stepLines.length > 0) {
+          talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(true, res.durationSec), senderLabel, true);
+          talk.upsertSelfStreamMessage(roomId, `agy_ans_${Date.now()}`, res.text, senderLabel, true);
+        } else {
+          talk.upsertSelfStreamMessage(roomId, progressMsgId, res.text, senderLabel, true);
+        }
+        getNativePtyBridge()?.notesAppendMemoLog?.(senderLabel, res.text);
+      } else if (activeTarget === 'orchestrate') {
         const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);
         for (const r of results) {
-          await talk.sendMessage(`[${r.label}]\n${r.text}`, roomId);
+          talk.upsertSelfStreamMessage(roomId, `orch_${r.provider}_${Date.now()}`, `[${r.label}]\n${r.text}`, r.label, true);
         }
       } else if (activeTarget !== 'shell') {
         const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
-        if (activeTarget === 'agy') selfAgyOnline = res.ok;
-        await talk.sendMessage(`[${res.label}]\n${res.text}`, roomId);
+        talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, `[${res.label}]\n${res.text}`, res.label, true);
       }
     } finally {
       selfAiBusy = false;

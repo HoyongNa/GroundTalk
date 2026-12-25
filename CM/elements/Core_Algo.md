@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **9** commits · **25** AI moments
+- **Totals**: **8** commits · **25** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
@@ -14,10 +14,10 @@
 - [[Daily/2026-12-23|2026-12-23]] 02:32 `a1f5415` — GroundTalk v3.2.0: Stage 1+2 military privacy (FS Ratchet, MPC Watermark, Fixed Padding, Photo EXIF strip/WebP, StrongBox Vault, FLAG_SECURE, Biometric Lock, PC Away Lock, Auto-Vanish TTL)
 - [[Daily/2026-12-23|2026-12-23]] 01:16 `5f2c8ca` — GroundTalk v3.0.0: flagship Swiss-White CNC custom UI, exact Ground Studio pixel Ruckig+acados 0.35kg splitter, KakaoTalk-style 2-tier OTA/APK auto-updater, 초대하기
 - [[Daily/2026-12-23|2026-12-23]] 01:02 `ea3bc5d` — GroundTalk v2.3.0: separate room photos/files (top 50%) from text/emoticons (bottom 50%) with 120Hz Ruckig+acados center splitter
-- [[Daily/2026-12-23|2026-12-23]] 00:54 `5c1b600` — GroundTalk v2.2.0: 50:50 Ruckig+acados center splitter, auto-pin photos to top stage, zoomable PhotoLightbox, native Share/Export, Android IME/status insets fix
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
+  - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
   - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **

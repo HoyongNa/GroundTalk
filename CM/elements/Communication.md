@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **90** AI moments
+- **Totals**: **60** commits · **93** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
 - [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
 - [[Daily/2026-12-24|2026-12-24]] 20:51 `4c9fe66` — fix(GroundTalk v3.31.0, vc 435): isolate touch vs mouse swipe (fix pointercancel race) so swiping anywhere on top screen flips File/Notepad/Terminal instantly
@@ -40,10 +41,15 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:18 `f348603` — GroundTalk v3.12.1: eliminate false 'new message' alerts on background/TTL/live control sync (silent flag + fg=1 + JS-decrypted BLE/LAN, vc 411)
-- [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
+- [[Daily/2026-12-25|2026-12-25]] 16:52 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **First, check that agy is running in Ground Talk. What bothers me is, is it possible to open agy in auto mode over there and open it here as well and continue working?**
+  - ### 1. Live Check: `agy` in GroundTalk is **ONLINE** - **Live `agy` (Auto Mode)**: `PID 5482` (`agy --mode auto --dangerously-skip-permissions --continue`), `agyRunning: true`, `conversationId: 4e8e627a-...` - **Bridge (`:8760`)**: `ok: true` — GroundTalk `v3.34.0` attaches direc
+- [[Daily/2026-12-25|2026-12-25]] 16:06 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **지금 잘 인공지능 잘 되고 있나요?**
+  - **네, 지금 모든 AI · 터미널 연결이 100% 정상 동작 중입니다!** (지금 보내신 메시지도 바로 수신되어 응답하고 있습니다!) [diagram/code] ### 실시간 점검 결과 - **AI (`agy`)**: `agyRunning: true` · 정상 응답 중 (`Step 7760`) - **로컬 브리지 (`:8760`)**: `ok: true` · 루프백 연결 정상 (`network_security_config.xml` 적용 완료) - **GroundTalk 릴레이 (`:8798`)*
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
+  - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
   - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
@@ -104,9 +110,4 @@
   - 결론부터 말씀드리면, **음성·카메라·GPS 내용 자체는 모두 종단간 암호화(AES-256-GCM)되어 전달되고 있습니다.** 다만 실제 코드를 끝까지 감사해 보니, **"대통령·군사급 보안"** 기준으로 지금 바로 조여두면 훨씬 완벽해지는 **4가지 허점(메타데이터·경로·PFS)**도 같이 발견했습니다. --- ### 1. 현재 적용되어 있는 암호화 (코드 확인 완료) * **전송 전 100% E2E 암호화** ([talk_crypto.ts](file:///data/data/com.termux/
 - [[Daily/2026-12-24|2026-12-24]] 11:30 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 다 비싸요. 중국산으로 가시죠. 중국에서 NFC나 블루투스 통신이나 저렴하게 들여올 수 있으면 좋겠는데요?**
   - 맞습니다. 국내 오픈마켓은 알리 물건을 3~4배 붙여서 파는 거라, **중국 직구(알리익스프레스 한국어 · LCSC)**로 바로 들여오면 **총 3,000~5,000원대**로 뚝 떨어집니다. 아래 6개 링크 모두 **실제 `200 OK` 접속 확인**했고, 하나씩 바로 눌러서 가격 보실 수 있게 정리했습니다. --- ### 1. 납땜 없이 1분 완성 (총 3,000~5,000원대 · 알리익스프레스 한국어) 1. **`iTag` BLE 부저 키파인더 (개당 약 2,000~4,000원 · CR2032
-- [[Daily/2026-12-24|2026-12-24]] 11:19 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **링크를 주실 때는 하나하나 제가 링크타서 확인할 수 있게 끔 주시면 좋겠어요**
-  - 네, 하나하나 바로 눌러서 실제 상품 페이지를 확인하실 수 있게 **실존 확인된 개별 상품 직통 링크**로 한 줄에 하나씩 정리해 드립니다. --- ### 1. BLE 부저 분실방지 태그 (`iTag` 표준 블루투스 · 애플 전용 제외) 1. **미니 분실방지 파인더 iTag 알람 로케이터 (약 9,500원 · 11번가)** [상품 페이지 바로가기](https://m.11st.co.kr/products/m/9750629618) 2. **스마트 미니 분실방지 파인더 iTag 알람 로케이터 (11번가
-- [[Daily/2026-12-24|2026-12-24]] 11:03 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 앱 만들어보시죠. 그리고 실제로 BLE태그랑 NFC를 붙여서 직접 제가 제작해보게끔 물품 링크 주세요**
-  - **`찾아줘 (GroundTag v1.0.0)`** 앱 개발과 서명 APK 빌드(`72 KB`, `ARM64+ARMv7`, R8)가 **1회 통과(`8/8` 게이트 · `HTTP/2 200`)**로 완료되었습니다. --- ### 1. 앱 다운로드 (그라운드톡에 바로 붙여넣기 가능) * 클릭 설치: [GroundTag-v1.0.0-android.apk (72 KB)](https://github.com/HoyongNa/GroundTag/releases/latest/download/GroundTag-v
-- [[Daily/2026-12-24|2026-12-24]] 02:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그라운드톡으로 전달해서 설치할 수 있게 합시다**
 <!-- AUTO-CM-END -->
