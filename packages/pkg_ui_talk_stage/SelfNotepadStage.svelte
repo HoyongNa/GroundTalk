@@ -1,10 +1,11 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v3.36.0 — Clean Dual-File Notepad (~/notes/notepad.md & ~/notes/commands.md, Zero Command-Chip Clutter)
+  // 1. IN: GroundTalk v3.37.0 — Clean Dual-File Notepad (commands.md / notepad.md) with 1-Tap Whole-Line Copy & Native Android Clipboard
   import { onMount } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
     AGY_AUTO_CONTINUE_CMD,
     AGY_AUTO_INDEPENDENT_CMD,
+    copyTextReliable,
     getNativePtyBridge,
     isShellCommandText,
   } from './talk_ai_orchestrator';
@@ -27,7 +28,7 @@
   }: Props = $props();
 
   const DEFAULT_COMMANDS_FILE = [
-    '# GroundTalk Commands (Enter on any line or tap ▶ to run)',
+    '# GroundTalk Commands (Tap any line to copy · Enter or ▶ to run)',
     AGY_AUTO_INDEPENDENT_CMD,
     'agy --list',
     'agy --mode auto --dangerously-skip-permissions --resume <ID>',
@@ -42,16 +43,25 @@
 
   type NoteTab = 'commands' | 'memo';
   let activeTab = $state<NoteTab>('commands');
+  let lineCopyMode = $state(false);
+  let copiedLineIdx = $state(-1);
   let noteText = $state('');
   let prevNoteText = '';
   let cmdText = $state(DEFAULT_COMMANDS_FILE);
   let prevCmdText = DEFAULT_COMMANDS_FILE;
   let savedLabel = $state('');
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let copiedRowTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLoadedRoom = $state('');
   let editorEl = $state<HTMLTextAreaElement | null>(null);
 
   let currentText = $derived(isSelfRoom && activeTab === 'commands' ? cmdText : noteText);
+  let parsedLines = $derived(
+    currentText
+      .split('\n')
+      .map((raw, idx) => ({ idx, raw, trimmed: raw.trim() }))
+      .filter((l) => l.trimmed.length > 0)
+  );
 
   function noteKey(rid: string): string {
     return `gt_top_notepad_v1_${rid}`;
@@ -61,7 +71,7 @@
   function flashBadge(msg: string) {
     savedLabel = msg;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { savedLabel = ''; }, 1400);
+    saveTimer = setTimeout(() => { savedLabel = ''; }, 1500);
   }
 
   function loadForRoom(rid: string) {
@@ -111,20 +121,27 @@
     } catch {}
   }
 
-  function getActiveLineText(): string {
+  function getActiveLineBounds(): { start: number; end: number; text: string } {
     const el = editorEl;
     const text = currentText;
-    if (!text.trim()) return '';
-    if (!el) return text.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) || '';
-    const caret = el.selectionStart ?? text.length;
-    const start = text.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
-    const endIdx = text.indexOf('\n', caret);
+    if (!text.trim()) return { start: 0, end: 0, text: '' };
+    if (!el) {
+      const first = text.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) || text.trim();
+      return { start: 0, end: first.length, text: first };
+    }
+    const selStart = el.selectionStart ?? text.length;
+    const selEnd = el.selectionEnd ?? selStart;
+    if (selEnd > selStart) {
+      return { start: selStart, end: selEnd, text: text.slice(selStart, selEnd) };
+    }
+    const start = text.lastIndexOf('\n', Math.max(0, selStart - 1)) + 1;
+    const endIdx = text.indexOf('\n', selStart);
     const end = endIdx === -1 ? text.length : endIdx;
-    return text.slice(start, end).trim();
+    return { start, end, text: text.slice(start, end) };
   }
 
   function handleRunCurrentLine() {
-    const line = getActiveLineText();
+    const line = getActiveLineBounds().text.trim();
     if (!line || line.startsWith('#')) {
       flashBadge('명령어 줄 선택');
       return;
@@ -139,6 +156,57 @@
     }
   }
 
+  function handleCopyLine() {
+    const bounds = getActiveLineBounds();
+    const txt = bounds.text.trim();
+    if (!txt) {
+      flashBadge('복사할 줄 없음');
+      return;
+    }
+    // Select the whole line in the editor so user visually confirms the exact copied line!
+    if (editorEl && bounds.end > bounds.start) {
+      try {
+        editorEl.focus({ preventScroll: true });
+        editorEl.setSelectionRange(bounds.start, bounds.end);
+      } catch {}
+    }
+    copyTextReliable(txt);
+    try { navigator.vibrate?.(10); } catch {}
+    flashBadge('줄 복사됨');
+  }
+
+  function handleCopyAll() {
+    const txt = currentText.trim();
+    if (!txt) return;
+    copyTextReliable(txt);
+    try { navigator.vibrate?.(10); } catch {}
+    flashBadge('전체 복사됨');
+  }
+
+  function copySingleLineRow(lineText: string, idx: number) {
+    const clean = lineText.trim();
+    if (!clean) return;
+    copyTextReliable(clean);
+    try { navigator.vibrate?.(10); } catch {}
+    copiedLineIdx = idx;
+    if (copiedRowTimer) clearTimeout(copiedRowTimer);
+    copiedRowTimer = setTimeout(() => { copiedLineIdx = -1; }, 1200);
+    flashBadge('줄 복사됨');
+  }
+
+  function runSingleLineRow(lineText: string) {
+    const clean = lineText.trim();
+    if (!clean || clean.startsWith('#')) return;
+    persistCurrent(false);
+    if (isSelfRoom && isShellCommandText(clean)) {
+      onRunCommand(clean);
+      flashBadge('실행됨');
+    } else {
+      onPromptText(clean);
+      flashBadge('전송됨');
+    }
+  }
+
   function handleSaveFile() {
     persistCurrent(true);
     const body = currentText.trim();
@@ -147,14 +215,6 @@
       ? (activeTab === 'commands' ? 'GroundTalk_commands' : 'GroundTalk_MyMemo')
       : `GroundTalk_Note_${roomId.slice(-4)}`;
     onSaveToPhone(title, body);
-  }
-
-  function handleCopy() {
-    const line = getActiveLineText();
-    const txt = line && !line.startsWith('#') ? line : currentText.trim();
-    if (!txt) return;
-    try { navigator.clipboard?.writeText(txt); } catch {}
-    flashBadge('복사됨');
   }
 
   function handleEditorInput(e: Event) {
@@ -213,6 +273,7 @@
       win.__gtOnNotesFileChanged = prevNoteCb;
       win.__gtOnCommandsFileChanged = prevCmdCb;
       if (saveTimer) clearTimeout(saveTimer);
+      if (copiedRowTimer) clearTimeout(copiedRowTimer);
     };
   });
 
@@ -224,26 +285,26 @@
   });
 </script>
 
-<!-- 3. OUT: Ultra-Clean Notepad with Embedded Command File (~/notes/commands.md & ~/notes/notepad.md) -->
+<!-- 3. OUT: Clean Dual-File Notepad with 1-Tap Whole-Line Copy Mode & Guaranteed Android Clipboard -->
 <div
   class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#fafaf8] text-slate-800"
   style={`height: ${Math.max(0, Math.round(heightPx))}px;`}
 >
   {#if heightPx > 36}
-    <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-1.5 bg-white/95 px-2.5 py-1.5">
+    <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-1 bg-white/95 px-2 py-1.5">
       <div class="flex min-w-0 items-center gap-1">
         {#if isSelfRoom}
           <button
             type="button"
             onclick={() => { activeTab = 'commands'; }}
-            class={`cursor-pointer rounded-lg px-2 py-0.5 text-[11.5px] font-bold transition ${
+            class={`cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
               activeTab === 'commands' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
             }`}
           >commands.md</button>
           <button
             type="button"
             onclick={() => { activeTab = 'memo'; }}
-            class={`cursor-pointer rounded-lg px-2 py-0.5 text-[11.5px] font-bold transition ${
+            class={`cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
               activeTab === 'memo' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
             }`}
           >notepad.md</button>
@@ -252,45 +313,112 @@
           <span class="text-[12px] font-bold text-slate-800">메모장</span>
         {/if}
         {#if savedLabel}
-          <span class="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
+          <span class="truncate rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
         {/if}
       </div>
 
       <div class="flex shrink-0 items-center gap-1">
-        {#if isSelfRoom}
+        <button
+          type="button"
+          onclick={() => { lineCopyMode = !lineCopyMode; }}
+          class={`inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold transition active:scale-95 ${
+            lineCopyMode ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          }`}
+          title="한 줄씩 탭해서 전체 복사 / 편집 전환"
+        >{lineCopyMode ? '편집' : '줄 선택'}</button>
+        {#if !lineCopyMode}
+          {#if isSelfRoom}
+            <button
+              type="button"
+              onclick={handleRunCurrentLine}
+              class="inline-flex h-6.5 cursor-pointer items-center rounded-lg bg-blue-600 px-2 text-[10.5px] font-bold text-white transition hover:bg-blue-500 active:scale-95"
+              title="현재 커서 줄 실행"
+            >▶</button>
+          {/if}
           <button
             type="button"
-            onclick={handleRunCurrentLine}
-            class="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white transition hover:bg-blue-500 active:scale-95"
-            title="현재 커서 줄 실행"
-          >▶ 실행</button>
+            onclick={handleCopyLine}
+            class="inline-flex h-6.5 cursor-pointer items-center rounded-lg bg-slate-100 px-2 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-200 active:scale-95"
+            title="커서가 있는 전체 줄 복사"
+          >줄 복사</button>
+        {:else}
+          <button
+            type="button"
+            onclick={handleCopyAll}
+            class="inline-flex h-6.5 cursor-pointer items-center rounded-lg bg-slate-100 px-2 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-200 active:scale-95"
+            title="파일 전체 복사"
+          >전체</button>
         {/if}
         <button
           type="button"
-          onclick={handleCopy}
-          class="inline-flex h-6.5 cursor-pointer items-center rounded-lg bg-slate-100 px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
-        >복사</button>
-        <button
-          type="button"
           onclick={handleSaveFile}
-          class="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-lg bg-[#111113] px-2 text-[11px] font-bold text-white transition hover:bg-zinc-800 active:scale-95"
+          class="inline-flex h-6.5 cursor-pointer items-center rounded-lg bg-[#111113] px-2 text-[10.5px] font-bold text-white transition hover:bg-zinc-800 active:scale-95"
           title="기기에 저장"
         >저장</button>
       </div>
     </div>
 
-    <textarea
-      bind:this={editorEl}
-      value={currentText}
-      oninput={handleEditorInput}
-      onblur={() => persistCurrent(true)}
-      spellcheck={false}
-      placeholder={isSelfRoom && activeTab === 'commands'
-        ? '명령어 파일 (~/notes/commands.md) · 줄 끝에서 Enter 또는 ▶ 실행'
-        : '메모 파일 (~/notes/notepad.md) · 자동 저장'}
-      class={`min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 leading-[1.6] text-slate-800 outline-none placeholder:text-slate-400 ${
-        isSelfRoom && activeTab === 'commands' ? 'font-mono text-[12px]' : 'text-[13px]'
-      }`}
-    ></textarea>
+    {#if lineCopyMode}
+      <!-- Notion-Style 1-Tap Whole-Line Copy List -->
+      <div class="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
+        {#if parsedLines.length === 0}
+          <div class="py-8 text-center text-[12px] text-slate-400">내용이 비어 있습니다 · 상단 "편집"을 눌러 작성하세요</div>
+        {:else}
+          {#each parsedLines as line (line.idx)}
+            {@const isHeading = line.trimmed.startsWith('#')}
+            {@const isCopied = copiedLineIdx === line.idx}
+            <div
+              class={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition ${
+                isCopied
+                  ? 'bg-emerald-50 ring-1 ring-emerald-400/70'
+                  : isHeading
+                    ? 'bg-slate-100/75 text-slate-500'
+                    : 'bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-200/80'
+              }`}
+            >
+              <button
+                type="button"
+                onclick={() => copySingleLineRow(line.trimmed, line.idx)}
+                class={`min-w-0 flex-1 cursor-pointer text-left leading-[1.45] break-all active:opacity-75 ${
+                  isSelfRoom && activeTab === 'commands' ? 'font-mono text-[11.5px]' : 'text-[12.5px]'
+                } ${isHeading ? 'font-semibold text-slate-500' : 'text-slate-800'}`}
+                title="탭하여 이 줄 전체 복사"
+              >
+                {line.trimmed}
+              </button>
+              <button
+                type="button"
+                onclick={() => copySingleLineRow(line.trimmed, line.idx)}
+                class={`shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[10.5px] font-bold transition active:scale-95 ${
+                  isCopied ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >{isCopied ? '복사됨 ✓' : '복사'}</button>
+              {#if isSelfRoom && !isHeading}
+                <button
+                  type="button"
+                  onclick={() => runSingleLineRow(line.trimmed)}
+                  class="shrink-0 cursor-pointer rounded-lg bg-blue-600 px-2 py-1 text-[10.5px] font-bold text-white hover:bg-blue-500 active:scale-95"
+                  title="바로 실행"
+                >▶</button>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {:else}
+      <textarea
+        bind:this={editorEl}
+        value={currentText}
+        oninput={handleEditorInput}
+        onblur={() => persistCurrent(true)}
+        spellcheck={false}
+        placeholder={isSelfRoom && activeTab === 'commands'
+          ? '명령어 파일 (~/notes/commands.md) · 줄 끝 Enter 또는 ▶ 실행 · "줄 선택"으로 1탭 줄 전체 복사'
+          : '메모 파일 (~/notes/notepad.md) · "줄 선택"으로 1탭 줄 전체 복사'}
+        class={`min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 leading-[1.6] text-slate-800 outline-none placeholder:text-slate-400 ${
+          isSelfRoom && activeTab === 'commands' ? 'font-mono text-[12px]' : 'text-[13px]'
+        }`}
+      ></textarea>
+    {/if}
   {/if}
 </div>

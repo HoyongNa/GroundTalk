@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **93** AI moments
+- **Totals**: **59** commits · **94** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:32 `cc92825` — feat(agy): v3.36.0 saved ID --resume/--list, Notepad commands.md (no chips) & zero-wait live AI streaming in Talk
 - [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
 - [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
 - [[Daily/2026-12-25|2026-12-25]] 15:44 `ee846cc` — feat(GroundTalk v3.33.0, vc 437): register Ground Studio agy --mode auto command & live :8760 agy auto-mode execution/reply bridge (GT-35)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 02:40 `22c8781` — GroundTalk v3.15.1: 1-tap direct .apk install inside chat (앱 설치) + clickable URL links in all chat bubbles (vc 421, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:59 `770b1d1` — GroundTalk v3.15.0: remove separate splitter bar -> seamless integrated rising chat curtain sheet (Instant OTA, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
-- [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 17:28 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Yes, please add it. I think it would be good to do it accurately when continuing. Please put the command in notepad. Create a command file and place it in Notepad, and delete frequently used commands. Also, please let us know through Talk about what the artifi**
+  - Done! **`GroundTalk v3.36.0` (`vc 440`)** is live with saved-ID `--resume`, Notepad's embedded `commands.md` file (frequent-command chips deleted), and zero-wait live AI streaming right in Talk. ### Install GroundTalk `v3.36.0` (`vc 440`, Signed OTA + Standalone Linux) https://gi
 - [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
   - Done! All 3 upgrades are live in **`GroundTalk v3.35.0` (`vc 439`)** + the `:8760` independent session engine. ### Install GroundTalk `v3.35.0` (`vc 439`, Standalone Linux + Independent `agy` + Signed OTA) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk
 - [[Daily/2026-12-25|2026-12-25]] 16:52 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **First, check that agy is running in Ground Talk. What bothers me is, is it possible to open agy in auto mode over there and open it here as well and continue working?**
@@ -109,6 +111,4 @@
   - **`GroundTalk v3.16.0`** 실시간 음성·카메라·GPS 군사급 암호화 보강(`GTL.2.`)과 **지도 완전 제거(순수 GPS 좌표 전용)** 작업을 완료하고, **Instant OTA + `:8798` 릴레이(`HTTP/2 200`)**까지 즉시 배포했습니다. (APK 재설치 없이 기존 앱을 다시 열면 자동 적용됩니다.) --- ### 1. 적용된 4가지 핵심 보안 · UI 개선 1. **실시간 스트림 완전 순방향 비밀성(PFS) 적용** ([talk_crypto.ts](file
 - [[Daily/2026-12-24|2026-12-24]] 12:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이건 놔두고 그라운드톡으로 돌아갑시다. 그라운드톡에서 음성, 카메라, GPS정보를 주고 받을 때 정보가 암호화가 잘되어서 전달되고 있나요?**
   - 결론부터 말씀드리면, **음성·카메라·GPS 내용 자체는 모두 종단간 암호화(AES-256-GCM)되어 전달되고 있습니다.** 다만 실제 코드를 끝까지 감사해 보니, **"대통령·군사급 보안"** 기준으로 지금 바로 조여두면 훨씬 완벽해지는 **4가지 허점(메타데이터·경로·PFS)**도 같이 발견했습니다. --- ### 1. 현재 적용되어 있는 암호화 (코드 확인 완료) * **전송 전 100% E2E 암호화** ([talk_crypto.ts](file:///data/data/com.termux/
-- [[Daily/2026-12-24|2026-12-24]] 11:30 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 다 비싸요. 중국산으로 가시죠. 중국에서 NFC나 블루투스 통신이나 저렴하게 들여올 수 있으면 좋겠는데요?**
-  - 맞습니다. 국내 오픈마켓은 알리 물건을 3~4배 붙여서 파는 거라, **중국 직구(알리익스프레스 한국어 · LCSC)**로 바로 들여오면 **총 3,000~5,000원대**로 뚝 떨어집니다. 아래 6개 링크 모두 **실제 `200 OK` 접속 확인**했고, 하나씩 바로 눌러서 가격 보실 수 있게 정리했습니다. --- ### 1. 납땜 없이 1분 완성 (총 3,000~5,000원대 · 알리익스프레스 한국어) 1. **`iTag` BLE 부저 키파인더 (개당 약 2,000~4,000원 · CR2032
 <!-- AUTO-CM-END -->

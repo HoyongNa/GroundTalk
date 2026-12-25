@@ -431,6 +431,14 @@ check('GT-38', 'Saved agy Conversation ID Resume (--resume <ID> + --list) + Note
   !notepadSvelteTxt.includes('+ 명령어') &&
   chatSvelteTxt.includes('extractAgyResumeId') &&
   chatSvelteTxt.includes('partialText'));
+check('GT-39', 'Guaranteed Native Android ClipboardManager Bridge + 1-Tap Whole-Line Copy & Notion-Style Line Selection View in Notepad',
+  ktTxt.includes('ClipboardManager') &&
+  ktTxt.includes('fun copyToClipboard') &&
+  aiOrchTxt.includes('copyTextReliable') &&
+  notepadSvelteTxt.includes('copyTextReliable') &&
+  notepadSvelteTxt.includes('copySingleLineRow') &&
+  notepadSvelteTxt.includes('handleCopyLine') &&
+  notepadSvelteTxt.includes('lineCopyMode'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

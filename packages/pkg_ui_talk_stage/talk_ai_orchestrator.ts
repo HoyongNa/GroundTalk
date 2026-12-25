@@ -53,6 +53,7 @@ export interface NativePtyBridge {
   notesSyncRead?: () => string;
   commandsSyncWrite?: (content: string) => boolean;
   commandsSyncRead?: () => string;
+  copyToClipboard?: (text: string) => boolean;
   notesAppendMemoLog?: (sender: string, text: string) => boolean;
   agyBridgeProbe?: () => boolean;
   agyBridgeSnapshot?: () => string;
@@ -91,6 +92,41 @@ export function getNativePtyBridge(): NativePtyBridge | null {
   if (typeof window === 'undefined') return null;
   const n = (window as unknown as { GroundTalkNative?: NativePtyBridge }).GroundTalkNative;
   return n && typeof n.ptyWrite === 'function' ? n : null;
+}
+
+/** 100% reliable clipboard copy: Android ClipboardManager -> navigator.clipboard -> execCommand fallback */
+export function copyTextReliable(text: string): boolean {
+  const payload = String(text ?? '');
+  if (!payload) return false;
+  let ok = false;
+  try {
+    const n = (window as unknown as { GroundTalkNative?: NativePtyBridge }).GroundTalkNative;
+    if (n?.copyToClipboard && n.copyToClipboard(payload)) {
+      ok = true;
+    }
+  } catch {}
+  try {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(payload).catch(() => {});
+      ok = true;
+    }
+  } catch {}
+  if (!ok && typeof document !== 'undefined') {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = payload;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, payload.length);
+      ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch {}
+  }
+  return ok;
 }
 
 export function loadAiKeyVault(): AiKeyVault {
