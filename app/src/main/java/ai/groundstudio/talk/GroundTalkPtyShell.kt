@@ -707,9 +707,9 @@ class GroundTalkPtyShell(
                     val cid = started.optString("conversationId", cleanResume)
                     if (cid.isNotEmpty()) saveResumeCommandToFile(cid, "resumed")
                     val msg = if (cid.isNotEmpty()) {
-                        "● agy 연결됨 — 바로 대화하세요."
+                        "● agy 연결됨 (ID: ${cid.take(8)}) — 바로 대화하세요."
                     } else {
-                        "● 새 agy 대화가 준비되었습니다 — 바로 질문해 보세요."
+                        "● 새 agy 대화가 준비되었습니다 — 첫 대화 시 세션 ID가 자동 발급됩니다."
                     }
                     appendOutput("$ $clean\n$msg\n")
                     val res = JSONObject()
@@ -762,7 +762,8 @@ class GroundTalkPtyShell(
                 var totalSteps = lastStepId
                 var convId = sent.optString("conversationId", cleanResume)
 
-                while (System.currentTimeMillis() - startAt < 300_000L) {
+                // Wait up to 30 minutes while `agy` is actively working so long multi-file edits/builds NEVER time out early at 5 min!
+                while (System.currentTimeMillis() - startAt < 1_800_000L) {
                     Thread.sleep(450L)
                     val cur = getLocalJson("/api/talk-agy/status?since=$lastStepId")
                     if (!cur.optBoolean("ok", false)) continue
@@ -772,6 +773,12 @@ class GroundTalkPtyShell(
                         if (savedConvId != cid) {
                             savedConvId = cid
                             saveResumeCommandToFile(cid, clean)
+                            val idEv = JSONObject()
+                                .put("id", lastStepId)
+                                .put("kind", "session_id")
+                                .put("label", "세션 ID 연결됨 (${cid.take(8)})")
+                                .put("conversationId", cid)
+                            onStep(idEv.toString())
                         }
                     }
                     totalSteps = cur.optInt("totalSteps", totalSteps)
@@ -824,17 +831,34 @@ class GroundTalkPtyShell(
 
                     if (cur.optBoolean("done", false)) {
                         finalReply = cur.optString("finalText", "").trim()
+                            .ifEmpty { cur.optString("partialText", "").trim() }
+                        durationSec = cur.optDouble("durationSec", elapsed)
+                        break
+                    }
+                    // Safety break if server restarted & cleared busy/session without setting done
+                    if (!cur.optBoolean("busy", true) && (System.currentTimeMillis() - startAt) > 4000L) {
+                        finalReply = cur.optString("finalText", "").trim()
+                            .ifEmpty { cur.optString("partialText", "").trim() }
                         durationSec = cur.optDouble("durationSec", elapsed)
                         break
                     }
                 }
 
                 if (finalReply.isEmpty()) {
-                    val fin = getLocalJson("/api/talk-agy/status?since=$lastStepId")
-                    finalReply = fin.optString("finalText", "").trim()
-                        .ifEmpty { fin.optString("partialText", "").trim() }
-                        .ifEmpty { "독립 agy 작업이 진행 중입니다. 잠시 후 상태를 확인하세요." }
-                    durationSec = fin.optDouble("durationSec", durationSec)
+                    for (retry in 0 until 3) {
+                        val fin = getLocalJson("/api/talk-agy/status?since=$lastStepId")
+                        val cand = fin.optString("finalText", "").trim()
+                            .ifEmpty { fin.optString("partialText", "").trim() }
+                        if (cand.isNotEmpty()) {
+                            finalReply = cand
+                            durationSec = fin.optDouble("durationSec", durationSec)
+                            break
+                        }
+                        if (retry < 2) Thread.sleep(500L)
+                    }
+                    if (finalReply.isEmpty()) {
+                        finalReply = "작업이 완료되었으나 요약 텍스트가 비어 있습니다. 이어하기로 다시 확인해 주세요."
+                    }
                 }
 
                 if (convId.isNotEmpty() && savedConvId != convId) {

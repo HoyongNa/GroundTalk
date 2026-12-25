@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **27** commits · **36** AI moments
+- **Totals**: **28** commits · **36** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
 - [[Daily/2026-12-25|2026-12-25]] 17:32 `cc92825` — feat(agy): v3.36.0 saved ID --resume/--list, Notepad commands.md (no chips) & zero-wait live AI streaming in Talk

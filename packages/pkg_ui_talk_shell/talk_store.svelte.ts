@@ -3269,7 +3269,7 @@ class GroundTalkStore {
     const idx = room.messages.findIndex((m) => m.id === msgId);
     if (idx >= 0) {
       const nextMsgs = [...room.messages];
-      nextMsgs[idx] = { ...nextMsgs[idx], text, ts: nowTs };
+      nextMsgs[idx] = { ...nextMsgs[idx], text, senderName, ts: nowTs };
       room.messages = nextMsgs;
     } else {
       room.sendSeq += 1;
@@ -3295,6 +3295,34 @@ class GroundTalkStore {
       if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
     }
     return msgId;
+  }
+
+  addSelfSummaryPhoto(roomId: string, filePayload: TalkFilePayload, senderName = 'agy'): string {
+    const room = this.rooms.find((r) => r.id === roomId && r.isSelf);
+    if (!room) return '';
+    const nowTs = Date.now();
+    const id = `flow_${nowTs}_${Math.random().toString(36).slice(2, 6)}`;
+    room.sendSeq += 1;
+    room.updatedAt = nowTs;
+    room.messages = [
+      ...room.messages,
+      {
+        id,
+        sender: 'peer',
+        senderId: 'agy_auto',
+        senderName,
+        text: `진행 흐름 요약 (${senderName})`,
+        file: filePayload,
+        ts: nowTs,
+        seq: room.sendSeq,
+        msgHash: '',
+        prevHash: room.lastHash,
+      },
+    ];
+    this.rooms = [...this.rooms];
+    this.schedulePersistVault();
+    if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
+    return id;
   }
 
   async sendMessage(rawText: string, targetRoomId?: string, stickerId?: string) {

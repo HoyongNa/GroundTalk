@@ -203,8 +203,18 @@
         flashBadge('동기화됨');
       }
     };
+    const onNotepadSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ roomId?: string; content?: string }>).detail;
+      if (!detail || detail.roomId !== roomId || typeof detail.content !== 'string') return;
+      if (detail.content !== noteText) {
+        noteText = detail.content;
+        flashBadge('명령어 준비됨');
+      }
+    };
+    window.addEventListener('gt:notepad-sync', onNotepadSync);
     return () => {
       win.__gtOnNotesFileChanged = prevNoteCb;
+      window.removeEventListener('gt:notepad-sync', onNotepadSync);
       cancelLongPressTimer();
       if (saveTimer) clearTimeout(saveTimer);
     };

@@ -21,11 +21,16 @@
     sessions: AgySessionItem[];
     activeConvId: string;
     loadingSessions: boolean;
+    autoFlowPhoto: boolean;
+    canSnapshotFlow: boolean;
     onSelectTool: (tool: AiToolId) => void;
     onStopAi: () => void;
     onNewAgySession: () => void;
     onLoadSessions: () => void;
     onResumeSession: (id: string, title: string) => void;
+    onCopyConvId: (id: string) => void;
+    onToggleAutoFlowPhoto: () => void;
+    onCreateFlowSnapshot: () => void;
     onOrchProvidersChange: (providers: AiProviderId[]) => void;
     onVaultChange: (vault: AiKeyVault) => void;
     onCloseBar: () => void;
@@ -38,11 +43,16 @@
     sessions,
     activeConvId,
     loadingSessions,
+    autoFlowPhoto,
+    canSnapshotFlow,
     onSelectTool,
     onStopAi,
     onNewAgySession,
     onLoadSessions,
     onResumeSession,
+    onCopyConvId,
+    onToggleAutoFlowPhoto,
+    onCreateFlowSnapshot,
     onOrchProvidersChange,
     onVaultChange,
     onCloseBar,
@@ -159,6 +169,27 @@
         {#if activeTool !== 'off'}
           <button
             type="button"
+            onclick={onToggleAutoFlowPhoto}
+            class={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2 text-[11px] font-bold transition ${
+              autoFlowPhoto ? 'bg-emerald-50 text-emerald-700' : 'bg-white text-slate-400'
+            }`}
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+            title="AI 완료 시 상단 사진함에 진행 흐름 요약 자동 생성"
+          >
+            <TalkIcons name="photo" size={11} />
+            <span>사진요약</span>
+          </button>
+          {#if canSnapshotFlow}
+            <button
+              type="button"
+              onclick={onCreateFlowSnapshot}
+              class="inline-flex h-7 cursor-pointer items-center rounded-full bg-white px-2 text-[11px] font-bold text-sky-700 hover:bg-sky-50"
+              style="border: var(--gt-px) solid var(--gt-line-strong);"
+              title="현재 진행사항을 사진으로 요약"
+            >요약저장</button>
+          {/if}
+          <button
+            type="button"
             onclick={() => onSelectTool('off')}
             class="inline-flex h-7 cursor-pointer items-center rounded-full bg-slate-200/80 px-2 text-[11px] font-bold text-slate-700 hover:bg-slate-300/80"
           >끄기</button>
@@ -201,14 +232,57 @@
       </div>
     {/if}
 
+    {#if activeTool === 'agy'}
+      <div class="gt-hairline-t flex items-center justify-between gap-2 pt-1.5">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <span class={`h-1.5 w-1.5 shrink-0 rounded-full ${activeConvId ? 'bg-sky-500' : 'bg-amber-400'}`}></span>
+          <span class="shrink-0 text-[10.5px] font-bold text-slate-400">대화 주체 ID</span>
+          {#if activeConvId}
+            <button
+              type="button"
+              onclick={() => onCopyConvId(activeConvId)}
+              class="min-w-0 truncate rounded-md bg-sky-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+              title={`클릭하여 전체 ID 복사: ${activeConvId}`}
+            >{activeConvId}</button>
+          {:else}
+            <span class="truncate text-[11px] font-semibold text-slate-500">새 세션 대기 (첫 대화 시 자동 발급)</span>
+          {/if}
+        </div>
+        {#if activeConvId}
+          <button
+            type="button"
+            onclick={() => onCopyConvId(activeConvId)}
+            class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-white px-2 text-[10.5px] font-bold text-slate-600 hover:bg-slate-100"
+            style="border: var(--gt-px) solid var(--gt-line-strong);"
+          >
+            <TalkIcons name="copy" size={10} />
+            <span>ID 복사</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
+
     {#if showSessions && activeTool === 'agy'}
-      <div class="gt-hairline-t space-y-1 pt-1.5">
+      <div class="gt-hairline-t space-y-1.5 pt-1.5">
+        {#if activeConvId}
+          <button
+            type="button"
+            onclick={() => { showSessions = false; onResumeSession(activeConvId, '현재 대화 세션'); }}
+            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-sky-600 px-2.5 py-2 text-left text-white shadow-xs transition hover:bg-sky-700 active:scale-[0.99]"
+          >
+            <div class="min-w-0">
+              <div class="text-[11.5px] font-bold">▶ 지금 대화 세션 자동 이어하기</div>
+              <div class="truncate font-mono text-[10.5px] text-sky-100">ID: {activeConvId}</div>
+            </div>
+            <span class="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold">자동 반영</span>
+          </button>
+        {/if}
         {#if loadingSessions}
           <div class="px-1 py-1 text-[11px] font-medium text-slate-400">이전 대화를 불러오는 중...</div>
         {:else if sessions.length === 0}
           <div class="px-1 py-1 text-[11px] font-medium text-slate-400">저장된 이전 대화가 없습니다.</div>
         {:else}
-          <div class="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+          <div class="max-h-40 space-y-1 overflow-y-auto pr-0.5">
             {#each sessions as s (s.id)}
               {@const cur = activeConvId === s.id}
               <button
@@ -219,8 +293,13 @@
                 }`}
                 style="border: var(--gt-px) solid var(--gt-line);"
               >
-                <span class="min-w-0 truncate text-[12px] font-semibold">{s.title || '이전 대화'}</span>
-                <span class="shrink-0 text-[10.5px] text-slate-400">{s.modified}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="shrink-0 rounded bg-slate-100 px-1 py-0.2 font-mono text-[10px] font-bold text-slate-600">{s.id.slice(0, 8)}</span>
+                    <span class="truncate text-[12px] font-semibold">{s.title || '이전 대화'}</span>
+                  </div>
+                </div>
+                <span class="shrink-0 text-[10.5px] text-slate-400">{cur ? '현재 주체' : s.modified}</span>
               </button>
             {/each}
           </div>

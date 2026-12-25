@@ -75,6 +75,99 @@ export interface NativePtyBridge {
 
 const KEYS_STORAGE_ID = 'gt_self_ai_keys_v1';
 const ORCH_SET_STORAGE_ID = 'gt_self_ai_orch_v1';
+const AGY_CONV_PREFIX = 'gt_agy_active_conv_v1_';
+const FLOW_PHOTO_PREF_ID = 'gt_ai_flow_photo_v1';
+const NOTEPAD_CMD_START = '── 다음 실행 명령어';
+const NOTEPAD_CMD_END = '────────────────────';
+
+export function formatAgySubject(convId?: string): string {
+  const clean = String(convId || '').trim();
+  return clean ? `agy · ${clean.slice(0, 8)}` : 'agy';
+}
+
+export function loadSavedAgyConvId(roomId: string): string {
+  if (!roomId) return '';
+  try {
+    return (localStorage.getItem(`${AGY_CONV_PREFIX}${roomId}`) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveAgyConvId(roomId: string, convId: string): void {
+  if (!roomId) return;
+  try {
+    const clean = String(convId || '').trim();
+    if (clean) localStorage.setItem(`${AGY_CONV_PREFIX}${roomId}`, clean);
+    else localStorage.removeItem(`${AGY_CONV_PREFIX}${roomId}`);
+  } catch {}
+}
+
+export function loadAutoFlowPhotoEnabled(): boolean {
+  try {
+    const v = localStorage.getItem(FLOW_PHOTO_PREF_ID);
+    return v === null ? true : v === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveAutoFlowPhotoEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(FLOW_PHOTO_PREF_ID, on ? '1' : '0');
+  } catch {}
+}
+
+/** Builds a clean fail-safe next-run command block for the Notepad so users can exit anytime and resume safely */
+export function buildPreparedSessionCommandsBlock(convId: string, prevConvId = ''): string {
+  const cur = String(convId || '').trim();
+  const prev = String(prevConvId || '').trim();
+  const header = cur
+    ? `${NOTEPAD_CMD_START} (세션 ID: ${cur.slice(0, 8)}) ──`
+    : `${NOTEPAD_CMD_START} (새 대화 준비) ──`;
+  const lines: string[] = [header];
+  if (cur) {
+    lines.push(`agy --mode auto --dangerously-skip-permissions --resume ${cur}`);
+    lines.push('agy --mode auto --new-session');
+  } else {
+    lines.push('agy --mode auto --new-session');
+    if (prev) {
+      lines.push(`agy --mode auto --dangerously-skip-permissions --resume ${prev}`);
+    }
+  }
+  lines.push('agy --list');
+  lines.push('agy off');
+  lines.push(NOTEPAD_CMD_END);
+  return lines.join('\n');
+}
+
+/** Updates ONLY the auto-prepared command header in the room Notepad while 100% preserving user memos below */
+export function syncSessionCommandsToNotepad(roomId: string, convId: string, prevConvId = ''): string {
+  if (!roomId || typeof window === 'undefined') return '';
+  const storageKey = `gt_top_notepad_v1_${roomId}`;
+  let existing = '';
+  try {
+    existing = localStorage.getItem(storageKey) || '';
+  } catch {}
+  const block = buildPreparedSessionCommandsBlock(convId, prevConvId);
+  const startIdx = existing.indexOf(NOTEPAD_CMD_START);
+  let rest = existing;
+  if (startIdx >= 0) {
+    const endIdx = existing.indexOf(NOTEPAD_CMD_END, startIdx);
+    if (endIdx >= 0) {
+      const before = existing.slice(0, startIdx).trimEnd();
+      const after = existing.slice(endIdx + NOTEPAD_CMD_END.length).replace(/^\n+/, '');
+      rest = [before, after].filter(Boolean).join('\n\n');
+    }
+  }
+  const merged = rest.trim().length > 0 ? `${block}\n\n${rest.trimStart()}` : `${block}\n`;
+  try {
+    localStorage.setItem(storageKey, merged);
+    getNativePtyBridge()?.notesSyncWrite?.(merged);
+    window.dispatchEvent(new CustomEvent('gt:notepad-sync', { detail: { roomId, content: merged } }));
+  } catch {}
+  return merged;
+}
 
 const DEFAULT_KEYS: AiKeyVault = {
   geminiKey: '',
@@ -395,14 +488,24 @@ export async function runAgyIndependentBridge(
   }
   ensureAgyCallbackHook();
   const reqId = `agyi_${Date.now()}_${++aiReqSeq}`;
-  const timeoutMs = isLaunchCmd ? 12_000 : 305_000;
+  // Never time out prematurely at 5 min while live heartbeats/steps are flowing (30 min ceiling + idle watchdog)!
+  const timeoutMs = isLaunchCmd ? 12_000 : 1_805_000;
+  let lastPartialSeen = '';
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    let timer = setTimeout(() => {
       pendingAgyCalls.delete(reqId);
       pendingAgySteps.delete(reqId);
-      resolve({ ok: true, connected: true, independent: true, text: '독립 agy 세션이 작업을 계속 진행 중입니다.' });
+      resolve({
+        ok: true,
+        connected: true,
+        independent: true,
+        text: lastPartialSeen || '작업 응답 대기 시간을 초과했습니다. 이어하기를 눌러 최신 답변을 확인해 주세요.',
+      });
     }, timeoutMs);
-    if (onStep) pendingAgySteps.set(reqId, onStep);
+    pendingAgySteps.set(reqId, (step) => {
+      if (step.partialText) lastPartialSeen = step.partialText;
+      if (onStep) onStep(step);
+    });
     pendingAgyCalls.set(reqId, (res) => {
       clearTimeout(timer);
       resolve(res);

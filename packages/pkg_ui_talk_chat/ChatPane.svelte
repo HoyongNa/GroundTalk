@@ -21,8 +21,10 @@
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
+    copyTextReliable,
     execPtyCommandWithResponse,
     extractShellCommands,
+    formatAgySubject,
     getNativePtyBridge,
     invokeSingleAiProvider,
     extractAgyResumeId,
@@ -31,16 +33,25 @@
     isAgyListCommand,
     listAgySessionsBridge,
     loadAiKeyVault,
+    loadAutoFlowPhotoEnabled,
     loadOrchProviders,
+    loadSavedAgyConvId,
     normalizeShellCommand,
     runAgyAutoBridge,
     runAgyIndependentBridge,
     runAiOrchestration,
+    saveAgyConvId,
+    saveAutoFlowPhotoEnabled,
+    syncSessionCommandsToNotepad,
     type AgySessionItem,
     type AiKeyVault,
     type AiProviderId,
     type AiToolId,
   } from '../pkg_ui_talk_stage/talk_ai_orchestrator';
+  import {
+    render_ai_flow_summary,
+    type AiFlowSummaryInput,
+  } from '../pkg_ui_talk_stage/render_ai_flow_summary';
 
   interface Props { onBack: () => void; }
   let { onBack }: Props = $props();
@@ -108,9 +119,12 @@
   let selfAgyAutoConnected = $state(false);
   let selfAgyMode = $state<'off' | 'independent' | 'shared'>('off');
   let selfAgyConvId = $state('');
+  let prevAgyConvId = $state('');
   let selfAgySessions = $state<AgySessionItem[]>([]);
   let loadingAgySessions = $state(false);
   let selfAiBusy = $state(false);
+  let autoFlowPhoto = $state(loadAutoFlowPhotoEnabled());
+  let lastFlowSummaryInput = $state<AiFlowSummaryInput | null>(null);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
   let mouseSwipeStart: { x: number; y: number } | null = null;
@@ -124,6 +138,46 @@
     if (selfAiTool === 'orchestrate') return 'AI 통합';
     return 'AI';
   });
+
+  function bindActiveAgyConvId(nextId: string, roomIdOverride?: string) {
+    const clean = String(nextId || '').trim();
+    const rid = roomIdOverride || room?.id || '';
+    if (selfAgyConvId && selfAgyConvId !== clean) {
+      prevAgyConvId = selfAgyConvId;
+    }
+    selfAgyConvId = clean;
+    if (rid) {
+      saveAgyConvId(rid, clean);
+      syncSessionCommandsToNotepad(rid, clean, prevAgyConvId);
+    }
+  }
+
+  function handleCopyConvId(id: string) {
+    const clean = String(id || '').trim();
+    if (!clean) return;
+    copyTextReliable(clean);
+    talk.showToast(`세션 ID 복사됨: ${clean.slice(0, 8)}`);
+  }
+
+  function toggleAutoFlowPhoto() {
+    autoFlowPhoto = !autoFlowPhoto;
+    saveAutoFlowPhotoEnabled(autoFlowPhoto);
+    talk.showToast(autoFlowPhoto ? '진행 흐름 사진 요약 켜짐' : '진행 흐름 사진 요약 꺼짐');
+  }
+
+  function publishAiFlowSummaryPhoto(roomId: string, summaryInput: AiFlowSummaryInput, force = false) {
+    lastFlowSummaryInput = summaryInput;
+    if (!force && !autoFlowPhoto) return;
+    try {
+      const payload = render_ai_flow_summary(summaryInput);
+      if (!payload) return;
+      const sender = summaryInput.conversationId
+        ? formatAgySubject(summaryInput.conversationId)
+        : summaryInput.providerLabel;
+      talk.addSelfSummaryPhoto(roomId, payload, sender);
+      talk.showToast('진행 흐름 요약 사진이 사진함에 저장됨');
+    } catch {}
+  }
 
   function isInsideNoSwipe(target: EventTarget | null): boolean {
     return Boolean((target as HTMLElement | null)?.closest('[data-no-stage-swipe]'));
@@ -227,7 +281,14 @@
       draft = '';
       confirmLeaveRoom = false;
       showRoomMenu = false;
-      if (rid) topPane = loadLastTopPane(rid);
+      if (rid) {
+        topPane = loadLastTopPane(rid);
+        if (room?.isSelf) {
+          const restored = loadSavedAgyConvId(rid);
+          selfAgyConvId = restored;
+          syncSessionCommandsToNotepad(rid, restored, prevAgyConvId);
+        }
+      }
     }
   });
   let curtainLipColor = $derived.by(() => {
@@ -537,8 +598,12 @@
         selfAgyOnline = res.connected;
         if (res.connected) {
           selfAgyAutoConnected = true;
-          if (res.conversationId) selfAgyConvId = res.conversationId;
-          talk.showToast('agy 켜짐 · 바로 대화하세요');
+          if (res.conversationId) {
+            bindActiveAgyConvId(res.conversationId);
+          } else if (room?.id) {
+            syncSessionCommandsToNotepad(room.id, selfAgyConvId, prevAgyConvId);
+          }
+          talk.showToast(selfAgyConvId ? `agy 이어짐 (${selfAgyConvId.slice(0, 8)})` : 'agy 켜짐 · 바로 대화하세요');
         } else {
           selfAgyAutoConnected = false;
           talk.showToast('로컬 agy 미연결 · 다른 AI 또는 키 설정을 확인하세요', 2600);
@@ -574,7 +639,8 @@
   }
 
   async function startFreshAgySession() {
-    selfAgyConvId = '';
+    if (selfAgyConvId) prevAgyConvId = selfAgyConvId;
+    bindActiveAgyConvId('');
     selfAiTool = 'agy';
     selfAgyMode = 'independent';
     selfAiBusy = true;
@@ -583,7 +649,8 @@
       selfAgyOnline = res.connected;
       if (res.connected) {
         selfAgyAutoConnected = true;
-        talk.showToast('새 agy 대화를 시작합니다');
+        if (res.conversationId) bindActiveAgyConvId(res.conversationId);
+        talk.showToast('새 agy 대화 시작 · 메모장에 다음 명령어 준비됨');
       }
     } finally {
       selfAiBusy = false;
@@ -596,7 +663,9 @@
       const lr = await listAgySessionsBridge();
       if (lr.ok) {
         selfAgySessions = lr.sessions || [];
-        if (lr.activeConversationId) selfAgyConvId = lr.activeConversationId;
+        if (lr.activeConversationId && !selfAgyConvId) {
+          bindActiveAgyConvId(lr.activeConversationId);
+        }
       } else {
         selfAgySessions = [];
       }
@@ -606,7 +675,7 @@
   }
 
   async function resumeSavedAgySession(id: string, title: string) {
-    selfAgyConvId = id;
+    bindActiveAgyConvId(id);
     selfAiTool = 'agy';
     selfAgyMode = 'independent';
     selfAiBusy = true;
@@ -615,7 +684,8 @@
       selfAgyOnline = res.connected;
       if (res.connected) {
         selfAgyAutoConnected = true;
-        talk.showToast(`이어하기: ${(title || '이전 대화').slice(0, 20)}`);
+        if (res.conversationId) bindActiveAgyConvId(res.conversationId);
+        talk.showToast(`이어하기 (${id.slice(0, 8)}): ${(title || '세션').slice(0, 18)}`);
       }
     } finally {
       selfAiBusy = false;
@@ -665,10 +735,11 @@
           selfAgyAutoConnected = true;
           selfAgyMode = wantsIndependent ? 'independent' : 'shared';
           selfAiTool = 'agy';
-          if (res.conversationId) selfAgyConvId = res.conversationId;
-          else if (resumeId) selfAgyConvId = resumeId;
+          if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
+          else if (resumeId) bindActiveAgyConvId(resumeId, roomId);
+          else syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
         }
-        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, 'agy', true);
+        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, formatAgySubject(selfAgyConvId), true);
       } finally {
         selfAiBusy = false;
       }
@@ -717,40 +788,45 @@
       const activeTarget: AiToolId = (selfAiTool === 'off' && selfAgyAutoConnected) ? 'agy' : selfAiTool;
       if (activeTarget === 'agy') {
         const useIndependent = selfAgyMode !== 'shared';
-        const senderLabel = 'agy';
+        const getSenderLabel = () => formatAgySubject(selfAgyConvId);
         const progressMsgId = `agy_proc_${Date.now()}`;
         const answerMsgId = `agy_ans_${Date.now() + 1}`;
         const stepLines: string[] = [];
         let lastElapsed = 0;
         let currentStatus = '요청 수신 · 분석 시작';
         let hasStreamedAnswer = false;
+        syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
         const renderProgress = (done: boolean, sec?: number) => {
           const t = typeof sec === 'number' && sec > 0 ? sec : lastElapsed;
           const tTag = t > 0 ? ` · ${t.toFixed(1)}s` : '';
+          const lbl = getSenderLabel();
           const head = done
-            ? `✓ ${senderLabel} 작업 완료 (${stepLines.length}단계${tTag})`
-            : `● ${senderLabel} 진행 중${tTag} — ${currentStatus}`;
+            ? `✓ ${lbl} 작업 완료 (${stepLines.length}단계${tTag})`
+            : `● ${lbl} 진행 중${tTag} — ${currentStatus}`;
           return stepLines.length > 0 ? `${head}\n${stepLines.join('\n')}` : head;
         };
         const scrollDown = () => {
           tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
         };
-        talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+        talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), getSenderLabel(), false);
         scrollDown();
         const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
-          if (st.conversationId) selfAgyConvId = st.conversationId;
+          if (st.conversationId && st.conversationId !== selfAgyConvId) {
+            bindActiveAgyConvId(st.conversationId, roomId);
+          }
           if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
+          const curSender = getSenderLabel();
           if (st.kind === 'partial' && st.partialText) {
             currentStatus = '답변 작성 중';
             hasStreamedAnswer = true;
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
-            talk.upsertSelfStreamMessage(roomId, answerMsgId, st.partialText, senderLabel, false);
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
+            talk.upsertSelfStreamMessage(roomId, answerMsgId, st.partialText, curSender, false);
             scrollDown();
             return;
           }
-          if (st.kind === 'heartbeat') {
+          if (st.kind === 'heartbeat' || st.kind === 'session_id') {
             if (st.label) currentStatus = st.label;
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
             return;
           }
           if (st.label) {
@@ -760,7 +836,7 @@
               stepLines.push(line);
               if (stepLines.length > 24) stepLines.shift();
             }
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), senderLabel, false);
+            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
             scrollDown();
           }
         };
@@ -770,25 +846,50 @@
         selfAgyOnline = res.connected;
         if (res.connected) {
           selfAgyAutoConnected = true;
-          if (res.conversationId) selfAgyConvId = res.conversationId;
+          if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
+          else syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
           if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
         }
+        const finalSender = getSenderLabel();
         if (stepLines.length > 0 || hasStreamedAnswer) {
-          talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(true, res.durationSec), senderLabel, true);
-          talk.upsertSelfStreamMessage(roomId, answerMsgId, res.text, senderLabel, true);
+          talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(true, res.durationSec), finalSender, true);
+          talk.upsertSelfStreamMessage(roomId, answerMsgId, res.text, finalSender, true);
         } else {
-          talk.upsertSelfStreamMessage(roomId, progressMsgId, res.text, senderLabel, true);
+          talk.upsertSelfStreamMessage(roomId, progressMsgId, res.text, finalSender, true);
         }
+        publishAiFlowSummaryPhoto(roomId, {
+          providerLabel: 'agy',
+          conversationId: selfAgyConvId,
+          prompt: clean,
+          steps: stepLines,
+          answer: res.text,
+          durationSec: res.durationSec || lastElapsed,
+        });
         scrollDown();
-        getNativePtyBridge()?.notesAppendMemoLog?.(senderLabel, res.text);
+        getNativePtyBridge()?.notesAppendMemoLog?.(finalSender, res.text);
       } else if (activeTarget === 'orchestrate') {
         const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);
+        const orchSteps: string[] = [];
         for (const r of results) {
-          talk.upsertSelfStreamMessage(roomId, `orch_${r.provider}_${Date.now()}`, `[${r.label}]\n${r.text}`, r.label, true);
+          orchSteps.push(`${r.label}: ${r.ok ? '응답 완료' : '오류'}`);
+          talk.upsertSelfStreamMessage(roomId, `orch_${r.provider}_${Date.now()}`, r.text, r.label, true);
         }
+        const mergedAns = results.map((r) => `${r.label}: ${r.text.split('\n')[0] || ''}`).join('\n');
+        publishAiFlowSummaryPhoto(roomId, {
+          providerLabel: 'AI 통합',
+          prompt: clean,
+          steps: orchSteps,
+          answer: mergedAns,
+        });
       } else if (activeTarget !== 'off') {
         const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
-        talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, `[${res.label}]\n${res.text}`, res.label, true);
+        talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, res.text, res.label, true);
+        publishAiFlowSummaryPhoto(roomId, {
+          providerLabel: res.label,
+          prompt: clean,
+          steps: [`${res.label} 모델 질의`, res.ok ? '응답 생성 완료' : '응답 오류'],
+          answer: res.text,
+        });
       }
     } finally {
       selfAiBusy = false;
@@ -883,10 +984,9 @@
   }
 
   function copyNoteText(txt: string) {
-    try {
-      navigator.clipboard?.writeText(txt);
+    if (copyTextReliable(txt)) {
       talk.showToast('복사되었습니다');
-    } catch {
+    } else {
       talk.showToast('복사 실패');
     }
   }
@@ -984,6 +1084,18 @@
               disabled={talk.isPcMirrorMode}
               class={`min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16px] font-bold tracking-tight transition hover:bg-[var(--gt-surface)] disabled:cursor-default ${isBleLive ? 'text-blue-950' : 'text-slate-800'}`}
             >{room.name}</button>
+            {#if isSelfRoom && selfAgyConvId && !talk.isPcMirrorMode}
+              <button
+                type="button"
+                onclick={() => handleCopyConvId(selfAgyConvId)}
+                class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 transition hover:bg-sky-100 active:scale-95"
+                style="border: var(--gt-px) solid rgba(2,132,199,0.22);"
+                title={`현재 대화 주체 세션 ID (눌러서 복사): ${selfAgyConvId}`}
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+                <span>ID {selfAgyConvId.slice(0, 8)}</span>
+              </button>
+            {/if}
             {#if isRoomBioLocked}
               <TalkIcons name="lock" size={13} class="shrink-0 text-slate-400" />
             {/if}
@@ -1272,11 +1384,18 @@
         sessions={selfAgySessions}
         activeConvId={selfAgyConvId}
         loadingSessions={loadingAgySessions}
+        {autoFlowPhoto}
+        canSnapshotFlow={Boolean(lastFlowSummaryInput)}
         onSelectTool={selectSelfAiTool}
         onStopAi={stopRunningAi}
         onNewAgySession={startFreshAgySession}
         onLoadSessions={loadSavedAgySessions}
         onResumeSession={resumeSavedAgySession}
+        onCopyConvId={handleCopyConvId}
+        onToggleAutoFlowPhoto={toggleAutoFlowPhoto}
+        onCreateFlowSnapshot={() => {
+          if (room && lastFlowSummaryInput) publishAiFlowSummaryPhoto(room.id, lastFlowSummaryInput, true);
+        }}
         onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
         onVaultChange={(v) => { selfAiVault = v; }}
         onCloseBar={() => { showAiBar = false; }}
@@ -1500,117 +1619,24 @@
           >
             {#each textItems as m (m.id)}
               {@const sticker = findEmoticon(m.stickerId)}
-              {#if isSelfRoom && !sticker}
-                {@const noteCmds = extractShellCommands(m.text)}
-                <!-- Notion-Style Personal Memo Block (1-Tap Copy, Font, Interactive Checkboxes, Delete, Phone<->PC Sync) -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div
-                  data-msg-bubble="1"
-                  onpointerdown={(e) => onMsgPointerDown(e, m.id, m.text)}
-                  onpointermove={onMsgPointerMove}
-                  onpointerup={cancelMsgPress}
-                  onpointercancel={cancelMsgPress}
-                  oncontextmenu={(e) => onMsgContextMenu(e, m.id, m.text)}
-                  class={`group w-full select-none rounded-2xl px-4 py-3 transition ${isDarkBottom ? 'bg-white/10 text-white' : 'bg-white/95 text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.04)]'}`}
-                  style={isDarkBottom ? 'border: var(--gt-px) solid rgba(255,255,255,0.12); -webkit-touch-callout: none;' : 'border: var(--gt-px) solid var(--gt-line-strong); -webkit-touch-callout: none;'}
-                >
-                  <div class="space-y-1">
-                    {#each m.text.split('\n') as rawLine, li}
-                      {@const parsed = parseNoteLine(rawLine)}
-                      {#if parsed.kind === 'todo' || parsed.kind === 'done'}
-                        <button
-                          type="button"
-                          onclick={() => talk.toggleNoteCheckbox(room.id, m.id, li)}
-                          class="gt-msg-text flex w-full cursor-pointer items-start gap-2.5 text-left"
-                        >
-                          <span class={`mt-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition ${parsed.kind === 'done' ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 bg-white'}`}>
-                            {#if parsed.kind === 'done'}✓{/if}
-                          </span>
-                          <span class={`break-words ${parsed.kind === 'done' ? 'text-slate-400 line-through' : ''}`}>{parsed.body}</span>
-                        </button>
-                      {:else if parsed.kind === 'h1'}
-                        <div class="gt-msg-text font-bold tracking-tight">{parsed.body}</div>
-                      {:else if /^https?:\/\/\S+$/.test(parsed.body.trim())}
-                        <a
-                          href={parsed.body.trim()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="gt-msg-text block break-all text-blue-600 underline decoration-blue-300 underline-offset-2"
-                        >{parsed.body.trim()}</a>
-                      {:else}
-                        <div class="gt-msg-text whitespace-pre-wrap break-words">{parsed.body || '\u00A0'}</div>
-                      {/if}
-                    {/each}
-                  </div>
-                  {#if m.trText}
-                    <div class="mt-2 rounded-xl bg-indigo-50/80 px-3 py-2 text-indigo-950" style="border: var(--gt-px) solid rgba(99,102,241,0.18);">
-                      <div class="mb-0.5 flex items-center justify-between gap-2">
-                        <span class="font-mono text-[10.5px] font-bold uppercase text-indigo-600">{(m.trLang || '').split('-')[0]}</span>
-                        <div class="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onclick={() => talk.speakTranslatedText(m.trText || '', m.trLang)}
-                            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md bg-white px-2 text-[11px] font-bold text-indigo-700 shadow-2xs hover:bg-indigo-100"
-                          >
-                            <TalkIcons name="volume" size={11} />
-                            <span>듣기</span>
-                          </button>
-                          <button
-                            type="button"
-                            onclick={() => copyNoteText(m.trText || '')}
-                            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md bg-white px-2 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-100"
-                          >복사</button>
-                        </div>
-                      </div>
-                      <div class="gt-msg-text font-semibold leading-snug whitespace-pre-wrap break-words">{m.trText}</div>
-                    </div>
-                  {:else if m.trPending}
-                    <div class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-50/70 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-600">
-                      <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"></span>
-                      <span>번역 중...</span>
-                    </div>
-                  {/if}
-                  <div class="mt-2 flex items-center justify-between pt-1.5" style="border-top: var(--gt-px) solid var(--gt-line);">
-                    <span class="text-[10.5px] font-medium text-slate-400">{fmtTime(m.ts)}</span>
-                    <div class="flex items-center gap-1">
-                      {#if noteCmds.length > 0}
-                        <button
-                          type="button"
-                          onclick={() => runCommandInSelfTerminal(noteCmds[0])}
-                          class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-100"
-                        >
-                          <TalkIcons name="terminal" size={11} />
-                          <span>실행</span>
-                        </button>
-                      {/if}
-                      <button
-                        type="button"
-                        onclick={() => copyNoteText(m.text)}
-                        class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                      >
-                        <TalkIcons name="copy" size={11} />
-                        <span>복사</span>
-                      </button>
-                      <button
-                        type="button"
-                        onclick={() => openMsgAction(m.id, m.text, 'font')}
-                        class="inline-flex h-6 cursor-pointer items-center rounded-lg px-2 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                      >글꼴</button>
-                      <button
-                        type="button"
-                        onclick={() => talk.deleteMessage(room.id, m.id)}
-                        class="inline-flex h-6 cursor-pointer items-center rounded-lg px-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                        aria-label="메모 삭제"
-                      >
-                        <TalkIcons name="close" size={11} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              {:else}
+              {@const noteCmds = isSelfRoom && !sticker ? extractShellCommands(m.text) : []}
+              {@const hasTodoLines = isSelfRoom && !sticker && /^\s*[-*]\s*\[[\sxX]\]\s*/m.test(m.text)}
+              <!-- Unified Commercial Chat Bubble Format (Identical for Normal Chats & My Memo AI Talk!) -->
               <div class={`gt-msg-row flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
-                {#if m.sender === 'peer' && multiPeer() && m.senderName}
-                  <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
+                {#if m.sender === 'peer' && (multiPeer() || isSelfRoom) && m.senderName}
+                  {#if isSelfRoom && m.senderName.startsWith('agy')}
+                    <button
+                      type="button"
+                      onclick={() => handleCopyConvId(selfAgyConvId || m.senderName || '')}
+                      class={`mb-1 inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold transition ${isDarkBottom ? 'text-sky-300 hover:bg-white/10' : 'text-sky-700 hover:bg-sky-50'}`}
+                      title="대화 주체 세션 ID 복사"
+                    >
+                      <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+                      <span>{m.senderName}</span>
+                    </button>
+                  {:else}
+                    <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
+                  {/if}
                 {/if}
 
                 {#if sticker}
@@ -1633,7 +1659,27 @@
                     style="-webkit-touch-callout: none;"
                     class={`gt-msg-text max-w-[84%] select-none px-3.5 py-2 whitespace-pre-wrap break-words ${m.sender === 'me' ? (isDarkBottom ? 'rounded-[18px_18px_6px_18px] bg-white text-slate-900' : isBleLive ? 'gt-bubble-me-ble' : 'gt-bubble-me') : (isPhotoBottom ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-sm' : isBleLive ? 'rounded-[18px_18px_18px_6px] bg-white/95 text-slate-800 shadow-[0_2px_10px_rgba(37,99,235,0.07)]' : 'gt-bubble-peer')}`}
                   >
-                    {#if m.trText && m.sender === 'peer' && m.trLang === talk.myLang}
+                    {#if hasTodoLines}
+                      <div class="space-y-1">
+                        {#each m.text.split('\n') as rawLine, li}
+                          {@const parsed = parseNoteLine(rawLine)}
+                          {#if parsed.kind === 'todo' || parsed.kind === 'done'}
+                            <button
+                              type="button"
+                              onclick={() => talk.toggleNoteCheckbox(room.id, m.id, li)}
+                              class="flex w-full cursor-pointer items-start gap-2 text-left"
+                            >
+                              <span class={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition ${parsed.kind === 'done' ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 bg-white'}`}>
+                                {#if parsed.kind === 'done'}✓{/if}
+                              </span>
+                              <span class={`break-words ${parsed.kind === 'done' ? 'text-slate-400 line-through' : ''}`}>{parsed.body}</span>
+                            </button>
+                          {:else}
+                            <div class="whitespace-pre-wrap break-words">{rawLine || '\u00A0'}</div>
+                          {/if}
+                        {/each}
+                      </div>
+                    {:else if m.trText && m.sender === 'peer' && m.trLang === talk.myLang}
                       <div>
                         {#each splitTextLinks(m.trText) as seg}
                           {#if seg.isUrl}
@@ -1668,9 +1714,26 @@
                         {/if}
                       {/each}
                       {#if m.trText}
-                        <div class={`mt-1.5 border-t pt-1 text-[0.84em] ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'border-white/25 text-white/90' : 'border-slate-200/80 opacity-80'}`}>
-                          <span class="mr-1 font-mono text-[10px] font-bold uppercase opacity-70">{(m.trLang || '').split('-')[0]}</span>
-                          <span>{m.trText}</span>
+                        <div class={`mt-1.5 flex items-start justify-between gap-2 border-t pt-1 text-[0.84em] ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'border-white/25 text-white/90' : 'border-slate-200/80 opacity-85'}`}>
+                          <div class="min-w-0">
+                            <span class="mr-1 font-mono text-[10px] font-bold uppercase opacity-70">{(m.trLang || '').split('-')[0]}</span>
+                            <span>{m.trText}</span>
+                          </div>
+                          {#if isSelfRoom}
+                            <button
+                              type="button"
+                              onclick={(e) => { e.stopPropagation(); talk.speakTranslatedText(m.trText || '', m.trLang); }}
+                              class="inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded bg-white/80 px-1.5 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              <TalkIcons name="volume" size={10} />
+                              <span>듣기</span>
+                            </button>
+                          {/if}
+                        </div>
+                      {:else if m.trPending}
+                        <div class="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600">
+                          <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"></span>
+                          <span>번역 중...</span>
                         </div>
                       {/if}
                     {/if}
@@ -1678,6 +1741,16 @@
                 {/if}
                 <div class={`mt-1 flex items-center gap-1.5 px-1.5 text-[10.5px] font-medium ${isDarkBottom ? 'text-slate-400' : isPhotoBottom ? 'rounded-full bg-white/75 text-slate-600' : 'text-slate-400'}`}>
                   <span>{fmtTime(m.ts)}</span>
+                  {#if isSelfRoom && noteCmds.length > 0}
+                    <button
+                      type="button"
+                      onclick={() => runCommandInSelfTerminal(noteCmds[0])}
+                      class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 text-[10.5px] font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <TalkIcons name="terminal" size={10} />
+                      <span>실행</span>
+                    </button>
+                  {/if}
                   {#if m.sender === 'me' && !isSelfRoom}
                     {#if m.readBy && m.readBy.length > 0}
                       <span
@@ -1702,7 +1775,6 @@
                   {/if}
                 </div>
               </div>
-              {/if}
             {/each}
           </div>
         </div>
@@ -2034,7 +2106,7 @@
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfAiTool !== 'off' ? `${selfAiActiveLabel}에게 말하기` : '메모') : '메시지'}
+          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfAiTool === 'agy' && selfAgyConvId ? `agy(${selfAgyConvId.slice(0, 8)})에게 말하기` : selfAiTool !== 'off' ? `${selfAiActiveLabel}에게 말하기` : '메모') : '메시지'}
           class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 

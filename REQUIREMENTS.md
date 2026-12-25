@@ -1,4 +1,4 @@
-# GroundTalk v3.39.0 — 요구사항 정본 (`REQUIREMENTS.md`)
+# GroundTalk v3.40.0 — 요구사항 정본 (`REQUIREMENTS.md`)
 
 1. **GTALK-01 · Ground Studio 동일 고정 커튼(Stationary Curtain) 120Hz `Ruckig+acados` WASM 5:5 일체형 상승 커튼 & 멀티라인 자동 확장 입력창 & 70ms 네이티브 터보 사진함 & 미리보기 후 수동 전송**: 상단 사진·파일·화상 레이어(`z-20`, GPU `clip-path`)와 하단 일체형 상승 대화 커튼(`gt-curtain-lip`, `20px` 상단 라운드)이 별도 스플릿터 바 없이 자연스럽게 연결되며, 드래그 중 말풍선 이동량 **`0.000 px`**를 보장한다. 하단 입력창은 1줄(`38px`)에서 시작해 줄이 넘어가면 **최대 5줄(`148px`)까지 실시간 자동 확장**(`syncComposerHeight`)되고 전송 즉시 1줄로 복귀한다. `+` 버튼은 `0ms onpointerdown`으로 권한 0개의 Android 13+ 네이티브 **`MediaStore.ACTION_PICK_IMAGES`** 사진함을 `Intent.createChooser` 없이 즉시 호출하고, 백그라운드 하드웨어 `ImageDecoder` 서브샘플링+단일 패스 WebP로 압축해 입력창 위 썸네일 트레이(`×` 취소 · 수동 `전송(↑)`)에 올린다. 배경 길게 누르기→배경 변경, 메시지 길게 누르기→`[복사] · [글꼴]` 직접 조작을 지원한다.
 11. **GTALK-11 · TCP식 정직한 전송·수신·읽음 상태 (`전송중… → 전송됨 / 전송실패·재전송 → ✓ 수신 → ✓✓ 읽음`) & 서버 재기동 커서 자가복구 & 방별 직렬 Ratchet 큐**:
@@ -22,3 +22,9 @@
 12. **GTALK-12 · 터미널 화면 완전 삭제 · 무표시 내장 런타임 & 1탭 직결 AI 톡 (`v3.39.0`, `GT-41`)**:
    - **가시 터미널 UI 영구 제거**: 상단 3번째 터미널 창(`SelfTerminalStage.svelte`)·검정 콘솔 출력·경로 표시(`bash · ~/notes`, `~/notes/notepad.md`, `~/notes/commands.md`)·`commands.md` 탭을 화면에서 완전 제거한다. 상단 스와이프는 전 대화방 동일하게 `사진/파일 ↔ 메모장` 2면만 유지하며, 메모장은 순수 `메모장` + 길게 누르기 `복사 · 줄 복사 · 붙여넣기`만 제공한다.
    - **무표시 내장(Headless) 실행 + 1탭 AI 직결 톡 (`SelfAiControlBar.svelte`)**: 내장 Linux/AI 브리지(`EmbeddedRuntimeManager`·`GroundTalkPtyShell`)는 백그라운드에 조용히 유지하고, `내 메모` 상단 헤더의 단일 `AI` 버튼 1탭만으로 `agy` / `Gemini` / `Claude` / `OpenAI` / `통합`을 즉시 켜고 끄며(`새 대화` · `이어하기` 저장 세션 1탭 재개 · `중단` · `API 키` 포함), 모든 대화·중간 진행 과정·스트리밍 답변을 순수 톡 말풍선으로만 주고받는다.
+13. **GTALK-13 · 일반 대화 동일 말풍선 · 명시적 세션 ID 대화 주체 바인딩 · 메모장 자동 명령어 준비 · 사진 진행 흐름 요약 & `agent_groundtalk.md` (`v3.40.0`, `GT-42`)**:
+   - **일반 대화방과 동일한 말풍선 형식 (`ChatPane.svelte`)**: `내 메모`의 별도 노션 박스 카드를 제거하고 일반 대화방과 **100% 동일한 좌/우 말풍선 형식**(`나` = 우측 `gt-bubble-me`, `AI` = 좌측 `gt-bubble-peer` + 발신자 라벨)으로 통일한다(체크박스·링크·번역·길게 누르기 복사/글꼴/삭제 유지).
+   - **세션 ID 명시적 노출 & 톡 주체 자동 바인딩 (`ChatPane.svelte` · `SelfAiControlBar.svelte` · `GroundTalkPtyShell.kt`)**: 대화를 시작/재개하면 발급된 세션 ID가 즉시 **이 톡의 대화 주체**가 되어 헤더(`ID <8자>` 복사 배지)·AI 바(`대화 주체 ID`)·말풍선 발신자(`agy · <8자 ID>`)·입력창에 명시적으로 표시되며, `이어하기` 시 현재 세션 ID를 자동으로 반영해 이어간다.
+   - **매 세션 종료 대비 메모장 자동 명령어 준비 (`talk_ai_orchestrator.ts` · `SelfNotepadStage.svelte`)**: 새 대화 시작·세션 ID 발급·이어하기 시마다 사용자가 언제든 종료할 수 있다는 가정하에, 상단 메모장 상단 블록에 다음 실행/이어하기 명령어(`--resume <ID>`, `--new-session`, `--list`, `agy off`)를 자동 준비한다(사용자 개인 메모는 100% 보존).
+   - **진행사항 사진 흐름 요약 (`render_ai_flow_summary.ts` · `talk_store.svelte.ts`)**: AI 작업 완료 시 `[요청 → 단계별 진행 흐름 → 핵심 요약 결과 → 이어하기 ID]`를 고대비 흐름도 이미지(WebP)로 렌더링해 상단 사진함(`PhotoBgStage`)에 자동 저장한다(`사진요약` ON/OFF 및 수동 `요약저장` 지원).
+   - **GroundTalk 전용 헌법 (`agent_groundtalk.md`)**: 루트 `AGENTS.md`를 복사하여 `agent_groundtalk.md`(루트 및 `GroundTalk/`)를 생성하고 `talk_agy_session.mjs` 환경에 연결한다.
