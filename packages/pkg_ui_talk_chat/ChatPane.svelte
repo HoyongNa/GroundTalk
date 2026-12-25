@@ -17,29 +17,23 @@
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import SelfNotepadStage from '../pkg_ui_talk_stage/SelfNotepadStage.svelte';
-  import SelfAiControlBar from '../pkg_ui_talk_stage/SelfAiControlBar.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
-    copyTextReliable,
     execPtyCommandWithResponse,
     extractShellCommands,
     getNativePtyBridge,
-    invokeSingleAiProvider,
     extractAgyResumeId,
     isAgyIndependentCommand,
     isAgyLaunchCommand,
     isAgyListCommand,
+    isShellCommandText,
     listAgySessionsBridge,
-    loadAiKeyVault,
     loadSavedAgyConvId,
     normalizeShellCommand,
     runAgyAutoBridge,
     runAgyIndependentBridge,
     saveAgyConvId,
-    type AgySessionItem,
-    type AiKeyVault,
-    type AiToolId,
   } from '../pkg_ui_talk_stage/talk_ai_orchestrator';
 
   interface Props { onBack: () => void; }
@@ -101,46 +95,21 @@
   );
   type TopPaneId = 'media' | 'notepad';
   let showLiveMatrix = $state(false);
-  let showAiBar = $state(false);
   let topPane = $state<TopPaneId>('media');
-  let selfAiTool = $state<AiToolId>('off');
-  let selfAgyOnline = $state(false);
-  let selfAgyAutoConnected = $state(false);
+  let selfAiConnected = $state(false);
   let selfAgyMode = $state<'off' | 'independent' | 'shared'>('off');
   let selfAgyConvId = $state('');
-  let prevAgyConvId = $state('');
-  let selfAgySessions = $state<AgySessionItem[]>([]);
-  let loadingAgySessions = $state(false);
   let selfAiBusy = $state(false);
-  let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
   let mouseSwipeStart: { x: number; y: number } | null = null;
   let touchSwipeStart: { x: number; y: number; fired: boolean } | null = null;
-
-  let selfAiActiveLabel = $derived.by(() => {
-    if (selfAiTool === 'agy') return 'agy';
-    if (selfAiTool === 'gemini') return 'Gemini';
-    if (selfAiTool === 'claude') return 'Claude';
-    if (selfAiTool === 'openai') return 'OpenAI';
-    return 'AI';
-  });
 
   function bindActiveAgyConvId(nextId: string, roomIdOverride?: string) {
     const clean = String(nextId || '').trim();
     const rid = roomIdOverride || room?.id || '';
-    if (selfAgyConvId && selfAgyConvId !== clean) {
-      prevAgyConvId = selfAgyConvId;
-    }
     selfAgyConvId = clean;
     if (rid) {
       saveAgyConvId(rid, clean);
     }
-  }
-
-  function handleCopyConvId(id: string) {
-    const clean = String(id || '').trim();
-    if (!clean) return;
-    copyTextReliable(clean);
-    talk.showToast(`세션 ID 복사됨: ${clean.slice(0, 8)}`);
   }
 
   function isInsideNoSwipe(target: EventTarget | null): boolean {
@@ -292,26 +261,10 @@
       if (showRoomMenu) { showRoomMenu = false; return true; }
       if (editingName) { editingName = false; return true; }
       if (showEmoticons) { showEmoticons = false; return true; }
-      if (showAiBar) { showAiBar = false; return true; }
       if (talk.inviteTargetRoomId) { talk.cancelRoomInvite(); return true; }
       return false;
     };
-    const probeAgy = (autoAttach = false) => {
-      const n = getNativePtyBridge();
-      const online = Boolean(n?.agyBridgeProbe?.());
-      selfAgyOnline = online;
-      if (autoAttach && online && isSelfRoom && selfAiTool === 'off') {
-        selfAiTool = 'agy';
-        selfAgyAutoConnected = true;
-        selfAgyMode = 'independent';
-      }
-    };
-    probeAgy(true);
-    const agyProbeTimer = setInterval(() => {
-      if (isSelfRoom) probeAgy(false);
-    }, 3500);
     return () => {
-      clearInterval(agyProbeTimer);
       talk.chatBackHandler = null;
       cancelBottomBgPress();
       cancelMsgPress();
@@ -358,7 +311,6 @@
     msgAction = null;
     showEmoticons = false;
     showLiveMatrix = false;
-    showAiBar = false;
   });
 
   function openBgSheet(slot: 'top' | 'bottom') {
@@ -530,16 +482,14 @@
     if (txt) {
       if (isSelfRoom) {
         const lower = txt.toLowerCase();
-        // Clean Terminal-Free Talk Routing:
-        // 1. Explicit `agy off` / `agy --list` / `agy ...` launch or `!cmd` headless run
-        // 2. Active AI mode -> every Talk message goes straight to the selected AI!
-        // 3. AI OFF -> clean personal memo (or 1-word AI activator `gemini`/`claude`/`openai`)
-        if (lower === 'agy off' || isAgyListCommand(txt) || isAgyLaunchCommand(txt) || txt.startsWith('!')) {
+        // Ultra-Simple Routing:
+        // 1. Explicit AI/terminal commands (`agy ...`, `agy off`, `!cmd`) or shell command when AI off -> run cleanly
+        // 2. When AI is connected -> talk naturally like chatting with a person!
+        // 3. Otherwise -> clean personal memo!
+        if (lower === 'agy off' || isAgyListCommand(txt) || isAgyLaunchCommand(txt) || txt.startsWith('!') || (!selfAiConnected && isShellCommandText(txt))) {
           await executeSelfMemoCommand(txt, room.id);
-        } else if (selfAiTool !== 'off' || selfAgyAutoConnected) {
+        } else if (selfAiConnected) {
           await submitSelfAiMessage(txt, room.id);
-        } else if (lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
-          await selectSelfAiTool(lower === 'codex' ? 'openai' : (lower as AiToolId));
         } else {
           await talk.sendMessage(txt, room.id);
           getNativePtyBridge()?.notesAppendMemoLog?.('me', txt);
@@ -550,120 +500,16 @@
     }
   }
 
-  async function selectSelfAiTool(tool: AiToolId) {
-    if (tool === 'off') {
-      selfAiTool = 'off';
-      selfAgyAutoConnected = false;
-      selfAgyMode = 'off';
-      talk.showToast('AI 꺼짐 · 일반 메모 모드');
-      return;
-    }
-    if (tool === 'agy') {
-      selfAiTool = 'agy';
-      selfAgyMode = 'independent';
-      selfAiBusy = true;
-      try {
-        const res = await runAgyIndependentBridge('agy --mode auto --new-session', true, !selfAgyConvId, undefined, selfAgyConvId);
-        selfAgyOnline = res.connected;
-        if (res.connected) {
-          selfAgyAutoConnected = true;
-          if (res.conversationId) {
-            bindActiveAgyConvId(res.conversationId);
-          }
-          talk.showToast(selfAgyConvId ? `agy 연결됨 (${selfAgyConvId.slice(0, 8)})` : 'agy 켜짐 · 바로 대화하세요');
-        } else {
-          selfAgyAutoConnected = false;
-          talk.showToast('로컬 agy 미연결 · 다른 AI 또는 키 설정을 확인하세요', 2600);
-        }
-      } finally {
-        selfAiBusy = false;
-      }
-      return;
-    }
-    selfAiTool = tool;
-    selfAgyAutoConnected = false;
-    const label = tool === 'orchestrate' ? 'AI 통합' : tool === 'gemini' ? 'Gemini' : tool === 'claude' ? 'Claude' : 'OpenAI';
-    talk.showToast(`${label} 켜짐 · 바로 대화하세요`);
-  }
-
-  async function handleHeaderAiTap() {
-    if (selfAiTool === 'off') {
-      const online = Boolean(getNativePtyBridge()?.agyBridgeProbe?.());
-      selfAgyOnline = online;
-      if (online) {
-        await selectSelfAiTool('agy');
-      } else if (selfAiVault.geminiKey) {
-        await selectSelfAiTool('gemini');
-      } else if (selfAiVault.claudeKey) {
-        await selectSelfAiTool('claude');
-      } else if (selfAiVault.openaiKey) {
-        await selectSelfAiTool('openai');
-      } else {
-        showAiBar = true;
-      }
-    } else {
-      showAiBar = !showAiBar;
-    }
-  }
-
-  async function startFreshAgySession() {
-    if (selfAgyConvId) prevAgyConvId = selfAgyConvId;
-    bindActiveAgyConvId('');
-    selfAiTool = 'agy';
-    selfAgyMode = 'independent';
-    selfAiBusy = true;
-    try {
-      const res = await runAgyIndependentBridge('agy --mode auto --new-session', true, true, undefined, '');
-      selfAgyOnline = res.connected;
-      if (res.connected) {
-        selfAgyAutoConnected = true;
-        if (res.conversationId) bindActiveAgyConvId(res.conversationId);
-        talk.showToast('새 agy 대화 시작');
-      }
-    } finally {
-      selfAiBusy = false;
-    }
-  }
-
-  async function loadSavedAgySessions() {
-    loadingAgySessions = true;
-    try {
-      const lr = await listAgySessionsBridge();
-      if (lr.ok) {
-        selfAgySessions = lr.sessions || [];
-        if (lr.activeConversationId && !selfAgyConvId) {
-          bindActiveAgyConvId(lr.activeConversationId);
-        }
-      } else {
-        selfAgySessions = [];
-      }
-    } finally {
-      loadingAgySessions = false;
-    }
-  }
-
-  async function resumeSavedAgySession(id: string, title: string) {
-    bindActiveAgyConvId(id);
-    selfAiTool = 'agy';
-    selfAgyMode = 'independent';
-    selfAiBusy = true;
-    try {
-      const res = await runAgyIndependentBridge(`agy --resume ${id}`, true, false, undefined, id);
-      selfAgyOnline = res.connected;
-      if (res.connected) {
-        selfAgyAutoConnected = true;
-        if (res.conversationId) bindActiveAgyConvId(res.conversationId);
-        talk.showToast(`이어하기 (${id.slice(0, 8)}): ${(title || '세션').slice(0, 18)}`);
-      }
-    } finally {
-      selfAiBusy = false;
-    }
-  }
-
   function stopRunningAi() {
     getNativePtyBridge()?.agyBridgeCtrlC?.();
-    selfAiBusy = false;
-    talk.showToast('AI 실행 중단 요청됨');
+    if (selfAiBusy) {
+      selfAiBusy = false;
+      talk.showToast('작업 중단 요청됨');
+    } else {
+      selfAiConnected = false;
+      selfAgyMode = 'off';
+      talk.showToast('AI 연결 해제됨');
+    }
   }
 
   async function executeSelfMemoCommand(cmdRaw: string, roomId: string) {
@@ -671,10 +517,10 @@
     const lower = clean.toLowerCase();
 
     if (lower === 'agy off') {
-      selfAgyAutoConnected = false;
+      selfAiConnected = false;
       selfAgyMode = 'off';
-      selfAiTool = 'off';
-      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, 'AI를 껐습니다. 이제 일반 메모 모드로 동작합니다.', 'agy', true);
+      selfAiBusy = false;
+      talk.upsertSelfStreamMessage(roomId, `ai_off_${Date.now()}`, 'AI 연결을 종료했습니다.', 'AI', true);
       return;
     }
 
@@ -682,8 +528,7 @@
       selfAiBusy = true;
       try {
         const lr = await listAgySessionsBridge();
-        if (lr.sessions) selfAgySessions = lr.sessions;
-        talk.upsertSelfStreamMessage(roomId, `agy_list_${Date.now()}`, lr.text, 'agy', true);
+        talk.upsertSelfStreamMessage(roomId, `ai_list_${Date.now()}`, lr.text, 'AI', true);
       } finally {
         selfAiBusy = false;
       }
@@ -698,28 +543,26 @@
         const res = wantsIndependent
           ? await runAgyIndependentBridge(clean, true, !resumeId, undefined, resumeId)
           : await runAgyAutoBridge(clean, true);
-        selfAgyOnline = res.connected;
         if (res.connected) {
-          selfAgyAutoConnected = true;
+          selfAiConnected = true;
           selfAgyMode = wantsIndependent ? 'independent' : 'shared';
-          selfAiTool = 'agy';
           if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
           else if (resumeId) bindActiveAgyConvId(resumeId, roomId);
         }
-        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, 'agy', true);
+        talk.upsertSelfStreamMessage(roomId, `ai_boot_${Date.now()}`, res.text, 'AI', true);
       } finally {
         selfAiBusy = false;
       }
       return;
     }
 
-    // Headless built-in shell execution (explicit `!cmd` or `실행` button on AI snippet)
+    // Simple built-in Linux terminal execution (from Notepad Enter or chat)
     await talk.sendMessage(`$ ${clean}`, roomId);
     getNativePtyBridge()?.notesAppendMemoLog?.('cmd', `$ ${clean}`);
     selfAiBusy = true;
     try {
       const res = await execPtyCommandWithResponse(clean);
-      await talk.sendMessage(res.output, roomId);
+      talk.upsertSelfStreamMessage(roomId, `sh_${Date.now()}`, res.output, '터미널', true);
       getNativePtyBridge()?.notesAppendMemoLog?.('out', res.output);
     } finally {
       selfAiBusy = false;
@@ -752,58 +595,51 @@
 
     selfAiBusy = true;
     try {
-      const activeTarget: AiToolId = (selfAiTool === 'off' && selfAgyAutoConnected) ? 'agy' : selfAiTool;
-      if (activeTarget === 'agy') {
-        const useIndependent = selfAgyMode !== 'shared';
-        const replyMsgId = `agy_msg_${Date.now()}`;
-        let currentStatus = '생각 중...';
-        let lastElapsed = 0;
-        let streamedAnswer = '';
-        const scrollDown = () => {
-          tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
-        };
-        const renderLive = () => {
-          if (streamedAnswer) return streamedAnswer;
-          const tTag = lastElapsed >= 1 ? ` (${Math.round(lastElapsed)}s)` : '';
-          return `${currentStatus}${tTag}`;
-        };
-        talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'agy', false);
-        scrollDown();
-        const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
-          if (st.conversationId && st.conversationId !== selfAgyConvId) {
-            bindActiveAgyConvId(st.conversationId, roomId);
-          }
-          if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
-          if (st.kind === 'partial' && st.partialText) {
-            streamedAnswer = st.partialText;
-            talk.upsertSelfStreamMessage(roomId, replyMsgId, streamedAnswer, 'agy', false);
-            scrollDown();
-            return;
-          }
-          if (st.label) {
-            currentStatus = st.label.replace(/^●\s*/, '');
-            if (!streamedAnswer) {
-              talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'agy', false);
-              scrollDown();
-            }
-          }
-        };
-        const res = useIndependent
-          ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep, selfAgyConvId)
-          : await runAgyAutoBridge(effectivePrompt, false, onStep);
-        selfAgyOnline = res.connected;
-        if (res.connected) {
-          selfAgyAutoConnected = true;
-          if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
-          if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
+      const useIndependent = selfAgyMode !== 'shared';
+      const replyMsgId = `ai_msg_${Date.now()}`;
+      let currentStatus = '생각 중...';
+      let lastElapsed = 0;
+      let streamedAnswer = '';
+      const scrollDown = () => {
+        tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
+      };
+      const renderLive = () => {
+        if (streamedAnswer) return streamedAnswer;
+        const tTag = lastElapsed >= 1 ? ` (${Math.round(lastElapsed)}s)` : '';
+        return `${currentStatus}${tTag}`;
+      };
+      talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+      scrollDown();
+      const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
+        if (st.conversationId && st.conversationId !== selfAgyConvId) {
+          bindActiveAgyConvId(st.conversationId, roomId);
         }
-        talk.upsertSelfStreamMessage(roomId, replyMsgId, res.text || streamedAnswer || '(응답 없음)', 'agy', true);
-        scrollDown();
-        getNativePtyBridge()?.notesAppendMemoLog?.('agy', res.text);
-      } else if (activeTarget !== 'off') {
-        const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
-        talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, res.text, res.label, true);
+        if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
+        if (st.kind === 'partial' && st.partialText) {
+          streamedAnswer = st.partialText;
+          talk.upsertSelfStreamMessage(roomId, replyMsgId, streamedAnswer, 'AI', false);
+          scrollDown();
+          return;
+        }
+        if (st.label) {
+          currentStatus = st.label.replace(/^●\s*/, '');
+          if (!streamedAnswer) {
+            talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+            scrollDown();
+          }
+        }
+      };
+      const res = useIndependent
+        ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep, selfAgyConvId)
+        : await runAgyAutoBridge(effectivePrompt, false, onStep);
+      if (res.connected) {
+        selfAiConnected = true;
+        if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
+        if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
       }
+      talk.upsertSelfStreamMessage(roomId, replyMsgId, res.text || streamedAnswer || '(응답 없음)', 'AI', true);
+      scrollDown();
+      getNativePtyBridge()?.notesAppendMemoLog?.('AI', res.text);
     } finally {
       selfAiBusy = false;
     }
@@ -1046,30 +882,15 @@
 
       {#if !editingName}
         <div class="flex shrink-0 items-center gap-1">
-          {#if !talk.isPcMirrorMode && isSelfRoom}
-            {#if selfAiBusy}
-              <button
-                type="button"
-                onclick={stopRunningAi}
-                class="inline-flex h-8 cursor-pointer items-center rounded-full bg-rose-500 px-2.5 text-[11.5px] font-bold text-white shadow-[0_2px_8px_rgba(244,63,94,0.22)] transition hover:bg-rose-600 active:scale-95"
-              >중단</button>
-            {/if}
+          {#if !talk.isPcMirrorMode && isSelfRoom && (selfAiConnected || selfAiBusy)}
             <button
               type="button"
-              onclick={handleHeaderAiTap}
-              class={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold transition active:scale-95 ${
-                selfAiTool !== 'off'
-                  ? 'bg-sky-600 text-white shadow-[0_2px_8px_rgba(2,132,199,0.26)]'
-                  : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'
-              }`}
-              style={selfAiTool !== 'off' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
-              title="AI 켜기 · 전환"
+              onclick={stopRunningAi}
+              class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-rose-500 px-3 text-[12px] font-bold text-white shadow-[0_2px_8px_rgba(244,63,94,0.22)] transition hover:bg-rose-600 active:scale-95"
+              title="AI 작업 중단"
             >
-              <TalkIcons name={selfAiTool === 'off' ? 'agy' : selfAiTool} size={13} />
-              <span>{selfAiActiveLabel}</span>
-              {#if selfAiBusy}
-                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-white"></span>
-              {/if}
+              {#if selfAiBusy}<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-white"></span>{/if}
+              <span>중단</span>
             </button>
           {/if}
           {#if !talk.isPcMirrorMode && !isSelfRoom}
@@ -1286,26 +1107,6 @@
           {/if}
         {/if}
       </div>
-    {/if}
-
-    {#if !talk.isPcMirrorMode && isSelfRoom}
-      <SelfAiControlBar
-        open={showAiBar}
-        activeTool={selfAiTool}
-        agyOnline={selfAgyOnline}
-        busy={selfAiBusy}
-        sessions={selfAgySessions}
-        activeConvId={selfAgyConvId}
-        loadingSessions={loadingAgySessions}
-        onSelectTool={selectSelfAiTool}
-        onStopAi={stopRunningAi}
-        onNewAgySession={startFreshAgySession}
-        onLoadSessions={loadSavedAgySessions}
-        onResumeSession={resumeSavedAgySession}
-        onCopyConvId={handleCopyConvId}
-        onVaultChange={(v) => { selfAiVault = v; }}
-        onCloseBar={() => { showAiBar = false; }}
-      />
     {/if}
 
     {#if liveBarVisible}

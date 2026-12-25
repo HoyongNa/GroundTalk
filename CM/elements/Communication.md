@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **100** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
 - [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
+  - Revamped cleanly! **`GroundTalk v4.0.0` (`vc 445`)** strips away `561` net lines of UI clutter, fixes why AI wasn't connecting, and makes **My Memo** feel like simply chatting with a person. ### Install GroundTalk `v4.0.0` (`vc 445`, Clean Revamp + Signed OTA) https://github.com/
 - [[Daily/2026-12-25|2026-12-25]] 18:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **내 메모의 톡 했을 때 뜨는 글 형식이 일반 대화와 같게 해주세요. 지금 어머니랑 하고 있는 톡과 다르네요. 형식이.**
   - 빌드 및 42개 요구사항 회귀 게이트 검증을 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
 - [[Daily/2026-12-25|2026-12-25]] 18:42 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **흠.. 지금 하는거 괜찮네요? 상단에 AI돌고 있다. 이건 괜찮네요? 이대로 그냥 가죠~ 당신 아이디어가 좋습니다. 다만 agy이어가기 할 때, 지금 대화하고 있는 세션의 아이디를 자동으로 반영해서 이어가게 해줄 수 있으면 좋겠네요. ID를 명시적으로 볼 수 있으면 좋겠어요. 그냥 대화를 시작하면 이 톡의 대화 주체가 그 아이디가 되면 좋겠어요. 그리고 새로 대화를 시작해도 항상 매 세션마다 유저가 대화를 종료할 수 있다는 가정하에 현재 메모장에 다음 실행하기 **

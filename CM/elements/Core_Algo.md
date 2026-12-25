@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **7** commits · **25** AI moments
+- **Totals**: **7** commits · **26** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
@@ -15,6 +15,8 @@
 - [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
+  - Revamped cleanly! **`GroundTalk v4.0.0` (`vc 445`)** strips away `561` net lines of UI clutter, fixes why AI wasn't connecting, and makes **My Memo** feel like simply chatting with a person. ### Install GroundTalk `v4.0.0` (`vc 445`, Clean Revamp + Signed OTA) https://github.com/
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
   - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**

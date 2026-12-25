@@ -332,16 +332,11 @@ const selfAiBarTxt = fs.existsSync(selfAiBarPath) ? fs.readFileSync(selfAiBarPat
 const selfTermExists = fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfTerminalStage.svelte'));
 const aiOrchTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/talk_ai_orchestrator.ts'), 'utf8');
 const chatSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_chat/ChatPane.svelte'), 'utf8');
-check('GT-30', 'My Memo Headless Built-In Engine + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + Peer-Lang AI Translation + Clean Input',
+check('GT-30', 'My Memo Headless Built-In Engine + Peer-Lang AI Translation + Clean Input',
   ptyCTxt.includes('/dev/ptmx') &&
   ptyKtTxt.includes('GroundTalkPtyShell') &&
   ptyKtTxt.includes('callOfficialAiApi') &&
-  selfAiBarTxt.includes('orchestrate') &&
-  selfAiBarTxt.includes('gemini') &&
-  selfAiBarTxt.includes('claude') &&
-  selfAiBarTxt.includes('openai') &&
   aiOrchTxt.includes('runAiOrchestration') &&
-  chatSvelteTxt.includes('SelfAiControlBar') &&
   !chatSvelteTxt.includes('메모, 할 일(- [ ]), 링크 또는 파일...'));
 const notepadSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfNotepadStage.svelte'), 'utf8');
 check('GT-31', 'Swipeable Top File/Notepad Stage (Default Photo/File, Side-Swipe Clean Notepad + Save to Phone + Last-Opened Pane Memory)',
@@ -365,8 +360,8 @@ check('GT-33', 'Bulletproof Sentinel-Framed Persistent Headless Shell + Full-Hei
   chatSvelteTxt.includes('finishTopSwipe') &&
   chatSvelteTxt.includes('class="absolute inset-0 z-10 overflow-hidden"') &&
   !chatSvelteTxt.includes('title="메모장 · 자주 쓰는 명령어"'));
-check('GT-34', 'Strict AI vs Personal Memo Split in MemoTalk (Zero Accidental Shell Hijack on Normal Memos)',
-  chatSvelteTxt.includes("selfAiTool !== 'off'") &&
+check('GT-34', 'Clean Command vs AI Chat vs Personal Memo Split in MemoTalk',
+  chatSvelteTxt.includes('selfAiConnected') &&
   chatSvelteTxt.includes("txt.startsWith('!')") &&
   !chatSvelteTxt.includes('selfTerminalMode'));
 check('GT-35', 'Ground Studio agy Auto-Mode Live :8760 Bridge Launch & Assistant Reply Polling in GroundTalk',
@@ -377,7 +372,7 @@ check('GT-35', 'Ground Studio agy Auto-Mode Live :8760 Bridge Launch & Assistant
   aiOrchTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
   aiOrchTxt.includes('runAgyAutoBridge') &&
   chatSvelteTxt.includes('isAgyLaunchCommand') &&
-  chatSvelteTxt.includes('selfAgyAutoConnected'));
+  chatSvelteTxt.includes('selfAiConnected'));
 const netSecPath = path.join(ROOT, 'app/src/main/res/xml/network_security_config.xml');
 const netSecTxt = fs.existsSync(netSecPath) ? fs.readFileSync(netSecPath, 'utf8') : '';
 const embRtPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/EmbeddedRuntimeManager.kt');
@@ -409,7 +404,7 @@ check('GT-37', 'Independent agy Auto-Mode Session + Live Intermediate AI Steps E
   storeSvelteTxt.includes('upsertSelfStreamMessage') &&
   chatSvelteTxt.includes('runAgyIndependentBridge') &&
   chatSvelteTxt.includes('upsertSelfStreamMessage'));
-check('GT-38', 'Saved agy Conversation Session Listing & 1-Tap Resume + Zero-Wait Live Streaming Talk Preview & Heartbeat',
+check('GT-38', 'Saved agy Conversation Session Listing & Resume + Zero-Wait Live Streaming Talk Preview & Heartbeat',
   embRtTxt.includes('commands.md') &&
   ptyKtTxt.includes('saveResumeCommandToFile') &&
   ptyKtTxt.includes('listAgyConversationsAsync') &&
@@ -419,7 +414,7 @@ check('GT-38', 'Saved agy Conversation Session Listing & 1-Tap Resume + Zero-Wai
   aiOrchTxt.includes('extractAgyResumeId') &&
   aiOrchTxt.includes('listAgySessionsBridge') &&
   aiOrchTxt.includes('AgySessionItem') &&
-  chatSvelteTxt.includes('resumeSavedAgySession') &&
+  chatSvelteTxt.includes('extractAgyResumeId') &&
   chatSvelteTxt.includes('partialText'));
 check('GT-39', 'Guaranteed Native Android ClipboardManager Copy & Paste Bridge (copyToClipboard + pasteFromClipboard)',
   ktTxt.includes('ClipboardManager') &&
@@ -437,32 +432,35 @@ check('GT-40', 'Minimal Clutter-Free Notepad Header + Long-Press Floating Menu (
   !notepadSvelteTxt.includes('줄 선택') &&
   !notepadSvelteTxt.includes('lineCopyMode') &&
   !notepadSvelteTxt.includes('handleRunCurrentLine'));
-check('GT-41', 'Terminal-Free Headless Built-In AI (ZERO Visible Terminal UI, ZERO Path Display, 1-Tap AI Launch & Direct Talk Chat)',
+check('GT-41', 'Zero Visible Terminal Pane, Zero Path Display, Zero agy Control Bar Clutter',
   !selfTermExists &&
+  !fs.existsSync(selfAiBarPath) &&
   !chatSvelteTxt.includes('SelfTerminalStage') &&
+  !chatSvelteTxt.includes('SelfAiControlBar') &&
   !chatSvelteTxt.includes("topPane === 'terminal'") &&
-  chatSvelteTxt.includes('handleHeaderAiTap') &&
-  chatSvelteTxt.includes('SelfAiControlBar') &&
-  selfAiBarTxt.includes('이어하기') &&
-  selfAiBarTxt.includes('새 대화') &&
   !notepadSvelteTxt.includes('~/notes/') &&
   !notepadSvelteTxt.includes('commands.md') &&
   !jsTxt.includes('bash · ~/notes') &&
   !jsTxt.includes('~/notes/notepad.md') &&
   !jsTxt.includes('~/notes/commands.md'));
-check('GT-42', 'Unified Human Chat Format in My Memo (Right=User, Left=AI) + Clean Floating AI Popover + Non-Destructive Skip-Permissions Notepad + Direct /api/talk-agy/status Probe (v4.0.0 Revamp)',
+check('GT-42', 'Unified Human Chat Format in My Memo (Right=User, Left=AI) + Non-Destructive Skip-Permissions Notepad + Direct /api/talk-agy/status Probe',
   !fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/render_ai_flow_summary.ts')) &&
   ptyKtTxt.includes('/api/talk-agy/status') &&
-  !selfAiBarTxt.includes('사진요약') &&
-  !selfAiBarTxt.includes('대화 주체 ID') &&
-  selfAiBarTxt.includes('fixed right-3 top-14') &&
   notepadSvelteTxt.includes('AGY_AUTO_FRESH_CMD') &&
   notepadSvelteTxt.includes('--dangerously-skip-permissions') &&
   !notepadSvelteTxt.includes('gt:notepad-sync') &&
   !chatSvelteTxt.includes('syncSessionCommandsToNotepad') &&
   !chatSvelteTxt.includes('publishAiFlowSummaryPhoto') &&
-  chatSvelteTxt.includes('probeAgy(true)') &&
   !chatSvelteTxt.includes('{#if isSelfRoom && !sticker}'));
+check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button Only When AI Connected + Notepad-as-Terminal Enter Execution (v4.1.0)',
+  ktTxt.includes('computeBundledAssetSha256') &&
+  ktTxt.includes('clearPendingUpdateStateAndBanner') &&
+  ktTxt.includes('__gtClearUpdateBanner') &&
+  storeSvelteTxt.includes('__gtClearUpdateBanner') &&
+  !chatSvelteTxt.includes('handleHeaderAiTap') &&
+  !chatSvelteTxt.includes('agyProbeTimer') &&
+  chatSvelteTxt.includes('stopRunningAi') &&
+  notepadSvelteTxt.includes('isShellCommandText'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

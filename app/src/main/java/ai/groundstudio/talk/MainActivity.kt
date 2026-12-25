@@ -142,7 +142,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 445
+        private const val CURRENT_APK_VERSION_CODE = 446
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -534,6 +534,42 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         } catch (_: Throwable) {}
     }
 
+    private fun computeBundledAssetSha256(assetRelPath: String): String {
+        return try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            assets.open(assetRelPath.trimStart('/')).use { inp ->
+                val buf = ByteArray(16384)
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun clearPendingUpdateStateAndBanner() {
+        try {
+            val cached = File(File(cacheDir, "share"), "GroundTalk-update.apk")
+            if (cached.exists()) cached.delete()
+            getSharedPreferences("gt_ota_v1", MODE_PRIVATE).edit()
+                .remove("pending_apk_code")
+                .remove("pending_apk_ver")
+                .apply()
+            pendingApkUpdateFile = null
+            pendingApkVersionName = ""
+            pendingApkVersionCode = 0
+            runOnUiThread {
+                if (this::webView.isInitialized) {
+                    webView.evaluateJavascript("window.__gtClearUpdateBanner && window.__gtClearUpdateBanner()", null)
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
     private fun emitPendingUpdateBannerIfNeeded() {
         val f = pendingApkUpdateFile
         val ver = pendingApkVersionName
@@ -542,6 +578,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 if (this::webView.isInitialized) {
                     val safeVer = ver.replace("'", "")
                     webView.evaluateJavascript("window.__gtOnApkUpdateReady && window.__gtOnApkUpdateReady('$safeVer')", null)
+                }
+            }
+        } else {
+            runOnUiThread {
+                if (this::webView.isInitialized) {
+                    webView.evaluateJavascript("window.__gtClearUpdateBanner && window.__gtClearUpdateBanner()", null)
                 }
             }
         }
@@ -652,14 +694,21 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     return@Thread
                 }
 
-                // Tier 1: Silent Instant OTA Web UI Update (Same Origin, Zero APK Reinstall!)
+                // Tier 1: Silent Instant OTA Web UI Update (Skip if bundled APK already matches index.html SHA-256!)
                 val remoteUiHash = json.optString("uiHash", "").trim()
                 val remoteVersion = json.optString("version", "").trim()
+                val remoteApkCode = json.optInt("apkVersionCode", 0)
                 val prefs = getSharedPreferences("gt_ota_v1", MODE_PRIVATE)
                 val localUiHash = try { prefs.getString("ui_hash", "") ?: "" } catch (_: Throwable) { "" }
                 val assetsArr = json.optJSONArray("uiAssets")
                 val assetHashesObj = json.optJSONObject("uiAssetHashes")
-                if (remoteUiHash.isNotEmpty() && remoteUiHash != localUiHash && assetsArr != null && assetsArr.length() > 0) {
+                val remoteIndexSha = assetHashesObj?.optString("index.html", "")?.trim()?.lowercase(Locale.US) ?: ""
+                val bundledIndexSha = if (remoteIndexSha.length == 64) computeBundledAssetSha256("index.html") else ""
+                val alreadyBundledInApk = (bundledIndexSha.length == 64 && bundledIndexSha == remoteIndexSha)
+                if (alreadyBundledInApk) {
+                    prefs.edit().putString("ui_hash", remoteUiHash).putString("ui_ver", remoteVersion).apply()
+                }
+                if (!alreadyBundledInApk && remoteUiHash.isNotEmpty() && remoteUiHash != localUiHash && assetsArr != null && assetsArr.length() > 0) {
                     val stageDir = File(filesDir, "ota_ui_stage")
                     stageDir.deleteRecursively()
                     stageDir.mkdirs()
@@ -720,8 +769,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 }
 
                 // Tier 2: Background Native APK Auto-Download when apkVersionCode > CURRENT_APK_VERSION_CODE
-                val remoteApkCode = json.optInt("apkVersionCode", 0)
                 val remoteApkUrl = json.optString("apkUrl", "").trim()
+                if (remoteApkCode <= CURRENT_APK_VERSION_CODE) {
+                    clearPendingUpdateStateAndBanner()
+                }
                 if (remoteApkCode > CURRENT_APK_VERSION_CODE && remoteApkUrl.startsWith("https://")) {
                     val shareDir = File(cacheDir, "share").apply { mkdirs() }
                     val apkFile = File(shareDir, "GroundTalk-update.apk")

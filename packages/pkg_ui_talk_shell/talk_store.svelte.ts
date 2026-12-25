@@ -2022,9 +2022,15 @@ class GroundTalkStore {
         __gtOnImeState?: (open: boolean) => void;
         __gtOnOtaUpdated?: (ver: string) => void;
         __gtOnApkUpdateReady?: (ver: string) => void;
+        __gtClearUpdateBanner?: () => void;
       };
       w.__gtOnImeState = (open: boolean) => {
         this.imeOpen = Boolean(open);
+      };
+      w.__gtClearUpdateBanner = () => {
+        this.apkUpdateVersion = '';
+        this.apkUpdateUrl = '';
+        this.otaReadyVersion = '';
       };
       w.__gtOnOtaUpdated = (ver: string) => {
         this.otaReadyVersion = ver || '최신';
@@ -2729,6 +2735,7 @@ class GroundTalkStore {
       } else if (remoteCode > 0 && localCode >= remoteCode) {
         this.apkUpdateVersion = '';
         this.apkUpdateUrl = '';
+        this.otaReadyVersion = '';
       }
     } catch {}
   }
@@ -2764,6 +2771,7 @@ class GroundTalkStore {
       return;
     }
     if (this.otaReadyVersion) {
+      this.otaReadyVersion = '';
       if (native?.reloadApp) native.reloadApp();
       else window.location.reload();
     }

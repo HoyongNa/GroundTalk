@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **103** AI moments
+- **Totals**: **59** commits · **104** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
 - [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 19:24 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **The link that appears at the top of the new version should disappear when it is updated, but it will remain there. Please correct this and remove anything related to agy. It's busy. Notepad can also be used as a terminal. It's simple, and when connected to art**
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
+  - Revamped cleanly! **`GroundTalk v4.0.0` (`vc 445`)** strips away `561` net lines of UI clutter, fixes why AI wasn't connecting, and makes **My Memo** feel like simply chatting with a person. ### Install GroundTalk `v4.0.0` (`vc 445`, Clean Revamp + Signed OTA) https://github.com/
 - [[Daily/2026-12-25|2026-12-25]] 18:51 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **독립 agy 작업이 진행 중입니다. 잠시후 확인하세요. 이렇게 뜬게 작업이 끝난걸 의미하는 것 같은데, 이거 답변이 나오도록 해주세요**
   - 요청하신 모든 사항을 **`GroundTalk v3.40.0` (`vc 444`, 커밋 `c5036d1`)**에 반영하고, 빌드·42개 자동 검증 게이트 통과 및 GitHub Actions APK 빌드 푸시까지 완료했습니다. --- ### 반영된 핵심 변경사항 1. **`내 메모` 말풍선을 일반 대화방(어머니 톡)과 100% 동일 형식으로 통일** - [ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
 - [[Daily/2026-12-25|2026-12-25]] 18:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **내 메모의 톡 했을 때 뜨는 글 형식이 일반 대화와 같게 해주세요. 지금 어머니랑 하고 있는 톡과 다르네요. 형식이.**
@@ -108,6 +110,4 @@
   - **`GroundTalk v3.19.0 (vc 423)`** 먼저 완료되어 배포되었습니다 (`326 KB` · `24/24` 게이트 · `:8798` & 터널 `HTTP/2 200` · 앱 상단 자동 업데이트 배너 반영)! * [GroundTalk v3.19.0 APK 바로 다운로드 (326 KB)](https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.19.0-android.apk) **`Ground Studi
 - [[Daily/2026-12-24|2026-12-24]] 13:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에서 써봤는데, 번역이 안되네요?**
   - **`GroundTalk v3.18.2`** 수정 및 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 원인 및 수정 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts#L2732-L2851), [ChatPane.svelte](file:///da
-- [[Daily/2026-12-24|2026-12-24]] 13:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에도 제가 한국어로 쓰면 다른 나라 언어로 변환되도록 할 수 있도록 해주시죠? 혼자 여행갈 때 필요할 수도 있잖아요. 그리고 빠르고 정확할 수록 좋아요**
-  - **`GroundTalk v3.18.1`** **`내 메모` 해외여행용 자동 번역 + 원어민 발음 듣기 + 듀얼 번역 엔진 정확도/속도 최적화**를 완료하고 Instant OTA + 서버 재기동(`HTTP/2 200`)까지 배포했습니다. ### 변경 내용 * **`내 메모` 여행 번역 모드** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_cha
 <!-- AUTO-CM-END -->

@@ -7,7 +7,7 @@
     AGY_AUTO_FRESH_CMD,
     copyTextReliable,
     getNativePtyBridge,
-    isAgyLaunchCommand,
+    isShellCommandText,
     pasteTextReliable,
   } from './talk_ai_orchestrator';
 
@@ -215,14 +215,14 @@
     prevNoteText = cur;
     persistCurrent(false);
 
-    // Pressing Enter on an `agy ...` line runs it directly in My Memo
+    // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
     if (isSelfRoom && onRunCommand && cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
       if (caret > 0 && cur[caret - 1] === '\n') {
         const before = cur.slice(0, caret - 1);
         const lastNl = before.lastIndexOf('\n');
         const finishedLine = before.slice(lastNl + 1).trim();
-        if (finishedLine && (isAgyLaunchCommand(finishedLine) || finishedLine.toLowerCase() === 'agy off')) {
+        if (finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
           onRunCommand(finishedLine);
           flashBadge('실행됨');
         }
