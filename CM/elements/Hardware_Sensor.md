@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **36** commits · **39** AI moments
+- **Totals**: **37** commits · **39** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
@@ -40,7 +41,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
-- [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**

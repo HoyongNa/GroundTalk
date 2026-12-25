@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **94** AI moments
+- **Totals**: **52** commits · **95** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 23:08 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **아니요, 지금 방식도 예쁜데, 제 이야기는 세줄 이라는거에요. 한 문장이 위아래로 한줄씩 비어있는 줄이 있어야해요. 본줄은 타이트하게 있구요.**
+  - **`GroundTalk v4.3.3` (무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **본줄 타이트하게 (`18px`) + 연한 미니 줄노트 유지**: `12px` 글꼴에 `18px` 
 - [[Daily/2026-12-25|2026-12-25]] 22:41 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, 좋아요. 이제 메모장에 줄을 표시합시다. 한줄 띄는 식으로 표현한것을 눈에 안띄는 작은 줄노트처럼 표현해주세요.**
   - **`GroundTalk v4.3.2` 메모장 미니 줄노트(Subtle Ruled Notebook) 적용 및 무설치 즉시 UI OTA 배포를 완료했습니다!** ### 변경 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **강제 빈줄(`\n\n`) 제거 → 깔끔한 1줄
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
@@ -109,6 +111,4 @@
   - 정확히 원인을 찾아 **4가지 모두 수정하고 `GroundTalk v3.19.2`로 서버·OTA 즉시 반영**했습니다. --- ### 찾은 원인 (왜 외부로 안 가고 다 `전송`으로만 보였는지) 1. **블라인드 릴레이 재기동 시 `since` 커서 역전 드랍 (가장 결정적 원인)** - 아까 업데이트로 릴레이 서버(`serve_talk_hub.mjs`)를 재기동했을 때 서버 RAM의 메시지 시퀀스(`nextSeq`)가 `0`으로 리셋되었습니다. - 이미 앱을 켜고 계시던 외부 분의 폰이 이전 커
 - [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
   - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
-- [[Daily/2026-12-24|2026-12-24]] 13:59 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아, 그리고 이거 상대방이 읽었는지 않읽었는지 확인할 수 있도록해주세요. 인지적으로 명확하게 카톡은 1이 사라지는 식으로 되어있는데(읽은 사람 수 차감), 저희는 음... 읽었다고 알려주는것도 해줍시다. 누구에게 메시지 보내고 실제로 그 사람이 수신했다는 정보를 노티해주는거죠 TCP처럼요.**
-  - **`GroundTalk v3.19.0 (vc 423)`** 먼저 완료되어 배포되었습니다 (`326 KB` · `24/24` 게이트 · `:8798` & 터널 `HTTP/2 200` · 앱 상단 자동 업데이트 배너 반영)! * [GroundTalk v3.19.0 APK 바로 다운로드 (326 KB)](https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.19.0-android.apk) **`Ground Studi
 <!-- AUTO-CM-END -->

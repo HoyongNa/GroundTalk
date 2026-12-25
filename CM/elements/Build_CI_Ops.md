@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **111** AI moments
+- **Totals**: **59** commits · **112** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
 - [[Daily/2026-12-25|2026-12-25]] 22:15 `e6e4c38` — feat(nfc): GroundTalk v4.3.0 (vc 449) standard NFC Forum Type-4 NDEF dual-stack — installed opens chat, uninstalled beams APK direct over Wi-Fi/5G (ZERO Play Store, GT-46)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 - [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:50 `f93f85d` — GroundTalk v3.18.2: fix Svelte 5 proxy reactivity for live translation in 내 메모 + 번역 중 indicator + direct CORS fallback (23/23 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 23:08 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **아니요, 지금 방식도 예쁜데, 제 이야기는 세줄 이라는거에요. 한 문장이 위아래로 한줄씩 비어있는 줄이 있어야해요. 본줄은 타이트하게 있구요.**
+  - **`GroundTalk v4.3.3` (무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **본줄 타이트하게 (`18px`) + 연한 미니 줄노트 유지**: `12px` 글꼴에 `18px` 
 - [[Daily/2026-12-25|2026-12-25]] 22:41 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, 좋아요. 이제 메모장에 줄을 표시합시다. 한줄 띄는 식으로 표현한것을 눈에 안띄는 작은 줄노트처럼 표현해주세요.**
   - **`GroundTalk v4.3.2` 메모장 미니 줄노트(Subtle Ruled Notebook) 적용 및 무설치 즉시 UI OTA 배포를 완료했습니다!** ### 변경 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **강제 빈줄(`\n\n`) 제거 → 깔끔한 1줄
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
@@ -109,6 +111,4 @@
   - ### 1. Honest Answer to Your 2 Questions 1. **Is TypeScript `0`?** - **TypeScript errors = `0`** (verified with strict `tsc --noEmit` in `GT-27`; our audit caught and fixed **2 strict TS errors** in [talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
 - [[Daily/2026-12-24|2026-12-24]] 17:34 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Proceed to step 3. And the UI is well controlled with acados + ruckig for our touch and any actions by the user, right? Also, you are controlling the UI by converting it to C11, but is GPU rendering optimization considered when rendering something like Svelte?**
   - **Phase 3 + 120Hz GPU Rendering Overhaul (`GroundTalk v3.22.0`, `vc 426`, `333 KB`)** is complete, verified (`26/26` gates), ECDSA-signed, and deployed. [diagram/code] ### Honest 120Hz GPU & `Ruckig+acados` Audit — What We Found & Fixed Checking your question uncovered **5 real b
-- [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**
-  - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
 <!-- AUTO-CM-END -->

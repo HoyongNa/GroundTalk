@@ -461,9 +461,9 @@ check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button 
   !chatSvelteTxt.includes('agyProbeTimer') &&
   chatSvelteTxt.includes('stopRunningAi') &&
   notepadSvelteTxt.includes('isShellCommandText'));
-check('GT-44', 'Tight 18px Subtle Ruled-Notebook Lines + 3-Line Rhythm (1 Blank Ruled Line Above & Below Every Sentence, v4.3.3)',
-  notepadSvelteTxt.includes("join('\\n\\n')") &&
-  notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n' + cur.slice(caret)") &&
+check('GT-44', 'Tight 18px Subtle Ruled-Notebook Lines + Spacious 3-Line Block Per Sentence ([Blank / Content / Blank / Blank], v4.3.4)',
+  notepadSvelteTxt.includes("join('\\n\\n\\n')") &&
+  notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n\\n' + cur.slice(caret)") &&
   notepadSvelteTxt.includes('repeating-linear-gradient') &&
   notepadSvelteTxt.includes('background-attachment: local') &&
   notepadSvelteTxt.includes('leading-[18px]'));

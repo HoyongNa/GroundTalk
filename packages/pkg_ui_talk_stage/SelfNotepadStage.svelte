@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.3.3 — Tight 18px Subtle Ruled Notebook + 1 Empty Ruled Line Above & Below Every Sentence (세줄 리듬)
+  // 1. IN: GroundTalk v4.3.4 — Tight 18px Subtle Ruled Notebook + Spacious 3-Line Block Per Sentence (빈줄 / 내용 / 빈줄 / 빈줄)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
@@ -33,10 +33,11 @@
     'agy off',
   ];
 
-  // 3-line notebook rhythm: 1 empty ruled line above & below every sentence, tight 18px wrapped body lines
-  const INITIAL_SELF_NOTE = `\n${SEED_COMMANDS.join('\n\n')}\n`;
+  // Spacious 3-line block per sentence: [Line 1: blank, Line 2: content, Line 3: blank, Line 4: blank, Line 5: next content...]
+  const INITIAL_SELF_NOTE = `\n${SEED_COMMANDS.join('\n\n\n')}\n`;
   const LEGACY_SINGLE_SPACED_SEED = SEED_COMMANDS.join('\n');
   const LEGACY_DOUBLE_SPACED_SEED = SEED_COMMANDS.join('\n\n');
+  const LEGACY_V433_SEED = `\n${SEED_COMMANDS.join('\n\n')}\n`;
 
   let noteText = $state('');
   let prevNoteText = '';
@@ -66,13 +67,14 @@
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
       let chosen = local.trim() ? local : disk;
-      // Upgrade untouched legacy seeds cleanly to 3-line ruled spacing without touching user memos
+      // Upgrade untouched legacy seeds cleanly to 3-line block spacing without touching user memos
       if (
         isSelfRoom &&
         (!chosen.trim() ||
           chosen.includes('# GroundTalk AI 실행 명령어') ||
           chosen.trim() === LEGACY_SINGLE_SPACED_SEED ||
-          chosen.trim() === LEGACY_DOUBLE_SPACED_SEED)
+          chosen.trim() === LEGACY_DOUBLE_SPACED_SEED ||
+          chosen === LEGACY_V433_SEED)
       ) {
         chosen = INITIAL_SELF_NOTE;
       }
@@ -223,7 +225,7 @@
     let cur = el.value;
     const prev = prevNoteText;
 
-    // 3-line ruled spacing: finishing any non-empty sentence with Enter leaves 1 empty ruled line before the next sentence!
+    // Spacious 3-line block per sentence: finishing a sentence with Enter inserts 2 empty ruled lines (below current + above next)
     let finishedLine = '';
     if (cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
@@ -233,11 +235,11 @@
         finishedLine = before.slice(lastNl + 1).trim();
         const nextChar = cur[caret] ?? '';
         if (finishedLine.length > 0 && nextChar !== '\n') {
-          cur = cur.slice(0, caret) + '\n' + cur.slice(caret);
+          cur = cur.slice(0, caret) + '\n\n' + cur.slice(caret);
           noteText = cur;
           prevNoteText = cur;
           persistCurrent(false);
-          const nextPos = caret + 1;
+          const nextPos = caret + 2;
           await tick();
           try { el.setSelectionRange(nextPos, nextPos); } catch {}
         } else {
