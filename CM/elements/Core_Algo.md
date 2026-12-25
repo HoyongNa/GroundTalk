@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **7** commits · **26** AI moments
+- **Totals**: **6** commits · **26** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
@@ -12,7 +12,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
-- [[Daily/2026-12-23|2026-12-23]] 03:10 `7c89a73` — GroundTalk v3.2.4: keep soft keyboard continuously open after sending messages (KakaoTalk/LINE parity)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **

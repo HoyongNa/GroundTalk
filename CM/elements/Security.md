@@ -6,6 +6,7 @@
 - **Totals**: **51** commits · **91** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:48 `3f3b948` — GroundTalk v3.16.0: GTL.2. military-grade live E2E (PFS session keys, hidden senderId, fixed-bucket padding, 64-frame replay bitmap, strict local-first LAN zero-relay) + map-free pure GPS coordinates (20/20 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
+  - **Fixed & Verified Live (`GroundTalk v4.2.1`, `vc 448`)!** Chat rooms open normally again. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.1-android.apk ### Root Cause & Fix [diagram/code] - **Removed all 4 dead references** in [ChatPane.svelte](fi
 - [[Daily/2026-12-25|2026-12-25]] 21:40 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Well... the update doesn't work. What should I do with this?**
   - Fixed live! Both in-app auto-update and OTA now pass cryptographic verification (`LIVE VERIFY OK`). ### Why It Failed [diagram/code] 1. **Stale `otaSig` field**: [MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/grounds
 - [[Daily/2026-12-25|2026-12-25]] 21:26 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **And let's put Hyukin on the notepad. Basically, let's write 3 lines. It takes 3 lines to express 1 sentence, with a single line space. Unconditionally. Instead of forming lines one after another, let's leave one line empty and move on to the next line. Please **

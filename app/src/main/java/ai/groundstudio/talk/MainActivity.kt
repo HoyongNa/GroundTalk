@@ -27,6 +27,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
+import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.cardemulation.CardEmulation
@@ -189,6 +190,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private var bleMesh: GroundTalkBleMesh? = null
     private var lanDirect: GroundTalkLanDirect? = null
     private var ptyShell: GroundTalkPtyShell? = null
+    private var nfcApkServer: GroundTalkNfcApkServer? = null
+    @Volatile private var pendingNfcPairToken: String? = null
+    @Volatile private var pendingNfcPairCommit: String = ""
     private var perfHintSession: Any? = null
     private var peakRefreshHz: Float = 60f
 
@@ -236,6 +240,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
         extractDeepLinkPcCode(intent)
         extractOpenRoomIntent(intent)
+        extractNfcPairIntent(intent)
+        nfcApkServer = GroundTalkNfcApkServer(applicationContext)
         purgeStaleOtaOnApkUpgrade()
         ensureMessageNotificationChannel()
         val (sharedBle, sharedLan) = GroundTalkBgService.ensureMeshEngines(applicationContext)
@@ -426,6 +432,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     super.onPageFinished(view, url)
                     deliverPendingPcCode()
                     deliverPendingOpenRoom()
+                    deliverPendingNfcPair()
                     emitPendingUpdateBannerIfNeeded()
                     bleMesh?.let { m ->
                         emitBleNearbyToJs(m.getNearbyRoomIds())
@@ -838,6 +845,55 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         deliverPendingPcCode()
         extractOpenRoomIntent(intent)
         deliverPendingOpenRoom()
+        extractNfcPairIntent(intent)
+        deliverPendingNfcPair()
+    }
+
+    private fun extractNfcPairIntent(intent: Intent?) {
+        if (intent == null) return
+        var uri: Uri? = intent.data
+        if (uri == null && NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action) {
+            try {
+                @Suppress("DEPRECATION")
+                val rawMsgs = intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)
+                if (rawMsgs != null && rawMsgs.isNotEmpty()) {
+                    val msg = rawMsgs[0] as? NdefMessage
+                    val rec = msg?.records?.firstOrNull()
+                    uri = rec?.toUri()
+                }
+            } catch (_: Throwable) {}
+        }
+        val u = uri ?: return
+        val scheme = (u.scheme ?: "").lowercase(Locale.US)
+        val host = (u.host ?: "").lowercase(Locale.US)
+        val path = u.path ?: ""
+        val isPairUri = (scheme == "gtalk" && host == "pair") ||
+            (scheme == "http" && path.startsWith("/gt")) ||
+            (scheme == "https" && host == "hoyongna.github.io" && path.startsWith("/talk/install"))
+        if (!isPairUri) return
+        val tok = (u.getQueryParameter("p") ?: "").filter { it.isLetterOrDigit() }.take(6)
+        val commit = (u.getQueryParameter("c") ?: "").filter { it.isLetterOrDigit() }.take(8).lowercase(Locale.US)
+        if (tok.length == 6) {
+            pendingNfcPairToken = tok
+            pendingNfcPairCommit = if (commit.length == 8) commit else ""
+        }
+    }
+
+    private fun deliverPendingNfcPair() {
+        val tok = pendingNfcPairToken ?: return
+        if (!this::webView.isInitialized) return
+        val commit = pendingNfcPairCommit
+        pendingNfcPairToken = null
+        pendingNfcPairCommit = ""
+        val qTok = JSONObject.quote(tok)
+        val qCommit = JSONObject.quote(commit)
+        // Delay slightly on cold start so Svelte talk store & __gtOnNativeNfcCode finish hydrating
+        mainHandler.postDelayed({
+            if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
+                webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                webView.evaluateJavascript("window.__gtOnNativeNfcCode && window.__gtOnNativeNfcCode($qTok, $qCommit)", null)
+            }
+        }, 380L)
     }
 
     private fun extractOpenRoomIntent(intent: Intent?) {
@@ -1409,6 +1465,22 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         try { adapter.disableReaderMode(this) } catch (_: Throwable) {}
         currentSubMode = "host"
         GroundTalkHceService.activeToken = token
+        // Always arm standard NFC Forum Type-4 NDEF URL so:
+        //  - Peer phone WITH GroundTalk installed (even closed!) -> opens GroundTalk chat room!
+        //  - Peer phone WITHOUT GroundTalk -> opens Wi-Fi direct APK installer (or HTTPS fallback)!
+        val srv = nfcApkServer ?: GroundTalkNfcApkServer(applicationContext).also { nfcApkServer = it }
+        val (ndefUrl, _) = srv.buildNdefUrl(token, GroundTalkHceService.activePubCommit)
+        GroundTalkHceService.activeNdefUrl = ndefUrl
+        GroundTalkHceService.onNdefServed = {
+            runOnUiThread {
+                val servedTok = token
+                if (this::webView.isInitialized && !isFinishing && !isDestroyed) {
+                    webView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    val qTok = JSONObject.quote(servedTok)
+                    webView.evaluateJavascript("window.__gtOnNativeNfcNdefServed && window.__gtOnNativeNfcNdefServed($qTok)", null)
+                }
+            }
+        }
         GroundTalkHceService.onTokenServed = {
             runOnUiThread {
                 if (!nfcLockedHandled) {
@@ -1433,7 +1505,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private fun enterReaderPhase() {
         val adapter = nfcAdapter ?: return
         GroundTalkHceService.activeToken = ""
+        GroundTalkHceService.activeNdefUrl = ""
         GroundTalkHceService.onTokenServed = null
+        GroundTalkHceService.onNdefServed = null
         try { cardEmulation?.unsetPreferredService(this) } catch (_: Throwable) {}
         currentSubMode = "reader"
         val extras = Bundle().apply {
@@ -1458,7 +1532,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         currentSubMode = "idle"
         mainHandler.removeCallbacks(autoFlipRunnable)
         GroundTalkHceService.activeToken = ""
+        GroundTalkHceService.activeNdefUrl = ""
         GroundTalkHceService.onTokenServed = null
+        GroundTalkHceService.onNdefServed = null
         try { nfcAdapter?.disableReaderMode(this) } catch (_: Throwable) {}
         try { cardEmulation?.unsetPreferredService(this) } catch (_: Throwable) {}
     }
@@ -1763,6 +1839,8 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     override fun onDestroy() {
+        nfcApkServer?.stop()
+        nfcApkServer = null
         applyVoiceAudioModeInternal("off")
         stopVoiceTrackInternal()
         // Detach UI callbacks ONLY — keep GroundTalkBgService + BLE/LAN auto-discovery mesh alive 24/7!
@@ -2029,6 +2107,29 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         fun setNfcPubCommit(hex8: String?) {
             val clean = (hex8 ?: "").filter { it.isLetterOrDigit() }.lowercase(Locale.US)
             GroundTalkHceService.activePubCommit = if (clean.length == 8) clean else ""
+        }
+
+        @JavascriptInterface
+        fun startNfcApkBeam(token: String?): String {
+            val clean = (token ?: "").filter { it.isLetterOrDigit() }.take(6)
+            val adapter = nfcAdapter
+            if (adapter == null || !adapter.isEnabled) {
+                return JSONObject().put("ok", false).put("error", "nfc_disabled").toString()
+            }
+            val srv = nfcApkServer ?: GroundTalkNfcApkServer(applicationContext).also { nfcApkServer = it }
+            val (ndefUrl, mode) = srv.buildNdefUrl(clean, GroundTalkHceService.activePubCommit)
+            runOnUiThread {
+                stopAllNfcModes()
+                nfcLockedHandled = false
+                autoFlipActive = false
+                autoFlipToken = clean
+                enterHostPhase(clean)
+            }
+            return JSONObject()
+                .put("ok", true)
+                .put("mode", mode)
+                .put("url", ndefUrl)
+                .toString()
         }
 
         @JavascriptInterface

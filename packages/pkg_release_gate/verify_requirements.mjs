@@ -480,6 +480,25 @@ check('GT-45', 'Zero Undeclared Runtime Symbols in Built JS Bundle (ChatPane Ref
   !chatSvelteTxt.includes('handleCopyConvId'),
   foundDead.length ? `found dead symbols: ${foundDead.join(',')}` : '0 dead symbols');
 
+const hceKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkHceService.kt'), 'utf8');
+const apkSrvPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkNfcApkServer.kt');
+const apkSrvTxt = fs.existsSync(apkSrvPath) ? fs.readFileSync(apkSrvPath, 'utf8') : '';
+const apduXmlTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/res/xml/apduservice.xml'), 'utf8');
+check('GT-46', 'Standard NFC Forum Type-4 NDEF Dual-Stack HCE (Installed -> Open Chat Room / Uninstalled -> Instant Local Wi-Fi Direct APK Install, ZERO Play Store, v4.3.0)',
+  apduXmlTxt.includes('F04754414C4B01') &&
+  apduXmlTxt.includes('D2760000850101') &&
+  hceKtTxt.includes('buildType4NdefUriFile') &&
+  hceKtTxt.includes('activeNdefUrl') &&
+  apkSrvTxt.includes('GroundTalkNfcApkServer') &&
+  apkSrvTxt.includes('sourceDir') &&
+  apkSrvTxt.includes('/GroundTalk.apk') &&
+  manifestTxt.includes('android.nfc.action.NDEF_DISCOVERED') &&
+  manifestTxt.includes('android:pathPrefix="/gt"') &&
+  ktTxt.includes('extractNfcPairIntent') &&
+  ktTxt.includes('startNfcApkBeam') &&
+  storeSvelteTxt.includes('__gtOnNativeNfcNdefServed') &&
+  appShellSrc.includes('NFC로 앱 보내기'));
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

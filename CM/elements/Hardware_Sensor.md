@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **32** commits · **36** AI moments
+- **Totals**: **33** commits · **38** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
@@ -40,6 +41,9 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
+- [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
+  - **네, 가능합니다!** 구글 플레이스토어 없이 **폰 뒷면을 0.2초 맞대는 것만으로** 상대방 폰에 GroundTalk 설치를 바로 띄울 수 있습니다. 다만 NFC 전파 자체의 물리 속도 한계 때문에 **“NFC로 0.1초 연결 + Wi-Fi/링크로 1~2초 APK 전송”** 구조로 동작합니다. --- ### 1. 왜 NFC 전파만으로 APK 파일을 직접 보내지 않나요? - 현재 `GroundTalk-v3.40.0-android.apk` 크기는 약 **19 MB**입니다. - NFC 물리 대역
 - [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**
   - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
 - [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
@@ -106,8 +110,4 @@
   - **`GroundPay v2.1.1-nfc-armed` (`vc 6`, `110.5 KB` / `113,119 B`, CI `#50749003849`)** 업데이트 완료했습니다. ### 바로 설치하기 * **폰 다운로드 폴더**: `/sdcard/Download/GroundPay-v2.1.1-minimal.apk` * **브라우저 즉시 다운로드 (`HTTP 200`)**: http://127.0.0.1:8840/GroundPay-v2.1.1-minimal.apk --- ### 바뀐 실제 동작 방식
 - [[Daily/2026-12-21|2026-12-21]] 00:26 ([[Conversations/2026-12-21_efc6ec3d|efc6ec3d]]): **네, 진행해보시고 실제 apk를 설치해서 진행해볼 수 있도록해봐주세요.그 막 코인을 쓰는데, 지금은 투기로 하잖아요? 이거 말고 실제로 탈중앙화를 만들어봅시다. 그냥 채굴 이런거 없이도 뭐 다른 걸로도 해볼 수 있는거 아니겠어요?**
   - **`GroundPay v1.0.0` (FlowState Protocol · 채굴 없는 실물 NFC + P2P 탈중앙 결제)** 서명 R8 Release APK 빌드와 실기기 검증이 완료되었습니다. --- ### 1. 바로 설치하기 (서명 R8 APK · `101.3 KB`) * 폰 내 로컬 다운로드 링크 (가장 빠름): http://127.0.0.1:8840/GroundPay-v1.0.0-nfc-p2p.apk * GitHub 공식 릴리즈 링크 (다른 폰에도 설치 가능): https://githu
-- [[Daily/2026-12-20|2026-12-20]] 23:58 ([[Conversations/2026-12-20_efc6ec3d|efc6ec3d]]): **NFC라는게 핸드폰 내장인가요?**
-  - **네, 스마트폰 안에 기본으로 내장되어 있는 칩(안테나)입니다!** 지하철·버스 탈 때 휴대폰 뒷면을 단말기에 “삑” 대는 **삼성페이·모바일 교통카드**가 바로 이 NFC 기능입니다. --- ### 기종별 현실 체크 (딱 1가지 차이만 아시면 됩니다) - **갤럭시(안드로이드)**: 거의 모든 폰에 기본 내장. **카드 역할(보내기) + 단말기 역할(받기) 둘 다 앱으로 100% 자유롭게 구현 가능** → 갤럭시끼리는 폰 뒷면만 “톡!” 대도 결제됩니다. - **아이폰(iPhone 7 이상)*
-- [[Daily/2026-12-19|2026-12-19]] 04:20 ([[Conversations/2026-12-19_efc6ec3d|efc6ec3d]]): **블루투스가 어렵네요? 사진을 두개찍었습니다. 다시확인하시고 알려주세요**
-  - 사진 확인했습니다! **노트북 쪽 블루투스 서버는 100% 완벽하게 성공해서 대기 중입니다!** 사진 속 PowerShell 마지막 줄에 정확히 아래가 떠 있습니다: - **`"event": "bt_pc_ready"`** - **`"sppSdpRegistered": true`** *(Windows 11 표준 블루투스 SPP 광고까지 한 번에 성공!)* --- ### 이제 폰에서 딱 10초만 눌러보시면 실제 무선 블루투스 실측이 바로 돌아갑니다 1. **설치 링크 클릭**: http://127.0.
 <!-- AUTO-CM-END -->

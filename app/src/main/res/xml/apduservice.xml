@@ -3,6 +3,9 @@
     android:description="@string/nfc_service_desc"
     android:requireDeviceUnlock="true">
     <aid-group android:description="@string/nfc_service_desc" android:category="other">
+        <!-- GroundTalk 0.1s Fast E2E Pairing AID -->
         <aid-filter android:name="F04754414C4B01" />
+        <!-- ISO/NFC Forum Type-4 Tag Standard NDEF AID (Readable by ANY Android phone, installed or not) -->
+        <aid-filter android:name="D2760000850101" />
     </aid-group>
 </host-apdu-service>

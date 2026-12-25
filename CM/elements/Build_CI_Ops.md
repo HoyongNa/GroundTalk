@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **58** commits · **107** AI moments
+- **Totals**: **58** commits · **109** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
@@ -40,10 +41,13 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
+- [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
+  - **네, 가능합니다!** 구글 플레이스토어 없이 **폰 뒷면을 0.2초 맞대는 것만으로** 상대방 폰에 GroundTalk 설치를 바로 띄울 수 있습니다. 다만 NFC 전파 자체의 물리 속도 한계 때문에 **“NFC로 0.1초 연결 + Wi-Fi/링크로 1~2초 APK 전송”** 구조로 동작합니다. --- ### 1. 왜 NFC 전파만으로 APK 파일을 직접 보내지 않나요? - 현재 `GroundTalk-v3.40.0-android.apk` 크기는 약 **19 MB**입니다. - NFC 물리 대역
 - [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
+  - **Fixed & Verified Live (`GroundTalk v4.2.1`, `vc 448`)!** Chat rooms open normally again. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.1-android.apk ### Root Cause & Fix [diagram/code] - **Removed all 4 dead references** in [ChatPane.svelte](fi
 - [[Daily/2026-12-25|2026-12-25]] 21:40 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Well... the update doesn't work. What should I do with this?**
   - Fixed live! Both in-app auto-update and OTA now pass cryptographic verification (`LIVE VERIFY OK`). ### Why It Failed [diagram/code] 1. **Stale `otaSig` field**: [MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/grounds
 - [[Daily/2026-12-25|2026-12-25]] 21:26 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **And let's put Hyukin on the notepad. Basically, let's write 3 lines. It takes 3 lines to express 1 sentence, with a single line space. Unconditionally. Instead of forming lines one after another, let's leave one line empty and move on to the next line. Please **
@@ -106,8 +110,4 @@
   - 1. **Ground Studio Mobile (`v7.4.0`)**: Yes — it now runs permanently on the built-in Linux shell (`bash`, `python 3.14` + `venv` + `pip`, `git`, `busybox`) with Chrome-grade typography (`Pretendard` + `D2Coding`, `keep-all`, GPU Skia, pinch-zoom with stable scroll & persistent K
 - [[Daily/2026-12-24|2026-12-24]] 14:29 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이것도 그라운드톡 처럼 상단에 설치링크 주세요**
   - **Ground Studio Mobile `v7.1.0-ko-en-ai` (`vc 75` · `3.88 MB`) 바로 설치 링크:** http://127.0.0.1:8760/download/GroundStudioMobile-latest.apk --- ### 상단 자동 업데이트 배너도 바로 뜨도록 활성화했습니다 - Ground Studio Mobile(`v7.0.3+`)에도 GroundTalk과 동일한 **상단 업데이트 배너**가 이미 내장되어 있는데, 아까 저장된 파일명(`-android.apk`
-- [[Daily/2026-12-24|2026-12-24]] 14:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **지금 외부에 계시는 분에게는 메시지가 보내지지 않는듯 한데 다 전송으로 표시되고 있어서요. 이거 확인해주시죠**
-  - 정확히 원인을 찾아 **4가지 모두 수정하고 `GroundTalk v3.19.2`로 서버·OTA 즉시 반영**했습니다. --- ### 찾은 원인 (왜 외부로 안 가고 다 `전송`으로만 보였는지) 1. **블라인드 릴레이 재기동 시 `since` 커서 역전 드랍 (가장 결정적 원인)** - 아까 업데이트로 릴레이 서버(`serve_talk_hub.mjs`)를 재기동했을 때 서버 RAM의 메시지 시퀀스(`nextSeq`)가 `0`으로 리셋되었습니다. - 이미 앱을 켜고 계시던 외부 분의 폰이 이전 커
-- [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
-  - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
 <!-- AUTO-CM-END -->

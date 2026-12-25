@@ -1,4 +1,4 @@
-# GroundTalk v3.40.0 — 요구사항 정본 (`REQUIREMENTS.md`)
+# GroundTalk v4.3.0 — 요구사항 정본 (`REQUIREMENTS.md`)
 
 1. **GTALK-01 · Ground Studio 동일 고정 커튼(Stationary Curtain) 120Hz `Ruckig+acados` WASM 5:5 일체형 상승 커튼 & 멀티라인 자동 확장 입력창 & 70ms 네이티브 터보 사진함 & 미리보기 후 수동 전송**: 상단 사진·파일·화상 레이어(`z-20`, GPU `clip-path`)와 하단 일체형 상승 대화 커튼(`gt-curtain-lip`, `20px` 상단 라운드)이 별도 스플릿터 바 없이 자연스럽게 연결되며, 드래그 중 말풍선 이동량 **`0.000 px`**를 보장한다. 하단 입력창은 1줄(`38px`)에서 시작해 줄이 넘어가면 **최대 5줄(`148px`)까지 실시간 자동 확장**(`syncComposerHeight`)되고 전송 즉시 1줄로 복귀한다. `+` 버튼은 `0ms onpointerdown`으로 권한 0개의 Android 13+ 네이티브 **`MediaStore.ACTION_PICK_IMAGES`** 사진함을 `Intent.createChooser` 없이 즉시 호출하고, 백그라운드 하드웨어 `ImageDecoder` 서브샘플링+단일 패스 WebP로 압축해 입력창 위 썸네일 트레이(`×` 취소 · 수동 `전송(↑)`)에 올린다. 배경 길게 누르기→배경 변경, 메시지 길게 누르기→`[복사] · [글꼴]` 직접 조작을 지원한다.
 11. **GTALK-11 · TCP식 정직한 전송·수신·읽음 상태 (`전송중… → 전송됨 / 전송실패·재전송 → ✓ 수신 → ✓✓ 읽음`) & 서버 재기동 커서 자가복구 & 방별 직렬 Ratchet 큐**:
@@ -28,3 +28,9 @@
    - **매 세션 종료 대비 메모장 자동 명령어 준비 (`talk_ai_orchestrator.ts` · `SelfNotepadStage.svelte`)**: 새 대화 시작·세션 ID 발급·이어하기 시마다 사용자가 언제든 종료할 수 있다는 가정하에, 상단 메모장 상단 블록에 다음 실행/이어하기 명령어(`--resume <ID>`, `--new-session`, `--list`, `agy off`)를 자동 준비한다(사용자 개인 메모는 100% 보존).
    - **진행사항 사진 흐름 요약 (`render_ai_flow_summary.ts` · `talk_store.svelte.ts`)**: AI 작업 완료 시 `[요청 → 단계별 진행 흐름 → 핵심 요약 결과 → 이어하기 ID]`를 고대비 흐름도 이미지(WebP)로 렌더링해 상단 사진함(`PhotoBgStage`)에 자동 저장한다(`사진요약` ON/OFF 및 수동 `요약저장` 지원).
    - **GroundTalk 전용 헌법 (`agent_groundtalk.md`)**: 루트 `AGENTS.md`를 복사하여 `agent_groundtalk.md`(루트 및 `GroundTalk/`)를 생성하고 `talk_agy_session.mjs` 환경에 연결한다.
+14. **GTALK-14 · 표준 NFC Forum Type-4 NDEF 듀얼 스택 — 앱 설치 시 즉시 채팅방 / 미설치 시 플레이스토어 없이 맞대서 바로 APK 설치 (`v4.3.0`, `GT-46`)**:
+   - **표준 NFC Forum Type-4 Tag HCE (`AID: D2760000850101`) + 고속 페어링 (`AID: F04754414C4B01`) 동시 지원**: `apduservice.xml`과 `GroundTalkHceService.kt`에 표준 T4T v2.0(`CC E103` + `NDEF E104` 순수 URI 레코드, AAR 미포함으로 플레이스토어 강제 리다이렉트 원천 차단)을 통합한다.
+   - **상식적 자동 분기 (설치됨→채팅방 / 미설치→즉시 설치)**:
+     - 상대 폰에 GroundTalk이 열려 있으면 `F04754414C4B01`로 0.1초 즉시 채팅방 연결.
+     - 상대 폰에 GroundTalk이 설치돼 있지만 꺼져 있으면 `AndroidManifest.xml`의 `NDEF_DISCOVERED` 필터(`/gt`, `/talk/install`)가 GroundTalk을 자동 실행해 바로 채팅방을 연다(`extractNfcPairIntent` → `__gtOnNativeNfcCode`).
+     - 상대 폰에 GroundTalk이 없으면 브라우저가 표준 NDEF URI를 열어, 같은 Wi-Fi에서는 내 폰의 `GroundTalkNfcApkServer`(포트 `38800`)가 `applicationInfo.sourceDir` 서명 APK를 **1~2초 Wi-Fi 직통**으로 즉시 다운로드·설치하고, 모바일 데이터(5G/LTE)에서는 `hoyongna.github.io/talk/install.html`로 자동 폴백한다(홈 `··· → NFC로 앱 보내기` 1탭 호스트 잠금 지원).

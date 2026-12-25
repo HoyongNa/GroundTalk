@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>GroundTalk 바로 설치</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8fafc;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Noto Sans KR', sans-serif;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 372px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 26px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 10px 34px rgba(15, 23, 42, 0.06);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #0284c7;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      letter-spacing: -0.025em;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      color: #475569;
+      line-height: 1.6;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #0f172a;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 15px;
+      text-decoration: none;
+      margin-bottom: 10px;
+    }
+    .sub {
+      display: none;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 13.5px;
+      text-decoration: none;
+      margin-bottom: 8px;
+    }
+    .note {
+      margin-top: 14px;
+      font-size: 11.5px;
+      color: #64748b;
+      line-height: 1.55;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="pill"><span class="dot"></span><span id="ver">GroundTalk · NFC 직통 설치</span></div>
+    <h1>GroundTalk 바로 설치</h1>
+    <p id="desc">플레이스토어 없이 최신 서명 설치 파일(.apk)을 바로 내려받고 있습니다.<br>다운로드가 완료되면 알림을 눌러 <b>설치</b>하세요.</p>
+    <a id="dlBtn" class="btn" href="https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.3.0-android.apk" download>설치 파일 바로 받기</a>
+    <a id="openBtn" class="sub" href="#">이미 설치되어 있다면 · 채팅방 바로 열기</a>
+    <div class="note">설치 후 다시 폰 뒷면을 맞대면 암호화 대화방이 바로 열립니다.<br>서버 저장 0B · 종단간 암호화</div>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var p = (params.get('p') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+      var c = (params.get('c') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8);
+      if (p.length === 6) {
+        var openBtn = document.getElementById('openBtn');
+        openBtn.href = 'gtalk://pair?p=' + encodeURIComponent(p) + (c.length === 8 ? '&c=' + encodeURIComponent(c) : '');
+        openBtn.style.display = 'block';
+      }
+      var dlBtn = document.getElementById('dlBtn');
+      var verEl = document.getElementById('ver');
+      fetch('./relay.json?_t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (j && j.apkUrl) {
+            dlBtn.href = j.apkUrl;
+            if (j.apkVersionName) verEl.textContent = 'GroundTalk v' + j.apkVersionName + ' · NFC 직통 설치';
+          }
+          setTimeout(function () { window.location.href = dlBtn.href; }, 220);
+        })
+        .catch(function () {
+          setTimeout(function () { window.location.href = dlBtn.href; }, 250);
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -287,6 +287,7 @@ interface NativeBridge {
   getHardwareStatus?: () => string;
   startHardwareNfcAuto?: (token: string) => void;
   startHardwareNfcHost?: (token: string) => void;
+  startNfcApkBeam?: (token: string) => string;
   setNfcPubCommit?: (hex8: string) => void;
   stopHardwareNfc?: () => void;
   saveFileBase64?: (filename: string, mime: string, b64: string) => boolean;
@@ -515,7 +516,9 @@ class GroundTalkStore {
   chatBackHandler: (() => boolean) | null = null;
 
   // Stage 1 & 2 Privacy Shields (FLAG_SECURE, Per-Room Biometric Lock [Default OFF], PC Away Lock, Hardware Vault)
-  appVersion = '3.19.1';
+  appVersion = '4.3.0';
+  nfcBeamActive = $state<boolean>(false);
+  nfcBeamMode = $state<'lan' | 'web' | ''>('');
   myLang = $state<string>('ko');
   roomSortMode = $state<'importance' | 'recent'>(this.loadRoomSortMode());
   privacyScreen = $state<boolean>(true);
@@ -2006,6 +2009,7 @@ class GroundTalkStore {
       const w = window as unknown as {
         __gtOnNativeNfcCode?: (tok: string, pubCommit?: string) => void;
         __gtOnNativeNfcServed?: (tok: string) => void;
+        __gtOnNativeNfcNdefServed?: (tok: string) => void;
         __gtOnNativeNfcStatus?: (msg: string) => void;
         __gtOnAppResume?: () => void;
         __gtOnAppBackground?: () => void;
@@ -2041,8 +2045,14 @@ class GroundTalkStore {
       };
       w.__gtOnNativeNfcStatus = () => {};
       w.__gtOnNativeNfcServed = (tok: string) => {
+        this.nfcBeamActive = false;
         this.showToast('연결 중...', 6000);
         this.startHostStatusBurstPoll(tok || this.activePairToken);
+      };
+      w.__gtOnNativeNfcNdefServed = (tok: string) => {
+        this.showToast('NFC 전달됨 · 미설치 폰은 설치 시작, 설치된 폰은 자동 연결', 4200);
+        const target = tok || this.activePairToken;
+        if (target) this.startHostStatusBurstPoll(target);
       };
       w.__gtOnNativeNfcCode = (tok: string, pubCommit?: string) => {
         if (Date.now() < this.nfcCooldownUntil) return;
@@ -4223,6 +4233,42 @@ class GroundTalkStore {
     if (this.activeRoomId) {
       this.startRoomInviteNfc(this.activeRoomId).catch(() => {});
     }
+  }
+
+  async startNfcApkBeam() {
+    if (this.isPcMirrorMode) return;
+    const native = this.getNative();
+    if (!native?.startNfcApkBeam) {
+      this.showToast('NFC 앱 전송은 Android 앱(v4.3.0+)에서 지원됩니다', 3000);
+      return;
+    }
+    try {
+      if (!this.activePairToken) {
+        await this.ensureAmbientNfcSession(true);
+      }
+      const raw = native.startNfcApkBeam(this.activePairToken || '');
+      const res = JSON.parse(raw || '{}') as { ok?: boolean; mode?: 'lan' | 'web'; error?: string };
+      if (!res.ok) {
+        this.showToast('휴대폰 상단에서 NFC(기본 모드)를 켜주세요', 3000);
+        return;
+      }
+      this.nfcBeamActive = true;
+      this.nfcBeamMode = res.mode === 'lan' ? 'lan' : 'web';
+      this.showToast(
+        res.mode === 'lan'
+          ? '설치할 폰 뒷면에 맞대세요 (Wi-Fi 직통 1~2초)'
+          : '설치할 폰 뒷면에 맞대세요 (5G 자동 설치)',
+        3200
+      );
+    } catch {
+      this.showToast('NFC 앱 전송 준비 실패');
+    }
+  }
+
+  stopNfcApkBeam() {
+    this.nfcBeamActive = false;
+    this.nfcBeamMode = '';
+    this.ensureAmbientNfcSession(true).catch(() => {});
   }
 
   cancelRoomInvite() {

@@ -93,8 +93,9 @@ def main() -> int:
         if assets_dst.exists():
             shutil.rmtree(assets_dst)
         shutil.copytree(DIST_DIR / "assets", assets_dst)
-        for name in ("index.html", "icon.svg", "manifest.webmanifest"):
-            shutil.copy2(DIST_DIR / name, talk_dir / name)
+        for name in ("index.html", "icon.svg", "manifest.webmanifest", "install.html"):
+            if (DIST_DIR / name).exists():
+                shutil.copy2(DIST_DIR / name, talk_dir / name)
 
         ui_assets = []
         ui_hashes = {}

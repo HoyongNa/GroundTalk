@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **103** AI moments
+- **Totals**: **59** commits · **104** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:54 `186cf70` — fix(chat): GroundTalk v4.2.1 (vc 448) fix ReferenceError blocking room entry + GT-45 dead-symbol gate + publish_talk_ota.py
 - [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
@@ -40,10 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 22:02 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **이거 설치하는것도 NFC로 넘겨서 할 수 있나요? 구글 플레이스토어 말고 그냥 맞대는 걸로 데이터를 순간 넘기는거죠**
+  - **네, 가능합니다!** 구글 플레이스토어 없이 **폰 뒷면을 0.2초 맞대는 것만으로** 상대방 폰에 GroundTalk 설치를 바로 띄울 수 있습니다. 다만 NFC 전파 자체의 물리 속도 한계 때문에 **“NFC로 0.1초 연결 + Wi-Fi/링크로 1~2초 APK 전송”** 구조로 동작합니다. --- ### 1. 왜 NFC 전파만으로 APK 파일을 직접 보내지 않나요? - 현재 `GroundTalk-v3.40.0-android.apk` 크기는 약 **19 MB**입니다. - NFC 물리 대역
 - [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
+  - **Fixed & Verified Live (`GroundTalk v4.2.1`, `vc 448`)!** Chat rooms open normally again. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.1-android.apk ### Root Cause & Fix [diagram/code] - **Removed all 4 dead references** in [ChatPane.svelte](fi
 - [[Daily/2026-12-25|2026-12-25]] 21:26 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **And let's put Hyukin on the notepad. Basically, let's write 3 lines. It takes 3 lines to express 1 sentence, with a single line space. Unconditionally. Instead of forming lines one after another, let's leave one line empty and move on to the next line. Please **
   - **GroundTalk `v4.2.0` (`vc 447`)** is live. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.0-android.apk ### What Changed [diagram/code] - **Auto Blank-Line Enter** ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_m
 - [[Daily/2026-12-25|2026-12-25]] 19:24 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **The link that appears at the top of the new version should disappear when it is updated, but it will remain there. Please correct this and remove anything related to agy. It's busy. Notepad can also be used as a terminal. It's simple, and when connected to art**
@@ -108,6 +111,4 @@
   - **`GroundTalk v3.18.2`** 수정 및 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 원인 및 수정 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts#L2732-L2851), [ChatPane.svelte](file:///da
 - [[Daily/2026-12-24|2026-12-24]] 13:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에도 제가 한국어로 쓰면 다른 나라 언어로 변환되도록 할 수 있도록 해주시죠? 혼자 여행갈 때 필요할 수도 있잖아요. 그리고 빠르고 정확할 수록 좋아요**
   - **`GroundTalk v3.18.1`** **`내 메모` 해외여행용 자동 번역 + 원어민 발음 듣기 + 듀얼 번역 엔진 정확도/속도 최적화**를 완료하고 Instant OTA + 서버 재기동(`HTTP/2 200`)까지 배포했습니다. ### 변경 내용 * **`내 메모` 여행 번역 모드** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_cha
-- [[Daily/2026-12-24|2026-12-24]] 13:31 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아 그리고 지난번 골든벨 할 때처럼 36명 정도 들어오면 렉걸릴 수 있는것도 점검해주세요**
-  - **`GroundTalk v3.18.0`** **암호화 기록 백업·복원**, **상대 언어(국적) 양방향 자동 번역**, 그리고 **36~120명 동시접속 폭주 차단 및 부하 실측**까지 모두 완료해 Instant OTA + `:8798` 릴레이(`HTTP/2 200`)로 배포했습니다. --- ### 1. 암호화 기록 백업 · 복원 (`.gtbak` / `.txt` · 서버 저장 `0 B`) * **이중 암호화 `.gtbak` 포맷** ([talk_crypto.ts](file:///data/dat
 <!-- AUTO-CM-END -->

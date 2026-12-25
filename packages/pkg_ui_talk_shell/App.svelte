@@ -432,10 +432,25 @@
             />
           </div>
 
+          {#if talk.isNativeApk}
+            <button
+              type="button"
+              onclick={() => { showMenu = false; talk.startNfcApkBeam(); }}
+              class="mt-3 flex h-11 w-full cursor-pointer items-center justify-between rounded-xl bg-sky-50 px-3.5 text-[13.5px] font-bold text-sky-900 transition hover:bg-sky-100"
+              style="border: var(--gt-px) solid rgba(2,132,199,0.22);"
+            >
+              <span class="flex items-center gap-2">
+                <TalkIcons name="nfc" size={16} class="text-sky-600" />
+                <span>NFC로 앱 보내기</span>
+              </span>
+              <span class="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-sky-700">맞대서 설치</span>
+            </button>
+          {/if}
+
           <button
             type="button"
             onclick={() => { showMenu = false; talk.modal = 'pc_mirror'; }}
-            class="mt-3 flex h-11 w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3.5 text-[13.5px] font-bold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
+            class="mt-2 flex h-11 w-full cursor-pointer items-center justify-between rounded-xl bg-[var(--gt-surface)] px-3.5 text-[13.5px] font-bold text-[#111113] transition hover:bg-[var(--gt-surface-2)]"
             style="border: var(--gt-px) solid var(--gt-line-strong);"
           >
             <span class="flex items-center gap-2">
@@ -554,6 +569,23 @@
             class="mt-3.5 h-11 w-full cursor-pointer rounded-xl bg-rose-50 text-[13.5px] font-bold text-rose-700 hover:bg-rose-100"
           >PC 연결 끊기</button>
         {/if}
+      </div>
+    {/if}
+
+    {#if talk.nfcBeamActive && !talk.isPcMirrorMode}
+      <div class="gt-hairline-b flex shrink-0 items-center justify-between gap-2 bg-sky-50 px-4 py-2 text-[12.5px] font-semibold text-sky-950">
+        <span class="flex min-w-0 items-center gap-2">
+          <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-500"></span>
+          <span class="truncate">
+            폰 뒷면을 맞대세요 · {talk.nfcBeamMode === 'lan' ? 'Wi-Fi 직통 설치' : '자동 설치'} (설치됨→채팅)
+          </span>
+        </span>
+        <button
+          type="button"
+          onclick={() => talk.stopNfcApkBeam()}
+          class="shrink-0 cursor-pointer rounded-lg bg-white px-2.5 py-1 text-[11.5px] font-bold text-sky-800 hover:bg-sky-100"
+          style="border: var(--gt-px) solid rgba(2,132,199,0.22);"
+        >완료</button>
       </div>
     {/if}
 

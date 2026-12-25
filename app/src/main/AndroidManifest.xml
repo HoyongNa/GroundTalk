@@ -57,6 +57,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gtalk" android:host="pc" />
+                <data android:scheme="gtalk" android:host="pair" />
+            </intent-filter>
+            <!-- Standard NFC Forum Type-4 NDEF Auto-Open: If GroundTalk IS installed -> open chat room directly! If NOT installed -> Android browser downloads APK directly! -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="http" android:pathPrefix="/gt" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" android:host="hoyongna.github.io" android:pathPrefix="/talk/install" />
             </intent-filter>
         </activity>
 
