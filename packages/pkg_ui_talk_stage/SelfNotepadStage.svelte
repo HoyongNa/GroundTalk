@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.3.4 — Tight 18px Subtle Ruled Notebook + Spacious 3-Line Block Per Sentence (빈줄 / 내용 / 빈줄 / 빈줄)
+  // 1. IN: GroundTalk v4.3.5 — Tight 18px Subtle Ruled Notebook + Spacious 3-Line Block Per Sentence + Auto-Migrate Existing Memos
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
@@ -56,6 +56,22 @@
     return `gt_top_notepad_v1_${rid}`;
   }
 
+  function migrateFlagKey(rid: string): string {
+    return `gt_top_notepad_v435_migrated_${rid}`;
+  }
+
+  /** Reformats any existing memo lines into the spacious [blank / content / blank / blank] 3-line block layout */
+  function formatToSpaciousBlocks(raw: string): string {
+    const entries = String(raw || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim().length > 0);
+    if (entries.length === 0) return '';
+    return `\n${entries.join('\n\n\n')}\n`;
+  }
+
   function flashBadge(msg: string) {
     savedLabel = msg;
     if (saveTimer) clearTimeout(saveTimer);
@@ -67,7 +83,7 @@
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
       let chosen = local.trim() ? local : disk;
-      // Upgrade untouched legacy seeds cleanly to 3-line block spacing without touching user memos
+      // Upgrade untouched legacy seeds cleanly to 3-line block spacing
       if (
         isSelfRoom &&
         (!chosen.trim() ||
@@ -77,7 +93,11 @@
           chosen === LEGACY_V433_SEED)
       ) {
         chosen = INITIAL_SELF_NOTE;
+      } else if (chosen.trim().length > 0 && localStorage.getItem(migrateFlagKey(rid)) !== '1') {
+        // One-time migration: apply [blank / content / blank / blank] layout to all existing user memos!
+        chosen = formatToSpaciousBlocks(chosen);
       }
+      localStorage.setItem(migrateFlagKey(rid), '1');
       noteText = chosen;
       prevNoteText = chosen;
       localStorage.setItem(noteKey(rid), chosen);

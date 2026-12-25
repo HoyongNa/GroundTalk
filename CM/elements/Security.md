@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **95** AI moments
+- **Totals**: **52** commits · **96** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 23:19 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **그러니까 차근히 설명드리면, 첫 줄은 빈줄, 두번째줄은 내용. 세번째줄은 빈줄, 네번째줄은 빈줄. 이렇게요. 한 문장을 볼 때, 그냥 한 줄을 띄는거에요. 이렇게 해야 위아래 줄 공백이 있어서 정신적으로 여유가 생겨요**
+  - **`GroundTalk v4.3.4` (무설치 즉시 UI OTA) 배포 및 라이브 검증을 완료했습니다!** ### 반영된 메모장 줄 구성 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **정확한 여백 구조**: - 1번째 줄: `(빈줄)` - 2번째 줄: `내용` (본줄
 - [[Daily/2026-12-25|2026-12-25]] 23:08 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **아니요, 지금 방식도 예쁜데, 제 이야기는 세줄 이라는거에요. 한 문장이 위아래로 한줄씩 비어있는 줄이 있어야해요. 본줄은 타이트하게 있구요.**
   - **`GroundTalk v4.3.3` (무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **본줄 타이트하게 (`18px`) + 연한 미니 줄노트 유지**: `12px` 글꼴에 `18px` 
 - [[Daily/2026-12-25|2026-12-25]] 22:41 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, 좋아요. 이제 메모장에 줄을 표시합시다. 한줄 띄는 식으로 표현한것을 눈에 안띄는 작은 줄노트처럼 표현해주세요.**
@@ -109,6 +111,4 @@
   - I completed a full, line-verified audit of **GroundTalk (`v3.19.2`)** across **Communication**, **Security & Cryptography**, and **Functions / UX / Architecture**. The complete report with exact file/line references and a 3-phase remediation roadmap is saved here (you can also vi
 - [[Daily/2026-12-24|2026-12-24]] 14:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **지금 외부에 계시는 분에게는 메시지가 보내지지 않는듯 한데 다 전송으로 표시되고 있어서요. 이거 확인해주시죠**
   - 정확히 원인을 찾아 **4가지 모두 수정하고 `GroundTalk v3.19.2`로 서버·OTA 즉시 반영**했습니다. --- ### 찾은 원인 (왜 외부로 안 가고 다 `전송`으로만 보였는지) 1. **블라인드 릴레이 재기동 시 `since` 커서 역전 드랍 (가장 결정적 원인)** - 아까 업데이트로 릴레이 서버(`serve_talk_hub.mjs`)를 재기동했을 때 서버 RAM의 메시지 시퀀스(`nextSeq`)가 `0`으로 리셋되었습니다. - 이미 앱을 켜고 계시던 외부 분의 폰이 이전 커
-- [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
-  - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
 <!-- AUTO-CM-END -->

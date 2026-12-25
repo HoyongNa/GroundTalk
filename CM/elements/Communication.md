@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **106** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:45 `2eadced` — feat(notepad): GroundTalk v4.3.2 subtle 24px ruled-notebook lines replacing forced blank lines (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 22:25 `ba023cf` — fix(ota): GroundTalk v4.3.1 (vc 450) use dynamic PackageManager versionCode to eliminate sticky update banner after install (GT-47)
@@ -40,7 +41,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 - [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:50 `f93f85d` — GroundTalk v3.18.2: fix Svelte 5 proxy reactivity for live translation in 내 메모 + 번역 중 indicator + direct CORS fallback (23/23 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
