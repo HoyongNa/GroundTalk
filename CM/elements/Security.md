@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **50** commits · **86** AI moments
+- **Totals**: **50** commits · **87** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:59 `770b1d1` — GroundTalk v3.15.0: remove separate splitter bar -> seamless integrated rising chat curtain sheet (Instant OTA, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:43 `03e9ba6` — GroundTalk v3.14.0: login-free direct P2P 4-screen video conference + multi-peer LAN mesh + 4-slot native audio mixer + per-person signal enable matrix (vc 420, 19/19 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
-- [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
 - [[Daily/2026-12-25|2026-12-25]] 18:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **내 메모의 톡 했을 때 뜨는 글 형식이 일반 대화와 같게 해주세요. 지금 어머니랑 하고 있는 톡과 다르네요. 형식이.**
+  - 빌드 및 42개 요구사항 회귀 게이트 검증을 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
 - [[Daily/2026-12-25|2026-12-25]] 18:42 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **흠.. 지금 하는거 괜찮네요? 상단에 AI돌고 있다. 이건 괜찮네요? 이대로 그냥 가죠~ 당신 아이디어가 좋습니다. 다만 agy이어가기 할 때, 지금 대화하고 있는 세션의 아이디를 자동으로 반영해서 이어가게 해줄 수 있으면 좋겠네요. ID를 명시적으로 볼 수 있으면 좋겠어요. 그냥 대화를 시작하면 이 톡의 대화 주체가 그 아이디가 되면 좋겠어요. 그리고 새로 대화를 시작해도 항상 매 세션마다 유저가 대화를 종료할 수 있다는 가정하에 현재 메모장에 다음 실행하기 **
 - [[Daily/2026-12-25|2026-12-25]] 18:12 ([[Conversations/2026-12-25_77682d00|77682d00]]): **진행해주세요**
   - 완료하고 **즉시 OTA 배포(`v3.39.0-4bfd4c8024c5`)** 및 **서명 APK CI 빌드(`v3.39.0`, `vc 443`)**까지 모두 반영했습니다. ### 변경 내용 1. **가시 터미널 화면 & 경로 표시 완전 제거** - 상단 3번째 검정 터미널 창(`SelfTerminalStage.svelte`)과 터미널 인디케이터 점, `bash · ~/notes` 및 모든 파일 경로 표시를 영구 삭제했습니다. - 상단 스와이프는 전 대화방 동일하게 **`사진/파일 ↔ 메모장`** 
@@ -107,6 +109,4 @@
   - **`GroundTalk v3.17.1`** 사진·파일 미리보기 대기 트레이 및 수동 전송 적용과 **Instant OTA + 서버 재기동(`HTTP/2 200`)**을 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L990-L1065), [talk_store.svelte.ts
 - [[Daily/2026-12-24|2026-12-24]] 13:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 메시지 보내는 것 옆에 + 로 사진함 여는거 지금 너무 느린데, 빠르게 해주실 수 있을까요?**
   - **`GroundTalk v3.17.0 (vc 422)`** 서명 APK 빌드(`316 KB`, `21/21` 게이트 PASS)와 자동 업데이트 배너·서버 재기동(`HTTP/2 200`)까지 모두 완료했습니다. ### 적용된 고속화 내용 * **0ms 즉발 네이티브 사진함 (`~1,000ms → ~70ms`)** ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/
-- [[Daily/2026-12-24|2026-12-24]] 13:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **... 눌렀을 때 뜨는 것도 센서공유 쪽에 단순하게 음성, 카메라, GPS 이렇게 해주세요. 항상 UI는 극단적으로 깔끔하면서 깔끔하고 단순함 위에 아름다움이 드러나야해요**
-  - **`GroundTalk v3.16.3`** `···` 메뉴의 **`센서공유`** 영역을 극단적으로 단순하고 균형 잡힌 디자인으로 정제해 배포 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L563-L625)) * **3열 대칭 타일 (`음성` · `카메라` · `GPS`)**
 <!-- AUTO-CM-END -->

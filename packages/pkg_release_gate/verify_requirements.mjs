@@ -450,23 +450,19 @@ check('GT-41', 'Terminal-Free Headless Built-In AI (ZERO Visible Terminal UI, ZE
   !jsTxt.includes('bash · ~/notes') &&
   !jsTxt.includes('~/notes/notepad.md') &&
   !jsTxt.includes('~/notes/commands.md'));
-const flowSummaryPath = path.join(ROOT, 'packages/pkg_ui_talk_stage/render_ai_flow_summary.ts');
-const flowSummaryTxt = fs.existsSync(flowSummaryPath) ? fs.readFileSync(flowSummaryPath, 'utf8') : '';
-const agentGtExists = fs.existsSync(path.join(ROOT, 'agent_groundtalk.md'));
-check('GT-42', 'Unified Normal Chat Bubbles in My Memo + Explicit Session ID Talk Subject + Fail-Safe Notepad Next Commands + Visual Flow Photo Summary + agent_groundtalk.md',
-  agentGtExists &&
-  flowSummaryTxt.includes('render_ai_flow_summary') &&
-  storeSvelteTxt.includes('addSelfSummaryPhoto') &&
-  aiOrchTxt.includes('syncSessionCommandsToNotepad') &&
-  aiOrchTxt.includes('formatAgySubject') &&
-  notepadSvelteTxt.includes('gt:notepad-sync') &&
-  selfAiBarTxt.includes('대화 주체 ID') &&
-  selfAiBarTxt.includes('지금 대화 세션 자동 이어하기') &&
-  selfAiBarTxt.includes('사진요약') &&
-  chatSvelteTxt.includes('bindActiveAgyConvId') &&
-  chatSvelteTxt.includes('publishAiFlowSummaryPhoto') &&
-  !chatSvelteTxt.includes('{#if isSelfRoom && !sticker}') &&
-  ptyKtTxt.includes('"session_id"'));
+check('GT-42', 'Unified Human Chat Format in My Memo (Right=User, Left=AI) + Clean Floating AI Popover + Non-Destructive Skip-Permissions Notepad + Direct /api/talk-agy/status Probe (v4.0.0 Revamp)',
+  !fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/render_ai_flow_summary.ts')) &&
+  ptyKtTxt.includes('/api/talk-agy/status') &&
+  !selfAiBarTxt.includes('사진요약') &&
+  !selfAiBarTxt.includes('대화 주체 ID') &&
+  selfAiBarTxt.includes('fixed right-3 top-14') &&
+  notepadSvelteTxt.includes('AGY_AUTO_FRESH_CMD') &&
+  notepadSvelteTxt.includes('--dangerously-skip-permissions') &&
+  !notepadSvelteTxt.includes('gt:notepad-sync') &&
+  !chatSvelteTxt.includes('syncSessionCommandsToNotepad') &&
+  !chatSvelteTxt.includes('publishAiFlowSummaryPhoto') &&
+  chatSvelteTxt.includes('probeAgy(true)') &&
+  !chatSvelteTxt.includes('{#if isSelfRoom && !sticker}'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **99** AI moments
+- **Totals**: **59** commits · **100** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:48 `3f3b948` — GroundTalk v3.16.0: GTL.2. military-grade live E2E (PFS session keys, hidden senderId, fixed-bucket padding, 64-frame replay bitmap, strict local-first LAN zero-relay) + map-free pure GPS coordinates (20/20 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
 - [[Daily/2026-12-25|2026-12-25]] 18:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **내 메모의 톡 했을 때 뜨는 글 형식이 일반 대화와 같게 해주세요. 지금 어머니랑 하고 있는 톡과 다르네요. 형식이.**
+  - 빌드 및 42개 요구사항 회귀 게이트 검증을 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
 - [[Daily/2026-12-25|2026-12-25]] 18:42 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **흠.. 지금 하는거 괜찮네요? 상단에 AI돌고 있다. 이건 괜찮네요? 이대로 그냥 가죠~ 당신 아이디어가 좋습니다. 다만 agy이어가기 할 때, 지금 대화하고 있는 세션의 아이디를 자동으로 반영해서 이어가게 해줄 수 있으면 좋겠네요. ID를 명시적으로 볼 수 있으면 좋겠어요. 그냥 대화를 시작하면 이 톡의 대화 주체가 그 아이디가 되면 좋겠어요. 그리고 새로 대화를 시작해도 항상 매 세션마다 유저가 대화를 종료할 수 있다는 가정하에 현재 메모장에 다음 실행하기 **
 - [[Daily/2026-12-25|2026-12-25]] 18:03 ([[Conversations/2026-12-25_77682d00|77682d00]]): **지금 그라운드톡의 터미널을 지워버릴 수는 없을까요? 그냥 내장이고, 경로 표시 없이 바로 인공지능만 킬 수 있으면 되고 톡으로 주고 받을 수 있으면 충분한데요. 터미널을 꼭 볼 필요는 없어보여요**
   - 빌드 및 검증 게이트 실행을 기다리고 있습니다.
@@ -107,6 +109,4 @@
   - **`GroundTalk v3.17.2`** 직접 조작(배경 길게 누르기 · 메시지 길게 누르기) 전환과 **`···` 메뉴 초슬림화**를 완료하고 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L175-
 - [[Daily/2026-12-24|2026-12-24]] 13:14 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네**
   - **`GroundTalk v3.17.1`** 사진·파일 미리보기 대기 트레이 및 수동 전송 적용과 **Instant OTA + 서버 재기동(`HTTP/2 200`)**을 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L990-L1065), [talk_store.svelte.ts
-- [[Daily/2026-12-24|2026-12-24]] 13:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 메시지 보내는 것 옆에 + 로 사진함 여는거 지금 너무 느린데, 빠르게 해주실 수 있을까요?**
-  - **`GroundTalk v3.17.0 (vc 422)`** 서명 APK 빌드(`316 KB`, `21/21` 게이트 PASS)와 자동 업데이트 배너·서버 재기동(`HTTP/2 200`)까지 모두 완료했습니다. ### 적용된 고속화 내용 * **0ms 즉발 네이티브 사진함 (`~1,000ms → ~70ms`)** ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/
 <!-- AUTO-CM-END -->

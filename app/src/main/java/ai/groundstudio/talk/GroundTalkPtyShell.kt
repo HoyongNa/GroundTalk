@@ -452,7 +452,7 @@ class GroundTalkPtyShell(
     fun probeLocalAgyBridge(): Boolean {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL("$LOCAL_AGY_BASE/api/term/shell-snapshot").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$LOCAL_AGY_BASE/api/talk-agy/status").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 900
                 readTimeout = 1200
                 useCaches = false

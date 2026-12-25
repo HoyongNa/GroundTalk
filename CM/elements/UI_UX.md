@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **101** AI moments
+- **Totals**: **59** commits · **103** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
 - [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
@@ -40,10 +41,13 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:48 `3f3b948` — GroundTalk v3.16.0: GTL.2. military-grade live E2E (PFS session keys, hidden senderId, fixed-bucket padding, 64-frame replay bitmap, strict local-first LAN zero-relay) + map-free pure GPS coordinates (20/20 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
+- [[Daily/2026-12-25|2026-12-25]] 18:51 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **독립 agy 작업이 진행 중입니다. 잠시후 확인하세요. 이렇게 뜬게 작업이 끝난걸 의미하는 것 같은데, 이거 답변이 나오도록 해주세요**
+  - 요청하신 모든 사항을 **`GroundTalk v3.40.0` (`vc 444`, 커밋 `c5036d1`)**에 반영하고, 빌드·42개 자동 검증 게이트 통과 및 GitHub Actions APK 빌드 푸시까지 완료했습니다. --- ### 반영된 핵심 변경사항 1. **`내 메모` 말풍선을 일반 대화방(어머니 톡)과 100% 동일 형식으로 통일** - [ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
 - [[Daily/2026-12-25|2026-12-25]] 18:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **내 메모의 톡 했을 때 뜨는 글 형식이 일반 대화와 같게 해주세요. 지금 어머니랑 하고 있는 톡과 다르네요. 형식이.**
+  - 빌드 및 42개 요구사항 회귀 게이트 검증을 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
 - [[Daily/2026-12-25|2026-12-25]] 18:42 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **흠.. 지금 하는거 괜찮네요? 상단에 AI돌고 있다. 이건 괜찮네요? 이대로 그냥 가죠~ 당신 아이디어가 좋습니다. 다만 agy이어가기 할 때, 지금 대화하고 있는 세션의 아이디를 자동으로 반영해서 이어가게 해줄 수 있으면 좋겠네요. ID를 명시적으로 볼 수 있으면 좋겠어요. 그냥 대화를 시작하면 이 톡의 대화 주체가 그 아이디가 되면 좋겠어요. 그리고 새로 대화를 시작해도 항상 매 세션마다 유저가 대화를 종료할 수 있다는 가정하에 현재 메모장에 다음 실행하기 **
 - [[Daily/2026-12-25|2026-12-25]] 18:12 ([[Conversations/2026-12-25_77682d00|77682d00]]): **진행해주세요**
   - 완료하고 **즉시 OTA 배포(`v3.39.0-4bfd4c8024c5`)** 및 **서명 APK CI 빌드(`v3.39.0`, `vc 443`)**까지 모두 반영했습니다. ### 변경 내용 1. **가시 터미널 화면 & 경로 표시 완전 제거** - 상단 3번째 검정 터미널 창(`SelfTerminalStage.svelte`)과 터미널 인디케이터 점, `bash · ~/notes` 및 모든 파일 경로 표시를 영구 삭제했습니다. - 상단 스와이프는 전 대화방 동일하게 **`사진/파일 ↔ 메모장`** 
@@ -106,7 +110,4 @@
   - **`GroundTalk v3.18.2`** 수정 및 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 원인 및 수정 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts#L2732-L2851), [ChatPane.svelte](file:///da
 - [[Daily/2026-12-24|2026-12-24]] 13:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에도 제가 한국어로 쓰면 다른 나라 언어로 변환되도록 할 수 있도록 해주시죠? 혼자 여행갈 때 필요할 수도 있잖아요. 그리고 빠르고 정확할 수록 좋아요**
   - **`GroundTalk v3.18.1`** **`내 메모` 해외여행용 자동 번역 + 원어민 발음 듣기 + 듀얼 번역 엔진 정확도/속도 최적화**를 완료하고 Instant OTA + 서버 재기동(`HTTP/2 200`)까지 배포했습니다. ### 변경 내용 * **`내 메모` 여행 번역 모드** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_cha
-- [[Daily/2026-12-24|2026-12-24]] 13:31 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아 그리고 지난번 골든벨 할 때처럼 36명 정도 들어오면 렉걸릴 수 있는것도 점검해주세요**
-  - **`GroundTalk v3.18.0`** **암호화 기록 백업·복원**, **상대 언어(국적) 양방향 자동 번역**, 그리고 **36~120명 동시접속 폭주 차단 및 부하 실측**까지 모두 완료해 Instant OTA + `:8798` 릴레이(`HTTP/2 200`)로 배포했습니다. --- ### 1. 암호화 기록 백업 · 복원 (`.gtbak` / `.txt` · 서버 저장 `0 B`) * **이중 암호화 `.gtbak` 포맷** ([talk_crypto.ts](file:///data/dat
-- [[Daily/2026-12-24|2026-12-24]] 13:27 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 그리고 기록을 백업하고 싶을 수 있잖아요? 이거를 고려해주시고, 그리고, 대화상대의 국적을 정해놓으면 자동으로 번역되어서 톡을 주고 받을 수 있도록 해주세요. 이거 필요해보여요.**
 <!-- AUTO-CM-END -->

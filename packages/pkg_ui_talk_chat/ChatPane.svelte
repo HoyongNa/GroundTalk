@@ -24,7 +24,6 @@
     copyTextReliable,
     execPtyCommandWithResponse,
     extractShellCommands,
-    formatAgySubject,
     getNativePtyBridge,
     invokeSingleAiProvider,
     extractAgyResumeId,
@@ -33,25 +32,15 @@
     isAgyListCommand,
     listAgySessionsBridge,
     loadAiKeyVault,
-    loadAutoFlowPhotoEnabled,
-    loadOrchProviders,
     loadSavedAgyConvId,
     normalizeShellCommand,
     runAgyAutoBridge,
     runAgyIndependentBridge,
-    runAiOrchestration,
     saveAgyConvId,
-    saveAutoFlowPhotoEnabled,
-    syncSessionCommandsToNotepad,
     type AgySessionItem,
     type AiKeyVault,
-    type AiProviderId,
     type AiToolId,
   } from '../pkg_ui_talk_stage/talk_ai_orchestrator';
-  import {
-    render_ai_flow_summary,
-    type AiFlowSummaryInput,
-  } from '../pkg_ui_talk_stage/render_ai_flow_summary';
 
   interface Props { onBack: () => void; }
   let { onBack }: Props = $props();
@@ -123,9 +112,6 @@
   let selfAgySessions = $state<AgySessionItem[]>([]);
   let loadingAgySessions = $state(false);
   let selfAiBusy = $state(false);
-  let autoFlowPhoto = $state(loadAutoFlowPhotoEnabled());
-  let lastFlowSummaryInput = $state<AiFlowSummaryInput | null>(null);
-  let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
   let mouseSwipeStart: { x: number; y: number } | null = null;
   let touchSwipeStart: { x: number; y: number; fired: boolean } | null = null;
@@ -135,7 +121,6 @@
     if (selfAiTool === 'gemini') return 'Gemini';
     if (selfAiTool === 'claude') return 'Claude';
     if (selfAiTool === 'openai') return 'OpenAI';
-    if (selfAiTool === 'orchestrate') return 'AI 통합';
     return 'AI';
   });
 
@@ -148,7 +133,6 @@
     selfAgyConvId = clean;
     if (rid) {
       saveAgyConvId(rid, clean);
-      syncSessionCommandsToNotepad(rid, clean, prevAgyConvId);
     }
   }
 
@@ -157,26 +141,6 @@
     if (!clean) return;
     copyTextReliable(clean);
     talk.showToast(`세션 ID 복사됨: ${clean.slice(0, 8)}`);
-  }
-
-  function toggleAutoFlowPhoto() {
-    autoFlowPhoto = !autoFlowPhoto;
-    saveAutoFlowPhotoEnabled(autoFlowPhoto);
-    talk.showToast(autoFlowPhoto ? '진행 흐름 사진 요약 켜짐' : '진행 흐름 사진 요약 꺼짐');
-  }
-
-  function publishAiFlowSummaryPhoto(roomId: string, summaryInput: AiFlowSummaryInput, force = false) {
-    lastFlowSummaryInput = summaryInput;
-    if (!force && !autoFlowPhoto) return;
-    try {
-      const payload = render_ai_flow_summary(summaryInput);
-      if (!payload) return;
-      const sender = summaryInput.conversationId
-        ? formatAgySubject(summaryInput.conversationId)
-        : summaryInput.providerLabel;
-      talk.addSelfSummaryPhoto(roomId, payload, sender);
-      talk.showToast('진행 흐름 요약 사진이 사진함에 저장됨');
-    } catch {}
   }
 
   function isInsideNoSwipe(target: EventTarget | null): boolean {
@@ -286,7 +250,6 @@
         if (room?.isSelf) {
           const restored = loadSavedAgyConvId(rid);
           selfAgyConvId = restored;
-          syncSessionCommandsToNotepad(rid, restored, prevAgyConvId);
         }
       }
     }
@@ -333,13 +296,19 @@
       if (talk.inviteTargetRoomId) { talk.cancelRoomInvite(); return true; }
       return false;
     };
-    const probeAgy = () => {
+    const probeAgy = (autoAttach = false) => {
       const n = getNativePtyBridge();
-      selfAgyOnline = Boolean(n?.agyBridgeProbe?.());
+      const online = Boolean(n?.agyBridgeProbe?.());
+      selfAgyOnline = online;
+      if (autoAttach && online && isSelfRoom && selfAiTool === 'off') {
+        selfAiTool = 'agy';
+        selfAgyAutoConnected = true;
+        selfAgyMode = 'independent';
+      }
     };
-    probeAgy();
+    probeAgy(true);
     const agyProbeTimer = setInterval(() => {
-      if (isSelfRoom) probeAgy();
+      if (isSelfRoom) probeAgy(false);
     }, 3500);
     return () => {
       clearInterval(agyProbeTimer);
@@ -600,10 +569,8 @@
           selfAgyAutoConnected = true;
           if (res.conversationId) {
             bindActiveAgyConvId(res.conversationId);
-          } else if (room?.id) {
-            syncSessionCommandsToNotepad(room.id, selfAgyConvId, prevAgyConvId);
           }
-          talk.showToast(selfAgyConvId ? `agy 이어짐 (${selfAgyConvId.slice(0, 8)})` : 'agy 켜짐 · 바로 대화하세요');
+          talk.showToast(selfAgyConvId ? `agy 연결됨 (${selfAgyConvId.slice(0, 8)})` : 'agy 켜짐 · 바로 대화하세요');
         } else {
           selfAgyAutoConnected = false;
           talk.showToast('로컬 agy 미연결 · 다른 AI 또는 키 설정을 확인하세요', 2600);
@@ -621,7 +588,6 @@
 
   async function handleHeaderAiTap() {
     if (selfAiTool === 'off') {
-      showAiBar = true;
       const online = Boolean(getNativePtyBridge()?.agyBridgeProbe?.());
       selfAgyOnline = online;
       if (online) {
@@ -632,6 +598,8 @@
         await selectSelfAiTool('claude');
       } else if (selfAiVault.openaiKey) {
         await selectSelfAiTool('openai');
+      } else {
+        showAiBar = true;
       }
     } else {
       showAiBar = !showAiBar;
@@ -650,7 +618,7 @@
       if (res.connected) {
         selfAgyAutoConnected = true;
         if (res.conversationId) bindActiveAgyConvId(res.conversationId);
-        talk.showToast('새 agy 대화 시작 · 메모장에 다음 명령어 준비됨');
+        talk.showToast('새 agy 대화 시작');
       }
     } finally {
       selfAiBusy = false;
@@ -737,9 +705,8 @@
           selfAiTool = 'agy';
           if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
           else if (resumeId) bindActiveAgyConvId(resumeId, roomId);
-          else syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
         }
-        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, formatAgySubject(selfAgyConvId), true);
+        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, 'agy', true);
       } finally {
         selfAiBusy = false;
       }
@@ -788,56 +755,37 @@
       const activeTarget: AiToolId = (selfAiTool === 'off' && selfAgyAutoConnected) ? 'agy' : selfAiTool;
       if (activeTarget === 'agy') {
         const useIndependent = selfAgyMode !== 'shared';
-        const getSenderLabel = () => formatAgySubject(selfAgyConvId);
-        const progressMsgId = `agy_proc_${Date.now()}`;
-        const answerMsgId = `agy_ans_${Date.now() + 1}`;
-        const stepLines: string[] = [];
+        const replyMsgId = `agy_msg_${Date.now()}`;
+        let currentStatus = '생각 중...';
         let lastElapsed = 0;
-        let currentStatus = '요청 수신 · 분석 시작';
-        let hasStreamedAnswer = false;
-        syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
-        const renderProgress = (done: boolean, sec?: number) => {
-          const t = typeof sec === 'number' && sec > 0 ? sec : lastElapsed;
-          const tTag = t > 0 ? ` · ${t.toFixed(1)}s` : '';
-          const lbl = getSenderLabel();
-          const head = done
-            ? `✓ ${lbl} 작업 완료 (${stepLines.length}단계${tTag})`
-            : `● ${lbl} 진행 중${tTag} — ${currentStatus}`;
-          return stepLines.length > 0 ? `${head}\n${stepLines.join('\n')}` : head;
-        };
+        let streamedAnswer = '';
         const scrollDown = () => {
           tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
         };
-        talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), getSenderLabel(), false);
+        const renderLive = () => {
+          if (streamedAnswer) return streamedAnswer;
+          const tTag = lastElapsed >= 1 ? ` (${Math.round(lastElapsed)}s)` : '';
+          return `${currentStatus}${tTag}`;
+        };
+        talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'agy', false);
         scrollDown();
         const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
           if (st.conversationId && st.conversationId !== selfAgyConvId) {
             bindActiveAgyConvId(st.conversationId, roomId);
           }
           if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
-          const curSender = getSenderLabel();
           if (st.kind === 'partial' && st.partialText) {
-            currentStatus = '답변 작성 중';
-            hasStreamedAnswer = true;
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
-            talk.upsertSelfStreamMessage(roomId, answerMsgId, st.partialText, curSender, false);
+            streamedAnswer = st.partialText;
+            talk.upsertSelfStreamMessage(roomId, replyMsgId, streamedAnswer, 'agy', false);
             scrollDown();
-            return;
-          }
-          if (st.kind === 'heartbeat' || st.kind === 'session_id') {
-            if (st.label) currentStatus = st.label;
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
             return;
           }
           if (st.label) {
-            currentStatus = st.label;
-            const line = `▸ ${st.label}`;
-            if (stepLines[stepLines.length - 1] !== line) {
-              stepLines.push(line);
-              if (stepLines.length > 24) stepLines.shift();
+            currentStatus = st.label.replace(/^●\s*/, '');
+            if (!streamedAnswer) {
+              talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'agy', false);
+              scrollDown();
             }
-            talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(false), curSender, false);
-            scrollDown();
           }
         };
         const res = useIndependent
@@ -847,49 +795,14 @@
         if (res.connected) {
           selfAgyAutoConnected = true;
           if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
-          else syncSessionCommandsToNotepad(roomId, selfAgyConvId, prevAgyConvId);
           if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
         }
-        const finalSender = getSenderLabel();
-        if (stepLines.length > 0 || hasStreamedAnswer) {
-          talk.upsertSelfStreamMessage(roomId, progressMsgId, renderProgress(true, res.durationSec), finalSender, true);
-          talk.upsertSelfStreamMessage(roomId, answerMsgId, res.text, finalSender, true);
-        } else {
-          talk.upsertSelfStreamMessage(roomId, progressMsgId, res.text, finalSender, true);
-        }
-        publishAiFlowSummaryPhoto(roomId, {
-          providerLabel: 'agy',
-          conversationId: selfAgyConvId,
-          prompt: clean,
-          steps: stepLines,
-          answer: res.text,
-          durationSec: res.durationSec || lastElapsed,
-        });
+        talk.upsertSelfStreamMessage(roomId, replyMsgId, res.text || streamedAnswer || '(응답 없음)', 'agy', true);
         scrollDown();
-        getNativePtyBridge()?.notesAppendMemoLog?.(finalSender, res.text);
-      } else if (activeTarget === 'orchestrate') {
-        const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);
-        const orchSteps: string[] = [];
-        for (const r of results) {
-          orchSteps.push(`${r.label}: ${r.ok ? '응답 완료' : '오류'}`);
-          talk.upsertSelfStreamMessage(roomId, `orch_${r.provider}_${Date.now()}`, r.text, r.label, true);
-        }
-        const mergedAns = results.map((r) => `${r.label}: ${r.text.split('\n')[0] || ''}`).join('\n');
-        publishAiFlowSummaryPhoto(roomId, {
-          providerLabel: 'AI 통합',
-          prompt: clean,
-          steps: orchSteps,
-          answer: mergedAns,
-        });
+        getNativePtyBridge()?.notesAppendMemoLog?.('agy', res.text);
       } else if (activeTarget !== 'off') {
         const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
         talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, res.text, res.label, true);
-        publishAiFlowSummaryPhoto(roomId, {
-          providerLabel: res.label,
-          prompt: clean,
-          steps: [`${res.label} 모델 질의`, res.ok ? '응답 생성 완료' : '응답 오류'],
-          answer: res.text,
-        });
       }
     } finally {
       selfAiBusy = false;
@@ -1384,19 +1297,12 @@
         sessions={selfAgySessions}
         activeConvId={selfAgyConvId}
         loadingSessions={loadingAgySessions}
-        {autoFlowPhoto}
-        canSnapshotFlow={Boolean(lastFlowSummaryInput)}
         onSelectTool={selectSelfAiTool}
         onStopAi={stopRunningAi}
         onNewAgySession={startFreshAgySession}
         onLoadSessions={loadSavedAgySessions}
         onResumeSession={resumeSavedAgySession}
         onCopyConvId={handleCopyConvId}
-        onToggleAutoFlowPhoto={toggleAutoFlowPhoto}
-        onCreateFlowSnapshot={() => {
-          if (room && lastFlowSummaryInput) publishAiFlowSummaryPhoto(room.id, lastFlowSummaryInput, true);
-        }}
-        onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
         onVaultChange={(v) => { selfAiVault = v; }}
         onCloseBar={() => { showAiBar = false; }}
       />
@@ -1558,6 +1464,7 @@
             roomId={room.id}
             heightPx={mediaHeightPx}
             {isSelfRoom}
+            onRunCommand={runCommandInSelfTerminal}
             onSaveToPhone={(title, body) => talk.saveMemoTextFile(title, body)}
           />
         {:else}

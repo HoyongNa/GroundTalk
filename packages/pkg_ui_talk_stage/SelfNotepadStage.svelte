@@ -1,10 +1,13 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v3.39.0 — Ultra-Clean Path-Free Notepad with Long-Press Copy / Line Copy / Paste Menu
+  // 1. IN: GroundTalk v4.0.0 — Pure Clean Notepad (Pre-Seeded Once With --dangerously-skip-permissions Commands + Long-Press Copy/Line Copy/Paste)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
+    AGY_AUTO_CONTINUE_CMD,
+    AGY_AUTO_FRESH_CMD,
     copyTextReliable,
     getNativePtyBridge,
+    isAgyLaunchCommand,
     pasteTextReliable,
   } from './talk_ai_orchestrator';
 
@@ -12,23 +15,33 @@
     roomId: string;
     heightPx: number;
     isSelfRoom: boolean;
+    onRunCommand?: (cmd: string) => void;
     onSaveToPhone: (title: string, content: string) => void;
   }
   let {
     roomId,
     heightPx,
     isSelfRoom,
+    onRunCommand,
     onSaveToPhone,
   }: Props = $props();
 
+  const INITIAL_SELF_NOTE = [
+    AGY_AUTO_FRESH_CMD,
+    AGY_AUTO_CONTINUE_CMD,
+    'agy --mode auto --dangerously-skip-permissions --resume <ID>',
+    'agy off',
+  ].join('\n');
+
   let noteText = $state('');
+  let prevNoteText = '';
   let savedLabel = $state('');
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLoadedRoom = $state('');
   let rootEl = $state<HTMLDivElement | null>(null);
   let editorEl = $state<HTMLTextAreaElement | null>(null);
 
-  // Long-press floating menu state (ONLY: 복사 · 줄 복사 · 붙여넣기)
+  // Long-press floating menu (ONLY: 복사 · 줄 복사 · 붙여넣기)
   let ctxMenu = $state<{ x: number; y: number } | null>(null);
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let pressOrigin: { x: number; y: number } | null = null;
@@ -47,13 +60,20 @@
     try {
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
-      const chosen = disk.trim().length > 0 && !local.trim() ? disk : local;
+      let chosen = local.trim() ? local : disk;
+      // Cleanly strip any legacy auto-generated boilerplate if present, or seed clean commands once when empty
+      if (isSelfRoom && (!chosen.trim() || chosen.includes('# GroundTalk AI 실행 명령어'))) {
+        chosen = INITIAL_SELF_NOTE;
+      }
       noteText = chosen;
+      prevNoteText = chosen;
+      localStorage.setItem(noteKey(rid), chosen);
       if (isSelfRoom && chosen !== disk) {
         getNativePtyBridge()?.notesSyncWrite?.(chosen);
       }
     } catch {
-      noteText = '';
+      noteText = isSelfRoom ? INITIAL_SELF_NOTE : '';
+      prevNoteText = noteText;
     }
   }
 
@@ -163,6 +183,7 @@
     const s = el?.selectionStart ?? text.length;
     const e = el?.selectionEnd ?? s;
     noteText = text.slice(0, s) + clip + text.slice(e);
+    prevNoteText = noteText;
     persistCurrent(false);
     const nextPos = s + clip.length;
     await tick();
@@ -187,8 +208,26 @@
 
   function handleEditorInput(e: Event) {
     ctxMenu = null;
-    noteText = (e.currentTarget as HTMLTextAreaElement).value;
+    const el = e.currentTarget as HTMLTextAreaElement;
+    const cur = el.value;
+    const prev = prevNoteText;
+    noteText = cur;
+    prevNoteText = cur;
     persistCurrent(false);
+
+    // Pressing Enter on an `agy ...` line runs it directly in My Memo
+    if (isSelfRoom && onRunCommand && cur.length === prev.length + 1) {
+      const caret = el.selectionStart ?? cur.length;
+      if (caret > 0 && cur[caret - 1] === '\n') {
+        const before = cur.slice(0, caret - 1);
+        const lastNl = before.lastIndexOf('\n');
+        const finishedLine = before.slice(lastNl + 1).trim();
+        if (finishedLine && (isAgyLaunchCommand(finishedLine) || finishedLine.toLowerCase() === 'agy off')) {
+          onRunCommand(finishedLine);
+          flashBadge('실행됨');
+        }
+      }
+    }
   }
 
   onMount(() => {
@@ -199,22 +238,13 @@
       if (!isSelfRoom || typeof diskContent !== 'string') return;
       if (diskContent !== noteText) {
         noteText = diskContent;
+        prevNoteText = diskContent;
         try { localStorage.setItem(noteKey(roomId), diskContent); } catch {}
         flashBadge('동기화됨');
       }
     };
-    const onNotepadSync = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ roomId?: string; content?: string }>).detail;
-      if (!detail || detail.roomId !== roomId || typeof detail.content !== 'string') return;
-      if (detail.content !== noteText) {
-        noteText = detail.content;
-        flashBadge('명령어 준비됨');
-      }
-    };
-    window.addEventListener('gt:notepad-sync', onNotepadSync);
     return () => {
       win.__gtOnNotesFileChanged = prevNoteCb;
-      window.removeEventListener('gt:notepad-sync', onNotepadSync);
       cancelLongPressTimer();
       if (saveTimer) clearTimeout(saveTimer);
     };
@@ -229,7 +259,7 @@
   });
 </script>
 
-<!-- 3. OUT: Pure Clean Path-Free Notepad + Long-Press Copy / Line Copy / Paste Popup -->
+<!-- 3. OUT: Pure Clean Notepad + Long-Press Copy / Line Copy / Paste Popup -->
 <div
   bind:this={rootEl}
   class="absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden bg-[#fafaf8] text-slate-800"
@@ -265,8 +295,8 @@
       ontouchcancel={cancelLongPressTimer}
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
-      placeholder="메모를 입력하세요 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[13px] leading-[1.6] text-slate-800 outline-none placeholder:text-slate-400"
+      placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 font-mono text-[12px] leading-[1.65] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
     ></textarea>
 
     {#if ctxMenu}
