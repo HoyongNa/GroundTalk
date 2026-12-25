@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **106** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
@@ -40,7 +41,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
 - [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 - [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
-- [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**

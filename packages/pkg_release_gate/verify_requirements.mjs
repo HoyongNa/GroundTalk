@@ -461,13 +461,14 @@ check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button 
   !chatSvelteTxt.includes('agyProbeTimer') &&
   chatSvelteTxt.includes('stopRunningAi') &&
   notepadSvelteTxt.includes('isShellCommandText'));
-check('GT-44', 'Pure Visual 3-Row Decorative Ruled Notebook (16px Rule x 3 = 48px Line Pitch, Zero Fake Blank Newlines, v4.3.6)',
+check('GT-44', 'Pure Visual 1-Blank-Row Decorative Ruled Notebook (16px Rule x 2 = 32px Line Pitch + pt-[8px], Zero Fake Blank Newlines, v4.3.7)',
   notepadSvelteTxt.includes("SEED_COMMANDS.join('\\n')") &&
   notepadSvelteTxt.includes('collapseLegacyBlankLines') &&
   notepadSvelteTxt.includes('repeating-linear-gradient') &&
   notepadSvelteTxt.includes('background-size: 100% 16px') &&
   notepadSvelteTxt.includes('background-attachment: local') &&
-  notepadSvelteTxt.includes('leading-[48px]') &&
+  notepadSvelteTxt.includes('pt-[8px]') &&
+  notepadSvelteTxt.includes('leading-[32px]') &&
   !notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n\\n'"));
 
 // GT-45: Zero Undeclared Runtime Identifiers in Built JS Bundle (Prevents Svelte ReferenceError Crashes on Room Entry!)

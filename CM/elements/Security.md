@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **97** AI moments
+- **Totals**: **52** commits · **98** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:21 `1995b57` — feat(notepad): GroundTalk v4.3.4 spacious 3-line block per sentence ([blank / tight 18px content / blank / blank], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:12 `63a160f` — feat(notepad): GroundTalk v4.3.3 tight 18px ruled notebook + 3-line spacing (1 empty ruled line above & below each sentence, GT-44)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 - [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:43 `fda4dd4` — GroundTalk v3.18.1: solo-travel translator in 내 메모 + native TTS 듣기 + smart dual-engine ko<->ja NMT routing (23/23 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:33 `a2e3026` — GroundTalk v3.18.0: encrypted .gtbak/.txt backup & restore + 9-lang two-way auto-translate + 36~120+ crowd storm shield (23/23 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 23:31 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **어려운 요청일까요? 그냥 다음줄로 가는거에 UI로 윗줄 아래줄은 그냥 무늬만 줄이 있는건데요. 엔터치면 눈에 보이기에 다다음줄로가게 만드는건데요..**
+  - **`GroundTalk v4.3.6` (순수 UI 무늬 3줄 노트 · 무설치 즉시 UI OTA) 배포 및 라이브 검증을 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **가짜 빈 줄(`\n\n`) 완전 제거 → 순수 1줄 개행(`\n`
 - [[Daily/2026-12-25|2026-12-25]] 23:24 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **기존메모들도 업데이트해주세요**
   - **`GroundTalk v4.3.5` (기존 메모 전체 자동 변환 포함 · 무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 변경 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - **기존 메모 전체 1회 자동 정렬 (`formatToSpacio
 - [[Daily/2026-12-25|2026-12-25]] 23:19 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **그러니까 차근히 설명드리면, 첫 줄은 빈줄, 두번째줄은 내용. 세번째줄은 빈줄, 네번째줄은 빈줄. 이렇게요. 한 문장을 볼 때, 그냥 한 줄을 띄는거에요. 이렇게 해야 위아래 줄 공백이 있어서 정신적으로 여유가 생겨요**
@@ -109,6 +111,4 @@
   - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
 - [[Daily/2026-12-24|2026-12-24]] 16:29 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now it runs well based on the built-in cell, right? Also, like Chrome, text trimming for readability is now implemented well, right? If you consider that this is done, let's move on. Ground talk. I think you can proceed with the supplementary measures.**
   - 1. **Ground Studio Mobile (`v7.4.0`)**: Yes — it now runs permanently on the built-in Linux shell (`bash`, `python 3.14` + `venv` + `pip`, `git`, `busybox`) with Chrome-grade typography (`Pretendard` + `D2Coding`, `keep-all`, GPU Skia, pinch-zoom with stable scroll & persistent K
-- [[Daily/2026-12-24|2026-12-24]] 14:34 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Okay, now let's start working on English. Please inspect the entire GroundTalk code to find gaps in communication, security, and functions.**
-  - I completed a full, line-verified audit of **GroundTalk (`v3.19.2`)** across **Communication**, **Security & Cryptography**, and **Functions / UX / Architecture**. The complete report with exact file/line references and a 3-phase remediation roadmap is saved here (you can also vi
 <!-- AUTO-CM-END -->

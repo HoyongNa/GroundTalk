@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.3.6 — Pure Visual 3-Row Decorative Ruled Notebook (16px Rule × 3 = 48px Line Pitch · Zero Fake Blank Newlines)
+  // 1. IN: GroundTalk v4.3.7 — Pure Visual 2-Row Decorative Ruled Notebook (16px Rule × 2 = 32px Pitch, pt-2 -> Exact 1 Empty Ruled Row Between Lines!)
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import {
@@ -320,7 +320,7 @@
       spellcheck={false}
       placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
       style="background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(15, 23, 42, 0.085) 15px, rgba(15, 23, 42, 0.085) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local;"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 pt-0 pb-4 font-mono text-[12px] leading-[48px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 pt-[8px] pb-4 font-mono text-[12px] leading-[32px] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
     ></textarea>
 
     {#if ctxMenu}
