@@ -17,7 +17,7 @@
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import SelfNotepadStage from '../pkg_ui_talk_stage/SelfNotepadStage.svelte';
-  import SelfTerminalStage from '../pkg_ui_talk_stage/SelfTerminalStage.svelte';
+  import SelfAiControlBar from '../pkg_ui_talk_stage/SelfAiControlBar.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
@@ -29,7 +29,6 @@
     isAgyIndependentCommand,
     isAgyLaunchCommand,
     isAgyListCommand,
-    isShellCommandText,
     listAgySessionsBridge,
     loadAiKeyVault,
     loadOrchProviders,
@@ -37,6 +36,7 @@
     runAgyAutoBridge,
     runAgyIndependentBridge,
     runAiOrchestration,
+    type AgySessionItem,
     type AiKeyVault,
     type AiProviderId,
     type AiToolId,
@@ -99,42 +99,51 @@
         talk.getRoomEnabledGpsPeers(room.id).length > 0)
     )
   );
-  type TopPaneId = 'media' | 'notepad' | 'terminal';
+  type TopPaneId = 'media' | 'notepad';
   let showLiveMatrix = $state(false);
+  let showAiBar = $state(false);
   let topPane = $state<TopPaneId>('media');
-  let selfTerminalMode = $derived(isSelfRoom && topPane === 'terminal');
-  let selfAiTool = $state<AiToolId>('shell');
+  let selfAiTool = $state<AiToolId>('off');
   let selfAgyOnline = $state(false);
   let selfAgyAutoConnected = $state(false);
   let selfAgyMode = $state<'off' | 'independent' | 'shared'>('off');
   let selfAgyConvId = $state('');
+  let selfAgySessions = $state<AgySessionItem[]>([]);
+  let loadingAgySessions = $state(false);
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
   let mouseSwipeStart: { x: number; y: number } | null = null;
   let touchSwipeStart: { x: number; y: number; fired: boolean } | null = null;
 
+  let selfAiActiveLabel = $derived.by(() => {
+    if (selfAiTool === 'agy') return 'agy';
+    if (selfAiTool === 'gemini') return 'Gemini';
+    if (selfAiTool === 'claude') return 'Claude';
+    if (selfAiTool === 'openai') return 'OpenAI';
+    if (selfAiTool === 'orchestrate') return 'AI 통합';
+    return 'AI';
+  });
+
   function isInsideNoSwipe(target: EventTarget | null): boolean {
     return Boolean((target as HTMLElement | null)?.closest('[data-no-stage-swipe]'));
   }
 
-  function loadLastTopPane(rid: string, selfRm: boolean): TopPaneId {
+  function loadLastTopPane(rid: string): TopPaneId {
     try {
       const saved = localStorage.getItem(`gt_top_pane_v1_${rid}`);
       if (saved === 'notepad') return 'notepad';
-      if (saved === 'terminal' && selfRm) return 'terminal';
       if (saved === 'media') return 'media';
     } catch {}
     return 'media';
   }
 
   function setTopPane(next: TopPaneId) {
-    const allowed: TopPaneId = (!isSelfRoom && next === 'terminal') ? 'notepad' : next;
-    topPane = allowed;
+    topPane = next;
     if (room?.id) {
-      try { localStorage.setItem(`gt_top_pane_v1_${room.id}`, allowed); } catch {}
+      try { localStorage.setItem(`gt_top_pane_v1_${room.id}`, next); } catch {}
     }
-    if (allowed !== 'media' && splitRatio < 0.28) {
+    if (next !== 'media' && splitRatio < 0.28) {
       splitterRef?.glideTo(0.5, 0);
     }
   }
@@ -184,7 +193,7 @@
 
   function finishTopSwipe(dx: number, dy: number) {
     if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
-    const order: TopPaneId[] = isSelfRoom ? ['media', 'notepad', 'terminal'] : ['media', 'notepad'];
+    const order: TopPaneId[] = ['media', 'notepad'];
     const idx = order.indexOf(topPane);
     if (dx < 0 && idx < order.length - 1) {
       setTopPane(order[idx + 1]);
@@ -218,7 +227,7 @@
       draft = '';
       confirmLeaveRoom = false;
       showRoomMenu = false;
-      if (rid) topPane = loadLastTopPane(rid, Boolean(room?.isSelf));
+      if (rid) topPane = loadLastTopPane(rid);
     }
   });
   let curtainLipColor = $derived.by(() => {
@@ -259,10 +268,20 @@
       if (showRoomMenu) { showRoomMenu = false; return true; }
       if (editingName) { editingName = false; return true; }
       if (showEmoticons) { showEmoticons = false; return true; }
+      if (showAiBar) { showAiBar = false; return true; }
       if (talk.inviteTargetRoomId) { talk.cancelRoomInvite(); return true; }
       return false;
     };
+    const probeAgy = () => {
+      const n = getNativePtyBridge();
+      selfAgyOnline = Boolean(n?.agyBridgeProbe?.());
+    };
+    probeAgy();
+    const agyProbeTimer = setInterval(() => {
+      if (isSelfRoom) probeAgy();
+    }, 3500);
     return () => {
+      clearInterval(agyProbeTimer);
       talk.chatBackHandler = null;
       cancelBottomBgPress();
       cancelMsgPress();
@@ -309,6 +328,7 @@
     msgAction = null;
     showEmoticons = false;
     showLiveMatrix = false;
+    showAiBar = false;
   });
 
   function openBgSheet(slot: 'top' | 'bottom') {
@@ -479,14 +499,17 @@
     }
     if (txt) {
       if (isSelfRoom) {
-        // Pure Command vs agy Auto Mode vs Self-Conversation Split:
-        // 1. Shell or `agy` command (from ANY top view) -> executes directly & replies!
-        // 2. Active `agy` Auto Mode or explicit AI mode on Terminal -> sends prompt to AI (auto-translated if peerLang set)!
-        // 3. Anything else -> clean conversation with yourself!
-        if (isShellCommandText(txt)) {
+        const lower = txt.toLowerCase();
+        // Clean Terminal-Free Talk Routing:
+        // 1. Explicit `agy off` / `agy --list` / `agy ...` launch or `!cmd` headless run
+        // 2. Active AI mode -> every Talk message goes straight to the selected AI!
+        // 3. AI OFF -> clean personal memo (or 1-word AI activator `gemini`/`claude`/`openai`)
+        if (lower === 'agy off' || isAgyListCommand(txt) || isAgyLaunchCommand(txt) || txt.startsWith('!')) {
           await executeSelfMemoCommand(txt, room.id);
-        } else if (selfAgyAutoConnected || (selfTerminalMode && selfAiTool !== 'shell')) {
-          await submitSelfTerminalOrAi(txt, room.id);
+        } else if (selfAiTool !== 'off' || selfAgyAutoConnected) {
+          await submitSelfAiMessage(txt, room.id);
+        } else if (lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
+          await selectSelfAiTool(lower === 'codex' ? 'openai' : (lower as AiToolId));
         } else {
           await talk.sendMessage(txt, room.id);
           getNativePtyBridge()?.notesAppendMemoLog?.('me', txt);
@@ -497,29 +520,131 @@
     }
   }
 
+  async function selectSelfAiTool(tool: AiToolId) {
+    if (tool === 'off') {
+      selfAiTool = 'off';
+      selfAgyAutoConnected = false;
+      selfAgyMode = 'off';
+      talk.showToast('AI 꺼짐 · 일반 메모 모드');
+      return;
+    }
+    if (tool === 'agy') {
+      selfAiTool = 'agy';
+      selfAgyMode = 'independent';
+      selfAiBusy = true;
+      try {
+        const res = await runAgyIndependentBridge('agy --mode auto --new-session', true, !selfAgyConvId, undefined, selfAgyConvId);
+        selfAgyOnline = res.connected;
+        if (res.connected) {
+          selfAgyAutoConnected = true;
+          if (res.conversationId) selfAgyConvId = res.conversationId;
+          talk.showToast('agy 켜짐 · 바로 대화하세요');
+        } else {
+          selfAgyAutoConnected = false;
+          talk.showToast('로컬 agy 미연결 · 다른 AI 또는 키 설정을 확인하세요', 2600);
+        }
+      } finally {
+        selfAiBusy = false;
+      }
+      return;
+    }
+    selfAiTool = tool;
+    selfAgyAutoConnected = false;
+    const label = tool === 'orchestrate' ? 'AI 통합' : tool === 'gemini' ? 'Gemini' : tool === 'claude' ? 'Claude' : 'OpenAI';
+    talk.showToast(`${label} 켜짐 · 바로 대화하세요`);
+  }
+
+  async function handleHeaderAiTap() {
+    if (selfAiTool === 'off') {
+      showAiBar = true;
+      const online = Boolean(getNativePtyBridge()?.agyBridgeProbe?.());
+      selfAgyOnline = online;
+      if (online) {
+        await selectSelfAiTool('agy');
+      } else if (selfAiVault.geminiKey) {
+        await selectSelfAiTool('gemini');
+      } else if (selfAiVault.claudeKey) {
+        await selectSelfAiTool('claude');
+      } else if (selfAiVault.openaiKey) {
+        await selectSelfAiTool('openai');
+      }
+    } else {
+      showAiBar = !showAiBar;
+    }
+  }
+
+  async function startFreshAgySession() {
+    selfAgyConvId = '';
+    selfAiTool = 'agy';
+    selfAgyMode = 'independent';
+    selfAiBusy = true;
+    try {
+      const res = await runAgyIndependentBridge('agy --mode auto --new-session', true, true, undefined, '');
+      selfAgyOnline = res.connected;
+      if (res.connected) {
+        selfAgyAutoConnected = true;
+        talk.showToast('새 agy 대화를 시작합니다');
+      }
+    } finally {
+      selfAiBusy = false;
+    }
+  }
+
+  async function loadSavedAgySessions() {
+    loadingAgySessions = true;
+    try {
+      const lr = await listAgySessionsBridge();
+      if (lr.ok) {
+        selfAgySessions = lr.sessions || [];
+        if (lr.activeConversationId) selfAgyConvId = lr.activeConversationId;
+      } else {
+        selfAgySessions = [];
+      }
+    } finally {
+      loadingAgySessions = false;
+    }
+  }
+
+  async function resumeSavedAgySession(id: string, title: string) {
+    selfAgyConvId = id;
+    selfAiTool = 'agy';
+    selfAgyMode = 'independent';
+    selfAiBusy = true;
+    try {
+      const res = await runAgyIndependentBridge(`agy --resume ${id}`, true, false, undefined, id);
+      selfAgyOnline = res.connected;
+      if (res.connected) {
+        selfAgyAutoConnected = true;
+        talk.showToast(`이어하기: ${(title || '이전 대화').slice(0, 20)}`);
+      }
+    } finally {
+      selfAiBusy = false;
+    }
+  }
+
+  function stopRunningAi() {
+    getNativePtyBridge()?.agyBridgeCtrlC?.();
+    selfAiBusy = false;
+    talk.showToast('AI 실행 중단 요청됨');
+  }
+
   async function executeSelfMemoCommand(cmdRaw: string, roomId: string) {
     const clean = normalizeShellCommand(cmdRaw);
     const lower = clean.toLowerCase();
 
     if (lower === 'agy off') {
-      const savedId = selfAgyConvId;
       selfAgyAutoConnected = false;
       selfAgyMode = 'off';
-      selfAiTool = 'shell';
-      await talk.sendMessage(`$ agy off`, roomId);
-      const offNote = savedId
-        ? `agy 자동 모드를 종료했습니다.\n나중에 이어서 작업하려면 commands.md에 저장된 아래 명령어를 실행하세요:\nagy --mode auto --dangerously-skip-permissions --resume ${savedId}`
-        : 'agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.';
-      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, offNote, 'agy', true);
+      selfAiTool = 'off';
+      talk.upsertSelfStreamMessage(roomId, `agy_off_${Date.now()}`, 'AI를 껐습니다. 이제 일반 메모 모드로 동작합니다.', 'agy', true);
       return;
     }
 
-    // `agy --list` -> list saved conversation IDs with ready-to-use --resume commands!
     if (isAgyListCommand(clean)) {
-      await talk.sendMessage(`$ ${clean}`, roomId);
       selfAiBusy = true;
       try {
         const lr = await listAgySessionsBridge();
+        if (lr.sessions) selfAgySessions = lr.sessions;
         talk.upsertSelfStreamMessage(roomId, `agy_list_${Date.now()}`, lr.text, 'agy', true);
       } finally {
         selfAiBusy = false;
@@ -527,12 +652,9 @@
       return;
     }
 
-    // `agy --mode auto --new-session` / `agy --resume <ID>` -> independent session (skip-permissions kept ON!)
-    // `agy --mode auto ... --continue` -> shared Ground Studio session
     if (isAgyLaunchCommand(clean)) {
       const resumeId = extractAgyResumeId(clean);
       const wantsIndependent = Boolean(resumeId) || isAgyIndependentCommand(clean) || !lower.includes('--continue');
-      await talk.sendMessage(`$ ${clean}`, roomId);
       selfAiBusy = true;
       try {
         const res = wantsIndependent
@@ -546,24 +668,14 @@
           if (res.conversationId) selfAgyConvId = res.conversationId;
           else if (resumeId) selfAgyConvId = resumeId;
         }
-        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, wantsIndependent ? 'agy (독립)' : 'agy', true);
+        talk.upsertSelfStreamMessage(roomId, `agy_boot_${Date.now()}`, res.text, 'agy', true);
       } finally {
         selfAiBusy = false;
       }
       return;
     }
 
-    // 1-word AI tool switchers (`gemini`, `claude`, `openai`, `codex`)
-    if (lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
-      const targetTool: AiToolId = lower === 'codex' ? 'openai' : (lower as AiToolId);
-      selfAiTool = targetTool;
-      setTopPane('terminal');
-      await talk.sendMessage(`$ ${clean}`, roomId);
-      await talk.sendMessage(`[${targetTool}] AI 모드로 전환했습니다. 이제 바로 질문하세요.`, roomId);
-      return;
-    }
-
-    // Regular shell command -> write directly to built-in persistent shell and post real response in MemoTalk!
+    // Headless built-in shell execution (explicit `!cmd` or `실행` button on AI snippet)
     await talk.sendMessage(`$ ${clean}`, roomId);
     getNativePtyBridge()?.notesAppendMemoLog?.('cmd', `$ ${clean}`);
     selfAiBusy = true;
@@ -586,75 +698,26 @@
     executeSelfMemoCommand(cmd, room.id);
   }
 
-  async function handleNotepadPrompt(text: string) {
-    const clean = text.trim();
-    if (!clean || !room) return;
-    if (isSelfRoom) {
-      if (isShellCommandText(clean)) {
-        await executeSelfMemoCommand(clean, room.id);
-      } else if (selfAiTool !== 'shell') {
-        setTopPane('terminal');
-        await submitSelfTerminalOrAi(clean, room.id);
-      } else {
-        await talk.sendMessage(clean, room.id);
-      }
-    } else {
-      draft = clean;
-      tick().then(() => {
-        syncComposerHeight();
-        inputEl?.focus({ preventScroll: true });
-      });
-    }
-  }
-
-  async function submitSelfTerminalOrAi(txt: string, roomId: string) {
+  async function submitSelfAiMessage(txt: string, roomId: string) {
     const clean = txt.trim();
-    const lower = clean.toLowerCase();
-    const native = getNativePtyBridge();
-    if (splitRatio < 0.24) splitterRef?.glideTo(0.5, 0);
+    if (!clean) return;
 
-    // 1-word AI tool switchers (`agy`, `gemini`, `claude`, `openai`, `codex`)
-    if (lower === 'agy' || lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
-      const targetTool: AiToolId = lower === 'codex' ? 'openai' : (lower as AiToolId);
-      selfAiTool = targetTool;
-      if (targetTool === 'agy' && selfAgyOnline) {
-        await talk.sendMessage(`[agy] 로컬 브리지 연결됨`, roomId);
-        return;
-      }
-      native?.ptyStart?.(22, 68);
-      native?.ptyWrite?.(clean, true);
-      return;
-    }
-
-    // Direct raw shell commands execute verbatim in built-in C11 POSIX PTY at 0ms (never translated!)
-    if (selfAiTool === 'shell' && isShellCommandText(clean)) {
-      native?.ptyStart?.(22, 68);
-      native?.ptyWrite?.(clean, true);
-      return;
-    }
-
-    // Auto-translate natural language into room.peerLang (e.g. Korean -> English) for AI / Terminal input!
+    // Auto-translate natural language into room.peerLang (e.g. Korean -> English) if configured!
     let effectivePrompt = clean;
     const curRoom = talk.activeRoom;
-    if (curRoom?.peerLang && curRoom.peerLang !== talk.myLang && !isShellCommandText(clean)) {
+    if (curRoom?.peerLang && curRoom.peerLang !== talk.myLang) {
       const tr = await talk.translateText(clean, talk.myLang, curRoom.peerLang);
       if (tr && tr.trim()) effectivePrompt = tr.trim();
     }
 
     await talk.sendMessage(clean, roomId);
 
-    if (selfAiTool === 'shell') {
-      native?.ptyStart?.(22, 68);
-      native?.ptyWrite?.(effectivePrompt, true);
-      return;
-    }
-
     selfAiBusy = true;
     try {
-      const activeTarget: AiToolId = (selfAgyAutoConnected && selfAiTool === 'shell') ? 'agy' : selfAiTool;
+      const activeTarget: AiToolId = (selfAiTool === 'off' && selfAgyAutoConnected) ? 'agy' : selfAiTool;
       if (activeTarget === 'agy') {
         const useIndependent = selfAgyMode !== 'shared';
-        const senderLabel = useIndependent ? 'agy (독립)' : 'agy';
+        const senderLabel = 'agy';
         const progressMsgId = `agy_proc_${Date.now()}`;
         const answerMsgId = `agy_ans_${Date.now() + 1}`;
         const stepLines: string[] = [];
@@ -723,7 +786,7 @@
         for (const r of results) {
           talk.upsertSelfStreamMessage(roomId, `orch_${r.provider}_${Date.now()}`, `[${r.label}]\n${r.text}`, r.label, true);
         }
-      } else if (activeTarget !== 'shell') {
+      } else if (activeTarget !== 'off') {
         const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
         talk.upsertSelfStreamMessage(roomId, `ai_${activeTarget}_${Date.now()}`, `[${res.label}]\n${res.text}`, res.label, true);
       }
@@ -958,6 +1021,32 @@
 
       {#if !editingName}
         <div class="flex shrink-0 items-center gap-1">
+          {#if !talk.isPcMirrorMode && isSelfRoom}
+            {#if selfAiBusy}
+              <button
+                type="button"
+                onclick={stopRunningAi}
+                class="inline-flex h-8 cursor-pointer items-center rounded-full bg-rose-500 px-2.5 text-[11.5px] font-bold text-white shadow-[0_2px_8px_rgba(244,63,94,0.22)] transition hover:bg-rose-600 active:scale-95"
+              >중단</button>
+            {/if}
+            <button
+              type="button"
+              onclick={handleHeaderAiTap}
+              class={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold transition active:scale-95 ${
+                selfAiTool !== 'off'
+                  ? 'bg-sky-600 text-white shadow-[0_2px_8px_rgba(2,132,199,0.26)]'
+                  : 'bg-[var(--gt-surface)] text-slate-700 hover:bg-[var(--gt-surface-2)]'
+              }`}
+              style={selfAiTool !== 'off' ? '' : 'border: var(--gt-px) solid var(--gt-line-strong);'}
+              title="AI 켜기 · 전환"
+            >
+              <TalkIcons name={selfAiTool === 'off' ? 'agy' : selfAiTool} size={13} />
+              <span>{selfAiActiveLabel}</span>
+              {#if selfAiBusy}
+                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-white"></span>
+              {/if}
+            </button>
+          {/if}
           {#if !talk.isPcMirrorMode && !isSelfRoom}
             <button
               type="button"
@@ -1174,6 +1263,26 @@
       </div>
     {/if}
 
+    {#if !talk.isPcMirrorMode && isSelfRoom}
+      <SelfAiControlBar
+        open={showAiBar}
+        activeTool={selfAiTool}
+        agyOnline={selfAgyOnline}
+        busy={selfAiBusy}
+        sessions={selfAgySessions}
+        activeConvId={selfAgyConvId}
+        loadingSessions={loadingAgySessions}
+        onSelectTool={selectSelfAiTool}
+        onStopAi={stopRunningAi}
+        onNewAgySession={startFreshAgySession}
+        onLoadSessions={loadSavedAgySessions}
+        onResumeSession={resumeSavedAgySession}
+        onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
+        onVaultChange={(v) => { selfAiVault = v; }}
+        onCloseBar={() => { showAiBar = false; }}
+      />
+    {/if}
+
     {#if liveBarVisible}
       {@const isEarpiece = talk.liveAudioMode === 'earpiece'}
       {@const myCamOn = talk.liveCamSending && talk.liveRoomId === room.id}
@@ -1312,7 +1421,7 @@
 
     <!-- Seamless Integrated Rising Chat Curtain (Zero Splitter Bar — 120Hz Ruckig+acados GPU Curtain!) -->
     <div bind:this={splitContainerEl} class="relative min-h-0 flex-1 overflow-hidden bg-[var(--gt-surface)]">
-      <!-- Backdrop Layer (z-10): Full-Height Wrapper (Zero Double-Clip on PhotoBgStage!) + Side-Swipe (사진/파일 <-> 메모장 <-> 터미널) -->
+      <!-- Backdrop Layer (z-10): Full-Height Wrapper (Zero Double-Clip on PhotoBgStage!) + Side-Swipe (사진/파일 <-> 메모장) -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="absolute inset-0 z-10 overflow-hidden"
@@ -1325,28 +1434,11 @@
         ontouchend={onTopStageTouchEnd}
         ontouchcancel={() => { touchSwipeStart = null; }}
       >
-        {#if isSelfRoom && topPane === 'terminal'}
-          <SelfTerminalStage
-            heightPx={mediaHeightPx}
-            activeTool={selfAiTool}
-            agyOnline={selfAgyOnline}
-            busy={selfAiBusy}
-            peerLangLabel={peerLangSpec ? `${peerLangSpec.flag} ${peerLangSpec.label}` : ''}
-            onSelectTool={(t) => {
-              selfAiTool = t;
-              if (splitRatio < 0.28) splitterRef?.glideTo(0.5, 0);
-            }}
-            onAgyOnlineChange={(ok) => { selfAgyOnline = ok; }}
-            onOrchProvidersChange={(list) => { selfOrchProviders = list; }}
-            onVaultChange={(v) => { selfAiVault = v; }}
-          />
-        {:else if topPane === 'notepad'}
+        {#if topPane === 'notepad'}
           <SelfNotepadStage
             roomId={room.id}
             heightPx={mediaHeightPx}
             {isSelfRoom}
-            onRunCommand={runCommandInSelfTerminal}
-            onPromptText={handleNotepadPrompt}
             onSaveToPhone={(title, body) => talk.saveMemoTextFile(title, body)}
           />
         {:else}
@@ -1366,7 +1458,7 @@
         {/if}
 
         {#if mediaHeightPx > 48}
-          <!-- Ultra-Subtle Micro-Dot Swipe Indicator Positioned Just Above Curtain Rim -->
+          <!-- Ultra-Subtle Micro-Dot Swipe Indicator Positioned Just Above Curtain Rim (Media <-> Notepad) -->
           <div
             class="pointer-events-auto absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 px-2 py-0.5"
             style={`top: ${Math.max(4, Math.round(mediaHeightPx - 16))}px;`}
@@ -1383,14 +1475,6 @@
               aria-label="메모장"
               class={`h-1.5 cursor-pointer rounded-full transition-all ${topPane === 'notepad' ? 'w-3.5 bg-amber-500/85' : 'w-1.5 bg-slate-400/40'}`}
             ></button>
-            {#if isSelfRoom}
-              <button
-                type="button"
-                onclick={() => setTopPane('terminal')}
-                aria-label="터미널"
-                class={`h-1.5 cursor-pointer rounded-full transition-all ${topPane === 'terminal' ? 'w-3.5 bg-emerald-400/90' : 'w-1.5 bg-slate-400/40'}`}
-              ></button>
-            {/if}
           </div>
         {/if}
       </div>
@@ -1950,7 +2034,7 @@
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfTerminalMode ? '입력' : '메모') : '메시지'}
+          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfAiTool !== 'off' ? `${selfAiActiveLabel}에게 말하기` : '메모') : '메시지'}
           class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 

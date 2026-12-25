@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **50** commits · **80** AI moments
+- **Totals**: **50** commits · **83** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
 - [[Daily/2026-12-25|2026-12-25]] 17:32 `cc92825` — feat(agy): v3.36.0 saved ID --resume/--list, Notepad commands.md (no chips) & zero-wait live AI streaming in Talk
 - [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
@@ -40,9 +41,13 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:28 `aeae6d1` — GroundTalk v3.13.0: per-room font size & cognitive font settings (Instant OTA, 18/18 gate)
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
-- [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 18:11 ([[Conversations/2026-12-25_77682d00|77682d00]]): **지금, 작업 다 하시고 답변이 이 톡에 안뜨네요? 그리고 그라운드톡 업데이트는 ota로 하잖아요? 업데이트가 되었으면 상단에 톡업데이트가 떠야하는거 아닐까요?**
+- [[Daily/2026-12-25|2026-12-25]] 18:03 ([[Conversations/2026-12-25_77682d00|77682d00]]): **지금 그라운드톡의 터미널을 지워버릴 수는 없을까요? 그냥 내장이고, 경로 표시 없이 바로 인공지능만 킬 수 있으면 되고 톡으로 주고 받을 수 있으면 충분한데요. 터미널을 꼭 볼 필요는 없어보여요**
+  - 빌드 및 검증 게이트 실행을 기다리고 있습니다.
+- [[Daily/2026-12-25|2026-12-25]] 17:51 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please remove the line selection, line copy, and other functions, and only copy, line copy, and paste work properly when you press and hold the button.**
+  - Done! **`GroundTalk v3.38.0` (`vc 442`)** removes all extra buttons from Notepad and puts **only `복사` · `줄 복사` · `붙여넣기`** into a clean long-press popup backed by native Android `ClipboardManager`. ### Install GroundTalk `v3.38.0` (`vc 442`, Signed OTA + Clean Notepad) https://git
 - [[Daily/2026-12-25|2026-12-25]] 17:42 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please allow us to copy entire lines from our notepad. Even if it's not as good as Notion, please be sure to copy the information you want from Notepad.**
   - Done! **`GroundTalk v3.37.0` (`vc 441`)** adds guaranteed native Android clipboard copying plus **1-tap whole-line copy** right inside Notepad (`commands.md` & `notepad.md`). ### Install GroundTalk `v3.37.0` (`vc 441`, Signed OTA + Native Clipboard) https://github.com/HoyongNa/Gr
 - [[Daily/2026-12-25|2026-12-25]] 17:28 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Yes, please add it. I think it would be good to do it accurately when continuing. Please put the command in notepad. Create a command file and place it in Notepad, and delete frequently used commands. Also, please let us know through Talk about what the artifi**
@@ -106,10 +111,4 @@
   - **`GroundTalk v3.16.1`** 입력창 멀티라인 자동 크기 조절을 적용하고 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L209-L246)) * **실시간 줄 수 자동 확장 (`sync
 - [[Daily/2026-12-24|2026-12-24]] 12:42 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 진행해주세요. 맵은 없애고, GPS좌표만 찍어서 전달해주는걸로 합시다. 궁금하면 맵에 찍어보겠죠**
   - **`GroundTalk v3.16.0`** 실시간 음성·카메라·GPS 군사급 암호화 보강(`GTL.2.`)과 **지도 완전 제거(순수 GPS 좌표 전용)** 작업을 완료하고, **Instant OTA + `:8798` 릴레이(`HTTP/2 200`)**까지 즉시 배포했습니다. (APK 재설치 없이 기존 앱을 다시 열면 자동 적용됩니다.) --- ### 1. 적용된 4가지 핵심 보안 · UI 개선 1. **실시간 스트림 완전 순방향 비밀성(PFS) 적용** ([talk_crypto.ts](file
-- [[Daily/2026-12-24|2026-12-24]] 12:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이건 놔두고 그라운드톡으로 돌아갑시다. 그라운드톡에서 음성, 카메라, GPS정보를 주고 받을 때 정보가 암호화가 잘되어서 전달되고 있나요?**
-  - 결론부터 말씀드리면, **음성·카메라·GPS 내용 자체는 모두 종단간 암호화(AES-256-GCM)되어 전달되고 있습니다.** 다만 실제 코드를 끝까지 감사해 보니, **"대통령·군사급 보안"** 기준으로 지금 바로 조여두면 훨씬 완벽해지는 **4가지 허점(메타데이터·경로·PFS)**도 같이 발견했습니다. --- ### 1. 현재 적용되어 있는 암호화 (코드 확인 완료) * **전송 전 100% E2E 암호화** ([talk_crypto.ts](file:///data/data/com.termux/
-- [[Daily/2026-12-24|2026-12-24]] 11:03 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 앱 만들어보시죠. 그리고 실제로 BLE태그랑 NFC를 붙여서 직접 제가 제작해보게끔 물품 링크 주세요**
-  - **`찾아줘 (GroundTag v1.0.0)`** 앱 개발과 서명 APK 빌드(`72 KB`, `ARM64+ARMv7`, R8)가 **1회 통과(`8/8` 게이트 · `HTTP/2 200`)**로 완료되었습니다. --- ### 1. 앱 다운로드 (그라운드톡에 바로 붙여넣기 가능) * 클릭 설치: [GroundTag-v1.0.0-android.apk (72 KB)](https://github.com/HoyongNa/GroundTag/releases/latest/download/GroundTag-v
-- [[Daily/2026-12-24|2026-12-24]] 02:11 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 잠시 딴길로 새서 카메라 앱을 하나 만들어봅시다. 어머니께서 카메라 찍는데, 빛이 들어와서 어르신들 사진 찍을 때 방해되는게 별로라고 하시네요, 이거 영상편집 기술을 활용해서 주간복지센터에서 사진 찍을 때 태양광이 너무 카메라로 들어와서 방해되지 않게 끔 만들어드립시다. 기본 카메라 앱은 너무 복잡하니까, 어른들이 간편하게 쓸 수 있게 끔 UI를 하고 아주 빠르고 사용하기 쉽고, 사진 잘 나오게 해서 만들어드립시다. 모시는 어르신들 사진 빨 잘나오도록 해**
-  - 어머니께서 주간복지센터에서 어르신들 사진을 눈부심 없이 화사하고 쉽게 찍으실 수 있는 **`햇살카메라 (GroundCam v1.0.0)`** 완성·검증·배포 완료했습니다! (**전체 APK 용량 단 `77.4 KB`** · **인터넷 권한 `0개`** · 어르신 사진 100% 폰 내부 보관) --- ### 1. 태양광 역광 차단 + 어르신 사진빨 2중 엔진 - **1단계 · 카메라 하드웨어 실시간 역광 제어** ([Camera2Controller.kt](file:///data/data/com.te
 <!-- AUTO-CM-END -->

@@ -1,4 +1,4 @@
-# GroundTalk v3.19.2 — 요구사항 정본 (`REQUIREMENTS.md`)
+# GroundTalk v3.39.0 — 요구사항 정본 (`REQUIREMENTS.md`)
 
 1. **GTALK-01 · Ground Studio 동일 고정 커튼(Stationary Curtain) 120Hz `Ruckig+acados` WASM 5:5 일체형 상승 커튼 & 멀티라인 자동 확장 입력창 & 70ms 네이티브 터보 사진함 & 미리보기 후 수동 전송**: 상단 사진·파일·화상 레이어(`z-20`, GPU `clip-path`)와 하단 일체형 상승 대화 커튼(`gt-curtain-lip`, `20px` 상단 라운드)이 별도 스플릿터 바 없이 자연스럽게 연결되며, 드래그 중 말풍선 이동량 **`0.000 px`**를 보장한다. 하단 입력창은 1줄(`38px`)에서 시작해 줄이 넘어가면 **최대 5줄(`148px`)까지 실시간 자동 확장**(`syncComposerHeight`)되고 전송 즉시 1줄로 복귀한다. `+` 버튼은 `0ms onpointerdown`으로 권한 0개의 Android 13+ 네이티브 **`MediaStore.ACTION_PICK_IMAGES`** 사진함을 `Intent.createChooser` 없이 즉시 호출하고, 백그라운드 하드웨어 `ImageDecoder` 서브샘플링+단일 패스 WebP로 압축해 입력창 위 썸네일 트레이(`×` 취소 · 수동 `전송(↑)`)에 올린다. 배경 길게 누르기→배경 변경, 메시지 길게 누르기→`[복사] · [글꼴]` 직접 조작을 지원한다.
 11. **GTALK-11 · TCP식 정직한 전송·수신·읽음 상태 (`전송중… → 전송됨 / 전송실패·재전송 → ✓ 수신 → ✓✓ 읽음`) & 서버 재기동 커서 자가복구 & 방별 직렬 Ratchet 큐**:
@@ -19,3 +19,6 @@
    - **순수 Enable/Disable 신호 매트릭스**: 내 송출(PUB)과 참여자별 수신(SUB: 영상/음성/GPS)을 수락·거절 팝업 없이 독립 토글로 제어하며, 최대 4인 `2×2` 화상 그리드 + 4슬롯 네이티브 `AudioTrack` 믹서(수화기 근접센서 / 스피커 모드)를 지원한다.
    - **군사급 `GTL.2.` 실시간 암호화**: ① 세션별 256-bit 임시 키(`generateLiveSessionKey`, 5분 자동 회전, 종료 시 RAM 즉시 소각 `purgeLiveKeyCache`)를 기존 `GT2.` 전방 비밀성 래칫(`kind: 'live_key'`, 무음)으로 배포해 **실시간 음성·영상·GPS에도 완전 순방향 비밀성(PFS)** 보장, ② 와이어 헤더에서 평문 `senderId` 완전 제거(`GTL.2.<bucket>.<lsid>.<iv>.<ct>`), ③ 고정 블록 CSPRNG 패딩(`512/1536/4096/8192/16384B`)으로 트래픽 길이 분석 차단, ④ 64프레임 슬라이딩 리플레이 비트맵(`acceptLiveSequence`)으로 60초 창 내 재전송 공격 차단, ⑤ **로컬 최우선 무중계(Strict Local-First)**: 같은 Wi-Fi LAN 직결 시 외부 릴레이 송출 **`0 B`** 강제(원격 참여자 감지 시에만 자동 브리지).
    - **지도 완전 제거 · 순수 GPS 좌표 표시**: VWorld/OpenStreetMap 외부 지도 타일 요청(`0건`)을 전면 제거하고, E2E 암호화된 순수 GPS 좌표(`위도, 경도 · 정확도 · 거리/방위각`) + 1탭 `좌표 복사` + 선택적 `지도 열기`만 제공한다.
+12. **GTALK-12 · 터미널 화면 완전 삭제 · 무표시 내장 런타임 & 1탭 직결 AI 톡 (`v3.39.0`, `GT-41`)**:
+   - **가시 터미널 UI 영구 제거**: 상단 3번째 터미널 창(`SelfTerminalStage.svelte`)·검정 콘솔 출력·경로 표시(`bash · ~/notes`, `~/notes/notepad.md`, `~/notes/commands.md`)·`commands.md` 탭을 화면에서 완전 제거한다. 상단 스와이프는 전 대화방 동일하게 `사진/파일 ↔ 메모장` 2면만 유지하며, 메모장은 순수 `메모장` + 길게 누르기 `복사 · 줄 복사 · 붙여넣기`만 제공한다.
+   - **무표시 내장(Headless) 실행 + 1탭 AI 직결 톡 (`SelfAiControlBar.svelte`)**: 내장 Linux/AI 브리지(`EmbeddedRuntimeManager`·`GroundTalkPtyShell`)는 백그라운드에 조용히 유지하고, `내 메모` 상단 헤더의 단일 `AI` 버튼 1탭만으로 `agy` / `Gemini` / `Claude` / `OpenAI` / `통합`을 즉시 켜고 끄며(`새 대화` · `이어하기` 저장 세션 1탭 재개 · `중단` · `API 키` 포함), 모든 대화·중간 진행 과정·스트리밍 답변을 순수 톡 말풍선으로만 주고받는다.

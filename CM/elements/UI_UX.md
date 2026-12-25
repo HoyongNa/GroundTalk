@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **96** AI moments
+- **Totals**: **59** commits · **98** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:53 `d7bfd6a` — feat(notepad): v3.38.0 ultra-clean Notepad header + long-press Copy / Line Copy / Paste menu with native Android clipboard
 - [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
 - [[Daily/2026-12-25|2026-12-25]] 17:32 `cc92825` — feat(agy): v3.36.0 saved ID --resume/--list, Notepad commands.md (no chips) & zero-wait live AI streaming in Talk
 - [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
@@ -40,9 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 12:54 `6b95d32` — GroundTalk v3.16.1: auto-expanding multiline chat composer (38px..148px, instant 1-line reset on send, 20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 12:48 `3f3b948` — GroundTalk v3.16.0: GTL.2. military-grade live E2E (PFS session keys, hidden senderId, fixed-bucket padding, 64-frame replay bitmap, strict local-first LAN zero-relay) + map-free pure GPS coordinates (20/20 gate)
 - [[Daily/2026-12-24|2026-12-24]] 02:40 `22c8781` — GroundTalk v3.15.1: 1-tap direct .apk install inside chat (앱 설치) + clickable URL links in all chat bubbles (vc 421, 19/19 gate)
-- [[Daily/2026-12-24|2026-12-24]] 01:59 `770b1d1` — GroundTalk v3.15.0: remove separate splitter bar -> seamless integrated rising chat curtain sheet (Instant OTA, 19/19 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 18:03 ([[Conversations/2026-12-25_77682d00|77682d00]]): **지금 그라운드톡의 터미널을 지워버릴 수는 없을까요? 그냥 내장이고, 경로 표시 없이 바로 인공지능만 킬 수 있으면 되고 톡으로 주고 받을 수 있으면 충분한데요. 터미널을 꼭 볼 필요는 없어보여요**
+  - 빌드 및 검증 게이트 실행을 기다리고 있습니다.
+- [[Daily/2026-12-25|2026-12-25]] 17:51 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please remove the line selection, line copy, and other functions, and only copy, line copy, and paste work properly when you press and hold the button.**
+  - Done! **`GroundTalk v3.38.0` (`vc 442`)** removes all extra buttons from Notepad and puts **only `복사` · `줄 복사` · `붙여넣기`** into a clean long-press popup backed by native Android `ClipboardManager`. ### Install GroundTalk `v3.38.0` (`vc 442`, Signed OTA + Clean Notepad) https://git
 - [[Daily/2026-12-25|2026-12-25]] 17:42 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please allow us to copy entire lines from our notepad. Even if it's not as good as Notion, please be sure to copy the information you want from Notepad.**
   - Done! **`GroundTalk v3.37.0` (`vc 441`)** adds guaranteed native Android clipboard copying plus **1-tap whole-line copy** right inside Notepad (`commands.md` & `notepad.md`). ### Install GroundTalk `v3.37.0` (`vc 441`, Signed OTA + Native Clipboard) https://github.com/HoyongNa/Gr
 - [[Daily/2026-12-25|2026-12-25]] 17:28 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Yes, please add it. I think it would be good to do it accurately when continuing. Please put the command in notepad. Create a command file and place it in Notepad, and delete frequently used commands. Also, please let us know through Talk about what the artifi**
@@ -107,8 +111,4 @@
   - **`GroundTalk v3.17.1`** 사진·파일 미리보기 대기 트레이 및 수동 전송 적용과 **Instant OTA + 서버 재기동(`HTTP/2 200`)**을 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L990-L1065), [talk_store.svelte.ts
 - [[Daily/2026-12-24|2026-12-24]] 13:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 메시지 보내는 것 옆에 + 로 사진함 여는거 지금 너무 느린데, 빠르게 해주실 수 있을까요?**
   - **`GroundTalk v3.17.0 (vc 422)`** 서명 APK 빌드(`316 KB`, `21/21` 게이트 PASS)와 자동 업데이트 배너·서버 재기동(`HTTP/2 200`)까지 모두 완료했습니다. ### 적용된 고속화 내용 * **0ms 즉발 네이티브 사진함 (`~1,000ms → ~70ms`)** ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/
-- [[Daily/2026-12-24|2026-12-24]] 13:00 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **... 눌렀을 때 뜨는 것도 센서공유 쪽에 단순하게 음성, 카메라, GPS 이렇게 해주세요. 항상 UI는 극단적으로 깔끔하면서 깔끔하고 단순함 위에 아름다움이 드러나야해요**
-  - **`GroundTalk v3.16.3`** `···` 메뉴의 **`센서공유`** 영역을 극단적으로 단순하고 균형 잡힌 디자인으로 정제해 배포 완료했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L563-L625)) * **3열 대칭 타일 (`음성` · `카메라` · `GPS`)**
-- [[Daily/2026-12-24|2026-12-24]] 12:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 위에 라이브라고 되어있는데, 센서공유 라고 합시다**
-  - **`GroundTalk v3.16.2`** 상단 버튼과 메뉴의 `라이브` 표기를 모두 **`센서공유`**로 변경하고 배포 완료했습니다. * 변경 위치: [ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L438-L442) (상단 `센서공유` 버튼 · `···` 메뉴 `내 센서공유 (카메라 · 음성 · GPS)`
 <!-- AUTO-CM-END -->

@@ -403,7 +403,7 @@ class GroundTalkPtyShell(
                 val outTxt = synchronized(cap.buf) { cap.buf.toString().trim() }
                 val finalResp = when {
                     outTxt.isNotEmpty() -> outTxt
-                    !finished -> "(실행 중 — 상단 터미널에서 출력을 확인하세요)"
+                    !finished -> "(백그라운드에서 계속 실행 중입니다)"
                     cap.exitCode == 0 -> "(완료)"
                     else -> "(종료 코드: ${cap.exitCode})"
                 }
@@ -636,21 +636,29 @@ class GroundTalkPtyShell(
                 }
                 val activeId = r.optString("activeConversationId", "")
                 val sessions = r.optJSONArray("sessions")
+                val outSessions = org.json.JSONArray()
                 val sb = StringBuilder()
-                sb.append("저장된 agy 세션 목록 (복사 후 --resume <ID>로 이어서 실행):\n")
-                if (activeId.isNotEmpty()) {
-                    sb.append("● 현재 GroundTalk 세션: $activeId\n")
-                }
+                sb.append("저장된 agy 대화 목록:\n")
                 val count = sessions?.length() ?: 0
                 for (i in 0 until minOf(count, 10)) {
                     val s = sessions?.optJSONObject(i) ?: continue
                     val id = s.optString("id", "")
                     val title = s.optString("title", "").take(38)
                     val mod = s.optString("modified", "")
-                    sb.append("${i + 1}. $title ($mod)\n   agy --mode auto --dangerously-skip-permissions --resume $id\n")
+                    if (id.isNotEmpty()) {
+                        outSessions.put(JSONObject().put("id", id).put("title", title).put("modified", mod))
+                    }
+                    sb.append("${i + 1}. $title ($mod)\n")
                 }
                 if (count == 0) sb.append("(저장된 대화가 없습니다)\n")
-                onDone(JSONObject().put("ok", true).put("text", sb.toString().trim()).toString())
+                onDone(
+                    JSONObject()
+                        .put("ok", true)
+                        .put("activeConversationId", activeId)
+                        .put("sessions", outSessions)
+                        .put("text", sb.toString().trim())
+                        .toString()
+                )
             } catch (t: Throwable) {
                 onDone(JSONObject().put("ok", false).put("text", "세션 목록 오류: ${t.message}").toString())
             }
@@ -691,8 +699,7 @@ class GroundTalkPtyShell(
                             .put("connected", false)
                             .put(
                                 "text",
-                                "내장 Linux 터미널(bash · python3 · git · notes)은 단독 실행 중입니다.\n" +
-                                    "독립 agy 자동 모드를 쓰려면 이 폰의 로컬 브리지(:8760)가 켜져 있어야 합니다."
+                                "로컬 agy 브리지(:8760)가 꺼져 있습니다. 상단 AI 바에서 Gemini · Claude · OpenAI 키를 설정하거나 로컬 브리지를 켜 주세요."
                             )
                         onDone(err.toString())
                         return@Thread
@@ -700,12 +707,9 @@ class GroundTalkPtyShell(
                     val cid = started.optString("conversationId", cleanResume)
                     if (cid.isNotEmpty()) saveResumeCommandToFile(cid, "resumed")
                     val msg = if (cid.isNotEmpty()) {
-                        "● 독립 agy 자동 모드 연결됨 (skip-permissions 유지)\n" +
-                            "ID: $cid\n" +
-                            "이제 메모톡에 입력하면 AI 작업 과정과 답변이 실시간으로 표시됩니다. (종료: agy off)"
+                        "● agy 연결됨 — 바로 대화하세요."
                     } else {
-                        "● 새 독립 agy 자동 모드 시작됨 (Ground Studio와 완전 분리 · skip-permissions 유지)\n" +
-                            "첫 질문을 보내면 고유 ID가 자동 발급되어 명령어 파일(~/notes/commands.md)에 저장됩니다. (종료: agy off)"
+                        "● 새 agy 대화가 준비되었습니다 — 바로 질문해 보세요."
                     }
                     appendOutput("$ $clean\n$msg\n")
                     val res = JSONObject()
@@ -725,9 +729,9 @@ class GroundTalkPtyShell(
                 if (!sent.optBoolean("ok", false)) {
                     val errCode = sent.optString("error", "offline")
                     val errMsg = if (errCode == "busy") {
-                        "독립 agy 세션이 이전 작업을 실행 중입니다. 잠시 후 다시 보내거나 ^C로 중단하세요."
+                        "agy가 이전 작업을 실행 중입니다. 잠시 후 다시 보내거나 중단 버튼을 눌러주세요."
                     } else {
-                        "독립 agy 브리지(:8760)에 연결할 수 없습니다."
+                        "로컬 agy 브리지(:8760)에 연결할 수 없습니다."
                     }
                     onDone(JSONObject().put("ok", false).put("connected", errCode == "busy").put("text", errMsg).toString())
                     return@Thread
@@ -877,8 +881,7 @@ class GroundTalkPtyShell(
                         .put("connected", false)
                         .put(
                             "text",
-                            "내장 Linux 터미널(bash · python3 · git · notes)은 단독 실행 중입니다.\n" +
-                                "단, agy(273MB 외부 CLI)를 쓰려면 이 폰의 로컬 브리지(:8760)가 켜져 있거나, 상단 키 아이콘에서 Gemini/Claude/OpenAI 키를 입력해 주세요."
+                            "로컬 agy 브리지(:8760)가 꺼져 있습니다. 상단 AI 바에서 Gemini · Claude · OpenAI 키를 입력하거나 로컬 브리지를 켜 주세요."
                         )
                     onDone(err.toString())
                     return@Thread
@@ -924,9 +927,9 @@ class GroundTalkPtyShell(
                         }
                     }
                     val msg = if (booted) {
-                        "● agy 자동 모드 실행 완료 ($launchCmd)\n이제 메모톡에 바로 대화하면 agy가 응답합니다. (종료: agy off)"
+                        "● agy 연결됨 — 바로 대화하세요."
                     } else {
-                        "● agy 자동 모드 시작 요청됨 ($launchCmd)\n터미널에서 부팅 중입니다. 잠시 후 바로 대화하세요."
+                        "● agy 시작 중입니다. 잠시 후 바로 대화하세요."
                     }
                     appendOutput("$msg\n")
                     val res = JSONObject().put("ok", true).put("connected", true).put("text", msg)
@@ -985,9 +988,9 @@ class GroundTalkPtyShell(
                     replyText = if (astStep > beforeAstStep && astText.isNotEmpty()) {
                         astText
                     } else if (lastStatus.isNotEmpty()) {
-                        "agy 작업 진행 중 ($lastStatus) — 상단 터미널에서 계속 확인할 수 있습니다."
+                        "agy 작업 진행 중 ($lastStatus) — 완료되면 자동으로 표시됩니다."
                     } else {
-                        "agy에 전달되었습니다. 상단 터미널에서 진행 상황을 확인하세요."
+                        "agy에 전달되었습니다. 완료되면 자동으로 표시됩니다."
                     }
                 }
                 appendOutput("agy: ${replyText.take(600)}\n")

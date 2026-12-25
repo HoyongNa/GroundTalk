@@ -327,38 +327,36 @@ check('GT-29', 'Always-On Service-Owned Auto-Discovery BLE & LAN Mesh (No App Op
   !ktTxt.includes('bleMesh?.stop()'));
 const ptyCTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/cpp/gs_talk_pty.c'), 'utf8');
 const ptyKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundTalkPtyShell.kt'), 'utf8');
-const selfTermTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfTerminalStage.svelte'), 'utf8');
+const selfAiBarPath = path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfAiControlBar.svelte');
+const selfAiBarTxt = fs.existsSync(selfAiBarPath) ? fs.readFileSync(selfAiBarPath, 'utf8') : '';
+const selfTermExists = fs.existsSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfTerminalStage.svelte'));
 const aiOrchTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/talk_ai_orchestrator.ts'), 'utf8');
 const chatSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_chat/ChatPane.svelte'), 'utf8');
-check('GT-30', 'My Memo Built-In C11 POSIX PTY Terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + Peer-Lang AI Translation + Clean Input',
+check('GT-30', 'My Memo Headless Built-In Engine + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + Peer-Lang AI Translation + Clean Input',
   ptyCTxt.includes('/dev/ptmx') &&
   ptyKtTxt.includes('GroundTalkPtyShell') &&
   ptyKtTxt.includes('callOfficialAiApi') &&
-  selfTermTxt.includes('orchestrate') &&
-  selfTermTxt.includes('gemini') &&
-  selfTermTxt.includes('claude') &&
-  selfTermTxt.includes('openai') &&
+  selfAiBarTxt.includes('orchestrate') &&
+  selfAiBarTxt.includes('gemini') &&
+  selfAiBarTxt.includes('claude') &&
+  selfAiBarTxt.includes('openai') &&
   aiOrchTxt.includes('runAiOrchestration') &&
-  aiOrchTxt.includes('isShellCommandText') &&
-  chatSvelteTxt.includes('SelfTerminalStage') &&
+  chatSvelteTxt.includes('SelfAiControlBar') &&
   !chatSvelteTxt.includes('메모, 할 일(- [ ]), 링크 또는 파일...'));
 const notepadSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/SelfNotepadStage.svelte'), 'utf8');
-check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, Side-Swipe Dual-File Notepad commands.md/notepad.md + Save to Phone + Last-Opened Pane Memory)',
-  notepadSvelteTxt.includes('commands.md') &&
+check('GT-31', 'Swipeable Top File/Notepad Stage (Default Photo/File, Side-Swipe Clean Notepad + Save to Phone + Last-Opened Pane Memory)',
   notepadSvelteTxt.includes('onSaveToPhone') &&
-  notepadSvelteTxt.includes('onPromptText') &&
   chatSvelteTxt.includes('SelfNotepadStage') &&
   chatSvelteTxt.includes('loadLastTopPane') &&
   chatSvelteTxt.includes('onTopStagePointerUp') &&
   chatSvelteTxt.includes('saveMemoTextFile'));
-check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + Notepad Enter Command Execution + Clean Regular Terminal',
+check('GT-32', 'MemoTalk Headless Command Bridge + Live Execution Reply + Direct AI Talk',
   ptyKtTxt.includes('execAndCaptureAsync') &&
   ktTxt.includes('ptyExecCaptureAsync') &&
   aiOrchTxt.includes('execPtyCommandWithResponse') &&
-  notepadSvelteTxt.includes('isShellCommandText') &&
   chatSvelteTxt.includes('executeSelfMemoCommand') &&
-  chatSvelteTxt.includes('isShellCommandText'));
-check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Height Non-Clipped Top Backdrop + Header/Stage Side-Swipe',
+  chatSvelteTxt.includes('submitSelfAiMessage'));
+check('GT-33', 'Bulletproof Sentinel-Framed Persistent Headless Shell + Full-Height Non-Clipped Top Backdrop + Header/Stage Side-Swipe',
   ptyKtTxt.includes('ProcessBuilder') &&
   ptyKtTxt.includes('SENTINEL_PREFIX') &&
   ptyKtTxt.includes('redirectErrorStream(true)') &&
@@ -367,19 +365,17 @@ check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Hei
   chatSvelteTxt.includes('finishTopSwipe') &&
   chatSvelteTxt.includes('class="absolute inset-0 z-10 overflow-hidden"') &&
   !chatSvelteTxt.includes('title="메모장 · 자주 쓰는 명령어"'));
-check('GT-34', 'Notepad Auto-Run Command on Enter + Strict Command vs Self-Conversation Split in MemoTalk',
-  notepadSvelteTxt.includes('handleEditorInput') &&
-  notepadSvelteTxt.includes('isShellCommandText') &&
-  chatSvelteTxt.includes("selfTerminalMode && selfAiTool !== 'shell'") &&
-  !chatSvelteTxt.includes("selfTerminalMode && selfAiTool === 'shell'"));
-check('GT-35', 'Ground Studio agy Auto-Mode Command Registered + Live :8760 Bridge Launch & Assistant Reply Polling in GroundTalk',
+check('GT-34', 'Strict AI vs Personal Memo Split in MemoTalk (Zero Accidental Shell Hijack on Normal Memos)',
+  chatSvelteTxt.includes("selfAiTool !== 'off'") &&
+  chatSvelteTxt.includes("txt.startsWith('!')") &&
+  !chatSvelteTxt.includes('selfTerminalMode'));
+check('GT-35', 'Ground Studio agy Auto-Mode Live :8760 Bridge Launch & Assistant Reply Polling in GroundTalk',
   ptyKtTxt.includes('runAgyAutoAsync') &&
   ptyKtTxt.includes('agy --mode auto --dangerously-skip-permissions --continue') &&
   ptyKtTxt.includes('fetchLocalAgyLive') &&
   ktTxt.includes('agyRunAutoAsync') &&
   aiOrchTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
   aiOrchTxt.includes('runAgyAutoBridge') &&
-  notepadSvelteTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
   chatSvelteTxt.includes('isAgyLaunchCommand') &&
   chatSvelteTxt.includes('selfAgyAutoConnected'));
 const netSecPath = path.join(ROOT, 'app/src/main/res/xml/network_security_config.xml');
@@ -387,7 +383,7 @@ const netSecTxt = fs.existsSync(netSecPath) ? fs.readFileSync(netSecPath, 'utf8'
 const embRtPath = path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/EmbeddedRuntimeManager.kt');
 const embRtTxt = fs.existsSync(embRtPath) ? fs.readFileSync(embRtPath, 'utf8') : '';
 const bundlerExists = fs.existsSync(path.join(ROOT, 'packages/pkg_release_gate/bundle_android_runtime.py'));
-check('GT-36', 'Ground-Studio-Grade Standalone Built-In Linux Terminal (bash/python3/git/curl/busybox) + Bidirectional ~/notes/notepad.md Linkage + Loopback-Only Cleartext Security Config',
+check('GT-36', 'Headless Standalone Built-In Linux Runtime (bash/python3/git/curl/busybox) + Silent Notepad Linkage + Loopback-Only Cleartext Security Config',
   bundlerExists &&
   netSecTxt.includes('cleartextTrafficPermitted="false"') &&
   netSecTxt.includes('127.0.0.1') &&
@@ -402,7 +398,7 @@ check('GT-36', 'Ground-Studio-Grade Standalone Built-In Linux Terminal (bash/pyt
   notepadSvelteTxt.includes('notesSyncWrite') &&
   notepadSvelteTxt.includes('__gtOnNotesFileChanged'));
 const storeSvelteTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_shell/talk_store.svelte.ts'), 'utf8');
-check('GT-37', 'Independent agy Auto-Mode Session Command + Live Intermediate AI Steps Expressed in Talk + Minimal Clean Terminal Top Bar',
+check('GT-37', 'Independent agy Auto-Mode Session + Live Intermediate AI Steps Expressed in Talk',
   ptyKtTxt.includes('runAgyIndependentAsync') &&
   ptyKtTxt.includes('/api/talk-agy/send') &&
   ktTxt.includes('agyRunIndependentAsync') &&
@@ -410,26 +406,20 @@ check('GT-37', 'Independent agy Auto-Mode Session Command + Live Intermediate AI
   aiOrchTxt.includes('AGY_AUTO_INDEPENDENT_CMD') &&
   aiOrchTxt.includes('runAgyIndependentBridge') &&
   aiOrchTxt.includes('__gtOnAgyStep') &&
-  notepadSvelteTxt.includes('AGY_AUTO_INDEPENDENT_CMD') &&
   storeSvelteTxt.includes('upsertSelfStreamMessage') &&
   chatSvelteTxt.includes('runAgyIndependentBridge') &&
-  chatSvelteTxt.includes('upsertSelfStreamMessage') &&
-  !selfTermTxt.includes('터미널 글자 작게') &&
-  !selfTermTxt.includes('AI 입력 자동 번역 활성'));
-check('GT-38', 'Saved agy Conversation ID Resume (--resume <ID> + --list) + Notepad commands.md File (Zero Frequent-Command Chips) + Zero-Wait Live Streaming Talk Preview & Heartbeat',
+  chatSvelteTxt.includes('upsertSelfStreamMessage'));
+check('GT-38', 'Saved agy Conversation Session Listing & 1-Tap Resume + Zero-Wait Live Streaming Talk Preview & Heartbeat',
   embRtTxt.includes('commands.md') &&
   ptyKtTxt.includes('saveResumeCommandToFile') &&
   ptyKtTxt.includes('listAgyConversationsAsync') &&
   ptyKtTxt.includes('partialText') &&
-  ktTxt.includes('commandsSyncRead') &&
+  ptyKtTxt.includes('outSessions') &&
   ktTxt.includes('agyListSessionsAsync') &&
   aiOrchTxt.includes('extractAgyResumeId') &&
   aiOrchTxt.includes('listAgySessionsBridge') &&
-  notepadSvelteTxt.includes('commands.md') &&
-  notepadSvelteTxt.includes('__gtOnCommandsFileChanged') &&
-  !notepadSvelteTxt.includes('gt_dev_freq_cmds_v1') &&
-  !notepadSvelteTxt.includes('+ 명령어') &&
-  chatSvelteTxt.includes('extractAgyResumeId') &&
+  aiOrchTxt.includes('AgySessionItem') &&
+  chatSvelteTxt.includes('resumeSavedAgySession') &&
   chatSvelteTxt.includes('partialText'));
 check('GT-39', 'Guaranteed Native Android ClipboardManager Copy & Paste Bridge (copyToClipboard + pasteFromClipboard)',
   ktTxt.includes('ClipboardManager') &&
@@ -439,7 +429,7 @@ check('GT-39', 'Guaranteed Native Android ClipboardManager Copy & Paste Bridge (
   aiOrchTxt.includes('pasteTextReliable') &&
   notepadSvelteTxt.includes('copyTextReliable') &&
   notepadSvelteTxt.includes('pasteTextReliable'));
-check('GT-40', 'Minimal Clutter-Free Notepad Header (No 줄 선택/줄 복사/▶/전체 Buttons) + Long-Press Floating Menu (ONLY 복사 · 줄 복사 · 붙여넣기)',
+check('GT-40', 'Minimal Clutter-Free Notepad Header + Long-Press Floating Menu (ONLY 복사 · 줄 복사 · 붙여넣기)',
   notepadSvelteTxt.includes('openLongPressMenu') &&
   notepadSvelteTxt.includes('handleMenuCopy') &&
   notepadSvelteTxt.includes('handleMenuLineCopy') &&
@@ -447,6 +437,19 @@ check('GT-40', 'Minimal Clutter-Free Notepad Header (No 줄 선택/줄 복사/�
   !notepadSvelteTxt.includes('줄 선택') &&
   !notepadSvelteTxt.includes('lineCopyMode') &&
   !notepadSvelteTxt.includes('handleRunCurrentLine'));
+check('GT-41', 'Terminal-Free Headless Built-In AI (ZERO Visible Terminal UI, ZERO Path Display, 1-Tap AI Launch & Direct Talk Chat)',
+  !selfTermExists &&
+  !chatSvelteTxt.includes('SelfTerminalStage') &&
+  !chatSvelteTxt.includes("topPane === 'terminal'") &&
+  chatSvelteTxt.includes('handleHeaderAiTap') &&
+  chatSvelteTxt.includes('SelfAiControlBar') &&
+  selfAiBarTxt.includes('이어하기') &&
+  selfAiBarTxt.includes('새 대화') &&
+  !notepadSvelteTxt.includes('~/notes/') &&
+  !notepadSvelteTxt.includes('commands.md') &&
+  !jsTxt.includes('bash · ~/notes') &&
+  !jsTxt.includes('~/notes/notepad.md') &&
+  !jsTxt.includes('~/notes/commands.md'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -1,13 +1,19 @@
-// GroundTalk v3.26.0 — Built-In Terminal & Multi-AI Orchestration Controller
+// GroundTalk v3.39.0 — Headless Built-In Runtime & Direct Multi-AI Talk Controller
 // Supports:
-//   - Built-in C11 POSIX PTY Shell (`shell`)
-//   - Local Ground Studio / `agy` Bridge (`agy`, auto-connects 127.0.0.1:8760 or CLI)
-//   - Google Gemini (`gemini`), Anthropic Claude (`claude`), OpenAI / Codex (`openai`)
-//   - Multi-AI Orchestration (`orchestrate`: fan-out 1 prompt across selected AIs + terminal execution)
-//   - Automatic peer-language translation for natural-language AI prompts while passing shell commands verbatim!
+//   - Silent built-in headless runtime (zero visible terminal UI, zero path exposure)
+//   - Local `agy` independent auto-session bridge (`agy`, 127.0.0.1:8760)
+//   - Google Gemini (`gemini`), Anthropic Claude (`claude`), OpenAI (`openai`)
+//   - Multi-AI Orchestration (`orchestrate`: fan-out 1 prompt across selected AIs)
+//   - Automatic peer-language translation for natural-language AI prompts
 
-export type AiToolId = 'shell' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate';
+export type AiToolId = 'off' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate';
 export type AiProviderId = 'agy' | 'gemini' | 'claude' | 'openai';
+
+export interface AgySessionItem {
+  id: string;
+  title: string;
+  modified: string;
+}
 
 export const AGY_AUTO_INDEPENDENT_CMD = 'agy --mode auto --new-session';
 export const AGY_AUTO_CONTINUE_CMD = 'agy --mode auto --dangerously-skip-permissions --continue';
@@ -266,7 +272,17 @@ export function extractShellCommands(md: string): string[] {
 
 const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
 const pendingPtyCalls = new Map<string, (rawOut: string) => void>();
-const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; independent?: boolean; conversationId?: string; totalSteps?: number; durationSec?: number; text: string }) => void>();
+const pendingAgyCalls = new Map<string, (res: {
+  ok: boolean;
+  connected: boolean;
+  independent?: boolean;
+  conversationId?: string;
+  activeConversationId?: string;
+  sessions?: AgySessionItem[];
+  totalSteps?: number;
+  durationSec?: number;
+  text: string;
+}) => void>();
 const pendingAgySteps = new Map<string, (step: AgyStepEvent) => void>();
 let aiCallbackHooked = false;
 let ptyCallbackHooked = false;
@@ -300,12 +316,24 @@ function ensureAgyCallbackHook(): void {
     if (!cb) return;
     pendingAgyCalls.delete(reqId);
     try {
-      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; independent?: boolean; conversationId?: string; totalSteps?: number; durationSec?: number; text?: string };
+      const p = JSON.parse(jsonStr) as {
+        ok?: boolean;
+        connected?: boolean;
+        independent?: boolean;
+        conversationId?: string;
+        activeConversationId?: string;
+        sessions?: AgySessionItem[];
+        totalSteps?: number;
+        durationSec?: number;
+        text?: string;
+      };
       cb({
         ok: Boolean(p.ok),
         connected: Boolean(p.connected),
         independent: Boolean(p.independent),
         conversationId: typeof p.conversationId === 'string' ? p.conversationId : undefined,
+        activeConversationId: typeof p.activeConversationId === 'string' ? p.activeConversationId : undefined,
+        sessions: Array.isArray(p.sessions) ? p.sessions : undefined,
         totalSteps: typeof p.totalSteps === 'number' ? p.totalSteps : undefined,
         durationSec: typeof p.durationSec === 'number' ? p.durationSec : undefined,
         text: String(p.text || ''),
@@ -316,28 +344,38 @@ function ensureAgyCallbackHook(): void {
   };
 }
 
-/** Lists saved agy conversation IDs with copyable --resume commands */
-export async function listAgySessionsBridge(): Promise<{ ok: boolean; text: string }> {
+/** Lists saved agy conversation sessions (both structured items for 1-tap UI & plain text) */
+export async function listAgySessionsBridge(): Promise<{
+  ok: boolean;
+  text: string;
+  activeConversationId?: string;
+  sessions?: AgySessionItem[];
+}> {
   const native = getNativePtyBridge();
   if (!native?.agyListSessionsAsync) {
-    return { ok: false, text: '세션 목록 조회는 Android 앱에서 실행됩니다.' };
+    return { ok: false, text: '세션 목록 조회는 Android 앱에서 실행됩니다.', sessions: [] };
   }
   ensureAgyCallbackHook();
   const reqId = `agyl_${Date.now()}_${++aiReqSeq}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pendingAgyCalls.delete(reqId);
-      resolve({ ok: false, text: '세션 목록 응답 시간 초과' });
+      resolve({ ok: false, text: '세션 목록 응답 시간 초과', sessions: [] });
     }, 9000);
     pendingAgyCalls.set(reqId, (res) => {
       clearTimeout(timer);
-      resolve({ ok: res.ok, text: res.text });
+      resolve({
+        ok: res.ok,
+        text: res.text,
+        activeConversationId: res.activeConversationId,
+        sessions: res.sessions || [],
+      });
     });
     const started = native.agyListSessionsAsync?.(reqId);
     if (!started) {
       clearTimeout(timer);
       pendingAgyCalls.delete(reqId);
-      resolve({ ok: false, text: '세션 목록 요청 실패' });
+      resolve({ ok: false, text: '세션 목록 요청 실패', sessions: [] });
     }
   });
 }
@@ -397,7 +435,7 @@ export async function runAgyAutoBridge(
     const timer = setTimeout(() => {
       pendingAgyCalls.delete(reqId);
       pendingAgySteps.delete(reqId);
-      resolve({ ok: true, connected: true, text: 'agy가 작업을 계속 진행 중입니다. 상단 터미널에서 출력을 확인하세요.' });
+      resolve({ ok: true, connected: true, text: 'agy가 작업을 계속 진행 중입니다.' });
     }, timeoutMs);
     if (onStep) pendingAgySteps.set(reqId, onStep);
     pendingAgyCalls.set(reqId, (res) => {
@@ -445,25 +483,25 @@ function cleanCapturedPtyOutput(cmd: string, rawOut: string): string {
   return out.join('\n').trim();
 }
 
-/** Writes a command into the built-in persistent Android shell and returns its clean response */
+/** Runs a command silently in the headless built-in Android runtime and returns its clean response */
 export async function execPtyCommandWithResponse(rawCmd: string): Promise<{ ok: boolean; output: string }> {
   const cmd = normalizeShellCommand(rawCmd);
   if (!cmd) return { ok: false, output: '' };
   const native = getNativePtyBridge();
   if (!native) {
-    return { ok: false, output: '내장 터미널은 Android 앱에서 실행됩니다.' };
+    return { ok: false, output: '내장 실행 기능은 Android 앱에서 동작합니다.' };
   }
   native.ptyStart?.(22, 68);
   if (!native.ptyExecCaptureAsync) {
     const ok = Boolean(native.ptyWrite?.(cmd, true));
-    return { ok, output: ok ? '(터미널에 입력됨)' : '터미널 실행 실패' };
+    return { ok, output: ok ? '(실행됨)' : '실행 실패' };
   }
   ensurePtyCallbackHook();
   const reqId = `pty_${Date.now()}_${++aiReqSeq}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pendingPtyCalls.delete(reqId);
-      resolve({ ok: true, output: '(실행 중 — 상단 터미널에서 출력을 확인하세요)' });
+      resolve({ ok: true, output: '(백그라운드에서 계속 실행 중입니다)' });
     }, 7000);
     pendingPtyCalls.set(reqId, (rawOut) => {
       clearTimeout(timer);
@@ -474,7 +512,7 @@ export async function execPtyCommandWithResponse(rawCmd: string): Promise<{ ok: 
     if (!started) {
       clearTimeout(timer);
       pendingPtyCalls.delete(reqId);
-      resolve({ ok: false, output: '터미널 실행 실패' });
+      resolve({ ok: false, output: '실행 실패' });
     }
   });
 }
@@ -534,18 +572,17 @@ async function postHttpsAi(
 }
 
 const SYSTEM_DEV_PROMPT =
-  'You are an AI engineering assistant embedded inside GroundTalk My Memo terminal on Android. ' +
-  'Be concise, direct, and technical. When proposing terminal commands, wrap them in ```sh ... ``` code blocks.';
+  'You are an AI assistant embedded inside GroundTalk on Android. ' +
+  'Be concise, direct, and helpful.';
 
 export async function invokeSingleAiProvider(
   provider: AiProviderId,
   prompt: string,
   vault: AiKeyVault,
-  agyBridgeOnline: boolean
+  _agyBridgeOnline: boolean
 ): Promise<AiOrchResult> {
-  const native = getNativePtyBridge();
   if (provider === 'agy') {
-    const r = await runAgyAutoBridge(prompt, false);
+    const r = await runAgyIndependentBridge(prompt, false, false);
     return {
       provider: 'agy',
       label: 'agy',
@@ -557,12 +594,11 @@ export async function invokeSingleAiProvider(
 
   if (provider === 'gemini') {
     if (!vault.geminiKey) {
-      native?.ptyWrite?.(`gemini`, true);
       return {
         provider: 'gemini',
         label: 'Gemini',
         ok: false,
-        text: 'Gemini API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+        text: 'Gemini API 키가 필요합니다. 상단 AI 바의 키 아이콘에서 입력해 주세요.',
         commands: [],
       };
     }
@@ -585,12 +621,11 @@ export async function invokeSingleAiProvider(
 
   if (provider === 'claude') {
     if (!vault.claudeKey) {
-      native?.ptyWrite?.(`claude`, true);
       return {
         provider: 'claude',
         label: 'Claude',
         ok: false,
-        text: 'Claude API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+        text: 'Claude API 키가 필요합니다. 상단 AI 바의 키 아이콘에서 입력해 주세요.',
         commands: [],
       };
     }
@@ -611,14 +646,13 @@ export async function invokeSingleAiProvider(
     }
   }
 
-  // OpenAI / Codex
+  // OpenAI
   if (!vault.openaiKey) {
-    native?.ptyWrite?.(`codex`, true);
     return {
       provider: 'openai',
       label: 'OpenAI',
       ok: false,
-      text: 'OpenAI API 키 미설정 (상단 키 아이콘에서 입력하면 바로 대화·오케스트레이션 가능)',
+      text: 'OpenAI API 키가 필요합니다. 상단 AI 바의 키 아이콘에서 입력해 주세요.',
       commands: [],
     };
   }
