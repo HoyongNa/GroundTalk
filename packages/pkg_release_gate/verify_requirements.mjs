@@ -466,6 +466,20 @@ check('GT-44', 'Notepad Unconditional Blank-Line Paragraph Spacing on Enter (\\n
   notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n' + cur.slice(caret)") &&
   notepadSvelteTxt.includes('leading-[1.7]'));
 
+// GT-45: Zero Undeclared Runtime Identifiers in Built JS Bundle (Prevents Svelte ReferenceError Crashes on Room Entry!)
+const forbiddenDeadIds = [
+  'selfAiTool', 'selfAiActiveLabel', 'selfAgyOnline', 'selfAgyAutoConnected',
+  'handleCopyConvId', 'prevAgyConvId', 'selfAgySessions', 'loadingAgySessions',
+  'selfAiVault', 'showAiBar', 'selectSelfAiTool', 'handleHeaderAiTap',
+];
+const foundDead = forbiddenDeadIds.filter((id) => new RegExp(`\\b${id}\\b`).test(jsTxt));
+check('GT-45', 'Zero Undeclared Runtime Symbols in Built JS Bundle (ChatPane ReferenceError Guard, v4.2.1)',
+  foundDead.length === 0 &&
+  chatSvelteTxt.includes('copyTextReliable') &&
+  !chatSvelteTxt.includes('selfAiTool') &&
+  !chatSvelteTxt.includes('handleCopyConvId'),
+  foundDead.length ? `found dead symbols: ${foundDead.join(',')}` : '0 dead symbols');
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

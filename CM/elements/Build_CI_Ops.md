@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **58** commits · **104** AI moments
+- **Totals**: **58** commits · **107** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
 - [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
@@ -40,9 +41,13 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
+- [[Daily/2026-12-25|2026-12-25]] 21:40 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Well... the update doesn't work. What should I do with this?**
+  - Fixed live! Both in-app auto-update and OTA now pass cryptographic verification (`LIVE VERIFY OK`). ### Why It Failed [diagram/code] 1. **Stale `otaSig` field**: [MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/grounds
+- [[Daily/2026-12-25|2026-12-25]] 21:26 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **And let's put Hyukin on the notepad. Basically, let's write 3 lines. It takes 3 lines to express 1 sentence, with a single line space. Unconditionally. Instead of forming lines one after another, let's leave one line empty and move on to the next line. Please **
+  - **GroundTalk `v4.2.0` (`vc 447`)** is live. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.0-android.apk ### What Changed [diagram/code] - **Auto Blank-Line Enter** ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_m
 - [[Daily/2026-12-25|2026-12-25]] 19:24 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **The link that appears at the top of the new version should disappear when it is updated, but it will remain there. Please correct this and remove anything related to agy. It's busy. Notepad can also be used as a terminal. It's simple, and when connected to art**
   - Done! **`GroundTalk v4.1.0` (`vc 446`)** fixes the sticky update banner, deletes all `agy` UI clutter, keeps **only a single `중단` (Stop) button** when AI is connected, and lets Notepad double cleanly as a simple terminal. ### Install GroundTalk `v4.1.0` (`vc 446`, Signed OTA + Mi
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
@@ -105,10 +110,4 @@
   - 정확히 원인을 찾아 **4가지 모두 수정하고 `GroundTalk v3.19.2`로 서버·OTA 즉시 반영**했습니다. --- ### 찾은 원인 (왜 외부로 안 가고 다 `전송`으로만 보였는지) 1. **블라인드 릴레이 재기동 시 `since` 커서 역전 드랍 (가장 결정적 원인)** - 아까 업데이트로 릴레이 서버(`serve_talk_hub.mjs`)를 재기동했을 때 서버 RAM의 메시지 시퀀스(`nextSeq`)가 `0`으로 리셋되었습니다. - 이미 앱을 켜고 계시던 외부 분의 폰이 이전 커
 - [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
   - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
-- [[Daily/2026-12-24|2026-12-24]] 13:59 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아, 그리고 이거 상대방이 읽었는지 않읽었는지 확인할 수 있도록해주세요. 인지적으로 명확하게 카톡은 1이 사라지는 식으로 되어있는데(읽은 사람 수 차감), 저희는 음... 읽었다고 알려주는것도 해줍시다. 누구에게 메시지 보내고 실제로 그 사람이 수신했다는 정보를 노티해주는거죠 TCP처럼요.**
-  - **`GroundTalk v3.19.0 (vc 423)`** 먼저 완료되어 배포되었습니다 (`326 KB` · `24/24` 게이트 · `:8798` & 터널 `HTTP/2 200` · 앱 상단 자동 업데이트 배너 반영)! * [GroundTalk v3.19.0 APK 바로 다운로드 (326 KB)](https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.19.0-android.apk) **`Ground Studi
-- [[Daily/2026-12-24|2026-12-24]] 13:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에서 써봤는데, 번역이 안되네요?**
-  - **`GroundTalk v3.18.2`** 수정 및 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포 완료했습니다. ### 원인 및 수정 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts#L2732-L2851), [ChatPane.svelte](file:///da
-- [[Daily/2026-12-24|2026-12-24]] 13:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **내 메모에도 제가 한국어로 쓰면 다른 나라 언어로 변환되도록 할 수 있도록 해주시죠? 혼자 여행갈 때 필요할 수도 있잖아요. 그리고 빠르고 정확할 수록 좋아요**
-  - **`GroundTalk v3.18.1`** **`내 메모` 해외여행용 자동 번역 + 원어민 발음 듣기 + 듀얼 번역 엔진 정확도/속도 최적화**를 완료하고 Instant OTA + 서버 재기동(`HTTP/2 200`)까지 배포했습니다. ### 변경 내용 * **`내 메모` 여행 번역 모드** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_cha
 <!-- AUTO-CM-END -->

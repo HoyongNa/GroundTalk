@@ -20,6 +20,7 @@
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
+    copyTextReliable,
     execPtyCommandWithResponse,
     extractShellCommands,
     getNativePtyBridge,
@@ -833,18 +834,6 @@
               disabled={talk.isPcMirrorMode}
               class={`min-w-0 truncate rounded-lg px-1.5 py-1 text-left text-[16px] font-bold tracking-tight transition hover:bg-[var(--gt-surface)] disabled:cursor-default ${isBleLive ? 'text-blue-950' : 'text-slate-800'}`}
             >{room.name}</button>
-            {#if isSelfRoom && selfAgyConvId && !talk.isPcMirrorMode}
-              <button
-                type="button"
-                onclick={() => handleCopyConvId(selfAgyConvId)}
-                class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 transition hover:bg-sky-100 active:scale-95"
-                style="border: var(--gt-px) solid rgba(2,132,199,0.22);"
-                title={`현재 대화 주체 세션 ID (눌러서 복사): ${selfAgyConvId}`}
-              >
-                <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-                <span>ID {selfAgyConvId.slice(0, 8)}</span>
-              </button>
-            {/if}
             {#if isRoomBioLocked}
               <TalkIcons name="lock" size={13} class="shrink-0 text-slate-400" />
             {/if}
@@ -1332,19 +1321,7 @@
               <!-- Unified Commercial Chat Bubble Format (Identical for Normal Chats & My Memo AI Talk!) -->
               <div class={`gt-msg-row flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'}`}>
                 {#if m.sender === 'peer' && (multiPeer() || isSelfRoom) && m.senderName}
-                  {#if isSelfRoom && m.senderName.startsWith('agy')}
-                    <button
-                      type="button"
-                      onclick={() => handleCopyConvId(selfAgyConvId || m.senderName || '')}
-                      class={`mb-1 inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold transition ${isDarkBottom ? 'text-sky-300 hover:bg-white/10' : 'text-sky-700 hover:bg-sky-50'}`}
-                      title="대화 주체 세션 ID 복사"
-                    >
-                      <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-                      <span>{m.senderName}</span>
-                    </button>
-                  {:else}
-                    <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
-                  {/if}
+                  <span class={`mb-1 px-1.5 text-[11px] font-medium ${isDarkBottom ? 'text-slate-300' : 'text-slate-400'}`}>{m.senderName}</span>
                 {/if}
 
                 {#if sticker}
@@ -1814,7 +1791,7 @@
           autocomplete="off"
           autocapitalize="off"
           enterkeyhint="send"
-          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfAiTool === 'agy' && selfAgyConvId ? `agy(${selfAgyConvId.slice(0, 8)})에게 말하기` : selfAiTool !== 'off' ? `${selfAiActiveLabel}에게 말하기` : '메모') : '메시지'}
+          placeholder={stagedItems.length > 0 ? '메시지' : isSelfRoom ? (selfAiConnected ? 'AI에게 말하기' : '메모') : '메시지'}
           class="gt-composer-field gt-msg-text max-h-[148px] min-h-[38px] flex-1 resize-none overflow-y-hidden px-3.5 py-1.5 !leading-[1.42] text-slate-800 outline-none"
         ></textarea>
 

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **101** AI moments
+- **Totals**: **59** commits · **103** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 21:28 `b265193` — feat(notepad): GroundTalk v4.2.0 unconditional blank-line spacing on Enter (\n\n) for clean 3-line mobile readability
 - [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
 - [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
@@ -40,9 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:21 `9c19b84` — GroundTalk v3.17.2: direct-manipulation long-press background picker & message [복사 · 글꼴] sheet + ultra-slim room menu (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
-- [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 21:49 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I can't enter the chat room anymore.**
+- [[Daily/2026-12-25|2026-12-25]] 21:26 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **And let's put Hyukin on the notepad. Basically, let's write 3 lines. It takes 3 lines to express 1 sentence, with a single line space. Unconditionally. Instead of forming lines one after another, let's leave one line empty and move on to the next line. Please **
+  - **GroundTalk `v4.2.0` (`vc 447`)** is live. https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v4.2.0-android.apk ### What Changed [diagram/code] - **Auto Blank-Line Enter** ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_m
 - [[Daily/2026-12-25|2026-12-25]] 19:24 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **The link that appears at the top of the new version should disappear when it is updated, but it will remain there. Please correct this and remove anything related to agy. It's busy. Notepad can also be used as a terminal. It's simple, and when connected to art**
   - Done! **`GroundTalk v4.1.0` (`vc 446`)** fixes the sticky update banner, deletes all `agy` UI clutter, keeps **only a single `중단` (Stop) button** when AI is connected, and lets Notepad double cleanly as a simple terminal. ### Install GroundTalk `v4.1.0` (`vc 446`, Signed OTA + Mi
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
@@ -107,7 +110,4 @@
   - **`GroundTalk v3.18.1`** **`내 메모` 해외여행용 자동 번역 + 원어민 발음 듣기 + 듀얼 번역 엔진 정확도/속도 최적화**를 완료하고 Instant OTA + 서버 재기동(`HTTP/2 200`)까지 배포했습니다. ### 변경 내용 * **`내 메모` 여행 번역 모드** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_cha
 - [[Daily/2026-12-24|2026-12-24]] 13:31 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아 그리고 지난번 골든벨 할 때처럼 36명 정도 들어오면 렉걸릴 수 있는것도 점검해주세요**
   - **`GroundTalk v3.18.0`** **암호화 기록 백업·복원**, **상대 언어(국적) 양방향 자동 번역**, 그리고 **36~120명 동시접속 폭주 차단 및 부하 실측**까지 모두 완료해 Instant OTA + `:8798` 릴레이(`HTTP/2 200`)로 배포했습니다. --- ### 1. 암호화 기록 백업 · 복원 (`.gtbak` / `.txt` · 서버 저장 `0 B`) * **이중 암호화 `.gtbak` 포맷** ([talk_crypto.ts](file:///data/dat
-- [[Daily/2026-12-24|2026-12-24]] 13:27 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **네, 그리고 기록을 백업하고 싶을 수 있잖아요? 이거를 고려해주시고, 그리고, 대화상대의 국적을 정해놓으면 자동으로 번역되어서 톡을 주고 받을 수 있도록 해주세요. 이거 필요해보여요.**
-- [[Daily/2026-12-24|2026-12-24]] 13:19 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **배경은 배경을 길게 눌렀을 때, 배경 변경하는거 뜨게 해주시고, 글꼴은 메시지를 길게 누르면 변경하는걸 할 수 있도록 해주세요.(복사하는거 옆에요)**
-  - **`GroundTalk v3.17.2`** 직접 조작(배경 길게 누르기 · 메시지 길게 누르기) 전환과 **`···` 메뉴 초슬림화**를 완료하고 **Instant OTA + 서버 재기동(`HTTP/2 200`)**까지 배포했습니다. ### 변경 내용 ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte#L175-
 <!-- AUTO-CM-END -->
