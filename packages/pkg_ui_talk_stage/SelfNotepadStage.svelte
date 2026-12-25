@@ -31,7 +31,7 @@
     AGY_AUTO_CONTINUE_CMD,
     'agy --mode auto --dangerously-skip-permissions --resume <ID>',
     'agy off',
-  ].join('\n');
+  ].join('\n\n');
 
   let noteText = $state('');
   let prevNoteText = '';
@@ -206,27 +206,49 @@
     onSaveToPhone(title, body);
   }
 
-  function handleEditorInput(e: Event) {
+  async function handleEditorInput(e: Event) {
     ctxMenu = null;
     const el = e.currentTarget as HTMLTextAreaElement;
-    const cur = el.value;
+    let cur = el.value;
     const prev = prevNoteText;
-    noteText = cur;
-    prevNoteText = cur;
-    persistCurrent(false);
 
-    // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
-    if (isSelfRoom && onRunCommand && cur.length === prev.length + 1) {
+    // Unconditional 1-blank-line spacing: finishing any non-empty line with Enter leaves 1 empty line before the next line!
+    let finishedLine = '';
+    if (cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
       if (caret > 0 && cur[caret - 1] === '\n') {
         const before = cur.slice(0, caret - 1);
         const lastNl = before.lastIndexOf('\n');
-        const finishedLine = before.slice(lastNl + 1).trim();
-        if (finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
-          onRunCommand(finishedLine);
-          flashBadge('실행됨');
+        finishedLine = before.slice(lastNl + 1).trim();
+        const nextChar = cur[caret] ?? '';
+        if (finishedLine.length > 0 && nextChar !== '\n') {
+          cur = cur.slice(0, caret) + '\n' + cur.slice(caret);
+          noteText = cur;
+          prevNoteText = cur;
+          persistCurrent(false);
+          const nextPos = caret + 1;
+          await tick();
+          try { el.setSelectionRange(nextPos, nextPos); } catch {}
+        } else {
+          noteText = cur;
+          prevNoteText = cur;
+          persistCurrent(false);
         }
+      } else {
+        noteText = cur;
+        prevNoteText = cur;
+        persistCurrent(false);
       }
+    } else {
+      noteText = cur;
+      prevNoteText = cur;
+      persistCurrent(false);
+    }
+
+    // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
+    if (isSelfRoom && onRunCommand && finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
+      onRunCommand(finishedLine);
+      flashBadge('실행됨');
     }
   }
 
@@ -296,7 +318,7 @@
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
       placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
-      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 font-mono text-[12px] leading-[1.65] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
+      class="min-h-0 flex-1 resize-none bg-transparent px-3.5 py-2.5 font-mono text-[12px] leading-[1.7] text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400"
     ></textarea>
 
     {#if ctxMenu}

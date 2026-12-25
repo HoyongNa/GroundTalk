@@ -461,6 +461,10 @@ check('GT-43', 'Auto-Clear Update Banner After Upgrade + Single Top Stop Button 
   !chatSvelteTxt.includes('agyProbeTimer') &&
   chatSvelteTxt.includes('stopRunningAi') &&
   notepadSvelteTxt.includes('isShellCommandText'));
+check('GT-44', 'Notepad Unconditional Blank-Line Paragraph Spacing on Enter (\\n\\n) for Mobile 3-Line Readability (v4.2.0)',
+  notepadSvelteTxt.includes("join('\\n\\n')") &&
+  notepadSvelteTxt.includes("cur.slice(0, caret) + '\\n' + cur.slice(caret)") &&
+  notepadSvelteTxt.includes('leading-[1.7]'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

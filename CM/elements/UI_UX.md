@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **104** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 19:31 `7b9f8e7` — feat(minimal): GroundTalk v4.1.0 auto-clear update banner on upgrade, remove agy UI, single top Stop button & Notepad-as-Terminal
 - [[Daily/2026-12-25|2026-12-25]] 19:14 `0a3a0f6` — feat(revamp): GroundTalk v4.0.0 clean My Memo AI chat, auto-connect /api/talk-agy/status, floating popover & non-destructive skip-permissions Notepad
 - [[Daily/2026-12-25|2026-12-25]] 18:54 `c5036d1` — feat(talk-ai): v3.40.0 unified chat bubbles in My Memo, explicit agy session ID subject, fail-safe notepad commands, visual flow photo summary, 30m reply delivery & agent_groundtalk.md (GT-42)
 - [[Daily/2026-12-25|2026-12-25]] 18:12 `db529c2` — feat(talk-ai): v3.39.0 remove visible terminal & path display, headless built-in AI & 1-tap AI Talk bar (GT-41)
@@ -40,10 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 13:16 `36d7f17` — GroundTalk v3.17.1: staged photo/file preview tray above composer before manual send (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:08 `41b5f8b` — GroundTalk v3.17.0 (vc 422): 70ms native MediaStore.ACTION_PICK_IMAGES photo picker + 0ms onpointerdown + hardware ImageDecoder WebP (21/21 gate)
 - [[Daily/2026-12-24|2026-12-24]] 13:02 `851183e` — GroundTalk v3.16.3: ultra-minimal 3-tile 센서공유 menu (음성 · 카메라 · GPS, 20/20 gate)
-- [[Daily/2026-12-24|2026-12-24]] 12:57 `f3127fc` — GroundTalk v3.16.2: rename header/menu button 라이브 -> 센서공유 (20/20 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 19:24 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **The link that appears at the top of the new version should disappear when it is updated, but it will remain there. Please correct this and remove anything related to agy. It's busy. Notepad can also be used as a terminal. It's simple, and when connected to art**
+  - Done! **`GroundTalk v4.1.0` (`vc 446`)** fixes the sticky update banner, deletes all `agy` UI clutter, keeps **only a single `중단` (Stop) button** when AI is connected, and lets Notepad double cleanly as a simple terminal. ### Install GroundTalk `v4.1.0` (`vc 446`, Signed OTA + Mi
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
   - Revamped cleanly! **`GroundTalk v4.0.0` (`vc 445`)** strips away `561` net lines of UI clutter, fixes why AI wasn't connecting, and makes **My Memo** feel like simply chatting with a person. ### Install GroundTalk `v4.0.0` (`vc 445`, Clean Revamp + Signed OTA) https://github.com/
 - [[Daily/2026-12-25|2026-12-25]] 18:51 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **독립 agy 작업이 진행 중입니다. 잠시후 확인하세요. 이렇게 뜬게 작업이 끝난걸 의미하는 것 같은데, 이거 답변이 나오도록 해주세요**
