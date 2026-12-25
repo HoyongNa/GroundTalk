@@ -360,6 +360,198 @@ class GroundTalkPtyShell(
         }
     }
 
+    fun fetchLocalAgyLive(): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$LOCAL_AGY_BASE/api/term/agy-live").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 1500
+                readTimeout = 3000
+                useCaches = false
+            }
+            if (conn.responseCode == 200) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                "{\"ok\":false}"
+            }
+        } catch (_: Throwable) {
+            "{\"ok\":false}"
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun postLocalAgyFresh() {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$LOCAL_AGY_BASE/api/term/agy-fresh").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 1200
+                readTimeout = 2000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+            conn.responseCode
+        } catch (_: Throwable) {
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun extractLastAssistantFromLive(live: JSONObject): Pair<Int, String> {
+        val msgs = live.optJSONArray("messages") ?: return Pair(0, "")
+        for (i in msgs.length() - 1 downTo 0) {
+            val m = msgs.optJSONObject(i) ?: continue
+            if (m.optString("role", "") == "assistant") {
+                val step = m.optInt("step", 0)
+                val txt = m.optString("text", "").trim()
+                if (txt.isNotEmpty()) return Pair(step, txt)
+            }
+        }
+        return Pair(0, "")
+    }
+
+    /**
+     * Launches `agy` in auto mode (`agy --mode auto --dangerously-skip-permissions --continue`)
+     * OR sends a conversational prompt to the live Ground Studio `agy` bridge (`127.0.0.1:8760`)
+     * and polls `/api/term/agy-live` until `agy` finishes answering!
+     */
+    fun runAgyAutoAsync(text: String, isLaunchCmd: Boolean, onDone: (String) -> Unit): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        Thread({
+            TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
+            try {
+                val live0Str = fetchLocalAgyLive()
+                val live0 = try { JSONObject(live0Str) } catch (_: Throwable) { JSONObject() }
+                if (!live0.optBoolean("ok", false)) {
+                    val err = JSONObject()
+                        .put("ok", false)
+                        .put("connected", false)
+                        .put("text", "Ground Studio 로컬 서버(:8760)가 꺼져 있습니다.\nGround Studio를 한 번 실행한 뒤 다시 agy를 입력해 주세요.")
+                    onDone(err.toString())
+                    return@Thread
+                }
+
+                val alreadyRunning = live0.optBoolean("agyRunning", false)
+                if (isLaunchCmd) {
+                    val lower = clean.lowercase()
+                    val wantsFresh = lower.contains("--dangerously-skip-permissions") && !lower.contains("--continue") && !lower.contains(" -c")
+                    val launchCmd = when {
+                        lower == "agy" -> "agy --mode auto --dangerously-skip-permissions --continue"
+                        !lower.contains("--mode") -> clean.replaceFirst(Regex("^agy\\b", RegexOption.IGNORE_CASE), "agy --mode auto")
+                        else -> clean
+                    }
+                    if (alreadyRunning && !wantsFresh) {
+                        appendOutput("$ $launchCmd\n[agy] 자동 모드 연결됨 (실행 중)\n")
+                        val res = JSONObject()
+                            .put("ok", true)
+                            .put("connected", true)
+                            .put("text", "● agy 자동 모드 연결됨 (실행 중)\n이제 메모톡에 바로 질문하면 agy가 자동으로 실행하고 답변합니다. (종료: agy off)")
+                        onDone(res.toString())
+                        return@Thread
+                    }
+                    if (alreadyRunning && wantsFresh) {
+                        sendLocalAgyCtrlC()
+                        Thread.sleep(450L)
+                        postLocalAgyFresh()
+                    }
+                    appendOutput("$ $launchCmd\n")
+                    val sent = sendLocalAgyInput(launchCmd, true)
+                    if (!sent) {
+                        val err = JSONObject().put("ok", false).put("connected", false).put("text", "agy 실행 명령 전송 실패 (:8760)")
+                        onDone(err.toString())
+                        return@Thread
+                    }
+                    var booted = false
+                    for (i in 0 until 8) {
+                        Thread.sleep(500L)
+                        val lv = try { JSONObject(fetchLocalAgyLive()) } catch (_: Throwable) { JSONObject() }
+                        if (lv.optBoolean("agyRunning", false)) {
+                            booted = true
+                            break
+                        }
+                    }
+                    val msg = if (booted) {
+                        "● agy 자동 모드 실행 완료 ($launchCmd)\n이제 메모톡에 바로 대화하면 agy가 응답합니다. (종료: agy off)"
+                    } else {
+                        "● agy 자동 모드 시작 요청됨 ($launchCmd)\n터미널에서 부팅 중입니다. 잠시 후 바로 대화하세요."
+                    }
+                    appendOutput("$msg\n")
+                    val res = JSONObject().put("ok", true).put("connected", true).put("text", msg)
+                    onDone(res.toString())
+                    return@Thread
+                }
+
+                // Conversational prompt to `agy` Auto Mode
+                if (!alreadyRunning) {
+                    val autoCmd = "agy --mode auto --dangerously-skip-permissions --continue"
+                    appendOutput("$ $autoCmd\n")
+                    sendLocalAgyInput(autoCmd, true)
+                    for (i in 0 until 8) {
+                        Thread.sleep(500L)
+                        val lv = try { JSONObject(fetchLocalAgyLive()) } catch (_: Throwable) { JSONObject() }
+                        if (lv.optBoolean("agyRunning", false)) break
+                    }
+                }
+
+                val preLive = try { JSONObject(fetchLocalAgyLive()) } catch (_: Throwable) { live0 }
+                val (beforeAstStep, _) = extractLastAssistantFromLive(preLive)
+                val beforeLastStep = preLive.optInt("lastStep", 0)
+                appendOutput("You -> agy: $clean\n")
+                val sent = sendLocalAgyInput(clean, true)
+                if (!sent) {
+                    val err = JSONObject().put("ok", false).put("connected", true).put("text", "agy 프롬프트 전송 실패")
+                    onDone(err.toString())
+                    return@Thread
+                }
+
+                // Poll `/api/term/agy-live` until `agy` finishes generating a fresh assistant reply (up to 120s)
+                var replyText = ""
+                var lastStatus = ""
+                val startAt = System.currentTimeMillis()
+                while (System.currentTimeMillis() - startAt < 120_000L) {
+                    Thread.sleep(1100L)
+                    val cur = try { JSONObject(fetchLocalAgyLive()) } catch (_: Throwable) { continue }
+                    if (!cur.optBoolean("ok", false)) continue
+                    val busy = cur.optBoolean("isRunning", false)
+                    val st = cur.optString("activeStatus", "").trim()
+                    if (st.isNotEmpty() && st != lastStatus) {
+                        lastStatus = st
+                        appendOutput("  · $st\n")
+                    }
+                    val (astStep, astText) = extractLastAssistantFromLive(cur)
+                    val curLastStep = cur.optInt("lastStep", 0)
+                    if (astStep > beforeAstStep && astText.isNotEmpty() && !busy && curLastStep <= astStep + 1) {
+                        replyText = astText
+                        break
+                    }
+                }
+                if (replyText.isEmpty()) {
+                    val fin = try { JSONObject(fetchLocalAgyLive()) } catch (_: Throwable) { JSONObject() }
+                    val (astStep, astText) = extractLastAssistantFromLive(fin)
+                    replyText = if (astStep > beforeAstStep && astText.isNotEmpty()) {
+                        astText
+                    } else if (lastStatus.isNotEmpty()) {
+                        "agy 작업 진행 중 ($lastStatus) — 상단 터미널에서 계속 확인할 수 있습니다."
+                    } else {
+                        "agy에 전달되었습니다. 상단 터미널에서 진행 상황을 확인하세요."
+                    }
+                }
+                appendOutput("agy: ${replyText.take(600)}\n")
+                val res = JSONObject().put("ok", true).put("connected", true).put("text", replyText)
+                onDone(res.toString())
+            } catch (t: Throwable) {
+                val err = JSONObject().put("ok", false).put("connected", false).put("text", "agy 브리지 오류: ${t.message}")
+                onDone(err.toString())
+            }
+        }, "gt-agy-auto").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
     // ── Direct Official HTTPS AI Call (Gemini / Claude / OpenAI — 0 GroundTalk Server, Zero CORS) ──
     fun callOfficialAiApi(urlStr: String, headersJson: String, bodyJson: String): String {
         var conn: HttpURLConnection? = null

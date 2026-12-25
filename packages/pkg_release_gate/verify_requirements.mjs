@@ -372,6 +372,16 @@ check('GT-34', 'Notepad Auto-Run Command on Enter + Strict Command vs Self-Conve
   notepadSvelteTxt.includes('isShellCommandText') &&
   chatSvelteTxt.includes("selfTerminalMode && selfAiTool !== 'shell'") &&
   !chatSvelteTxt.includes("selfTerminalMode && selfAiTool === 'shell'"));
+check('GT-35', 'Ground Studio agy Auto-Mode Command Registered + Live :8760 Bridge Launch & Assistant Reply Polling in GroundTalk',
+  ptyKtTxt.includes('runAgyAutoAsync') &&
+  ptyKtTxt.includes('agy --mode auto --dangerously-skip-permissions --continue') &&
+  ptyKtTxt.includes('fetchLocalAgyLive') &&
+  ktTxt.includes('agyRunAutoAsync') &&
+  aiOrchTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
+  aiOrchTxt.includes('runAgyAutoBridge') &&
+  notepadSvelteTxt.includes('AGY_AUTO_CONTINUE_CMD') &&
+  chatSvelteTxt.includes('isAgyLaunchCommand') &&
+  chatSvelteTxt.includes('selfAgyAutoConnected'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

@@ -25,9 +25,12 @@
     extractShellCommands,
     getNativePtyBridge,
     invokeSingleAiProvider,
+    isAgyLaunchCommand,
     isShellCommandText,
     loadAiKeyVault,
     loadOrchProviders,
+    normalizeShellCommand,
+    runAgyAutoBridge,
     runAiOrchestration,
     type AiKeyVault,
     type AiProviderId,
@@ -97,6 +100,7 @@
   let selfTerminalMode = $derived(isSelfRoom && topPane === 'terminal');
   let selfAiTool = $state<AiToolId>('shell');
   let selfAgyOnline = $state(false);
+  let selfAgyAutoConnected = $state(false);
   let selfAiBusy = $state(false);
   let selfOrchProviders = $state<AiProviderId[]>(loadOrchProviders());
   let selfAiVault = $state<AiKeyVault>(loadAiKeyVault());
@@ -468,13 +472,13 @@
     }
     if (txt) {
       if (isSelfRoom) {
-        // Pure Command vs Self-Conversation Split:
-        // 1. Shell command (from ANY top view) -> executes directly in terminal & replies with real output!
-        // 2. Explicit AI mode selected on Terminal (agy/Gemini/Claude/OpenAI/Orchestrate) -> sends to AI!
-        // 3. Anything else -> clean conversation with yourself (never sent to shell)!
+        // Pure Command vs agy Auto Mode vs Self-Conversation Split:
+        // 1. Shell or `agy` command (from ANY top view) -> executes directly & replies!
+        // 2. Active `agy` Auto Mode or explicit AI mode on Terminal -> sends prompt to AI (auto-translated if peerLang set)!
+        // 3. Anything else -> clean conversation with yourself!
         if (isShellCommandText(txt)) {
           await executeSelfMemoCommand(txt, room.id);
-        } else if (selfTerminalMode && selfAiTool !== 'shell') {
+        } else if (selfAgyAutoConnected || (selfTerminalMode && selfAiTool !== 'shell')) {
           await submitSelfTerminalOrAi(txt, room.id);
         } else {
           await talk.sendMessage(txt, room.id);
@@ -486,24 +490,46 @@
   }
 
   async function executeSelfMemoCommand(cmdRaw: string, roomId: string) {
-    const clean = cmdRaw.trim();
+    const clean = normalizeShellCommand(cmdRaw);
     const lower = clean.toLowerCase();
-    // 1-word AI tool switchers (`agy`, `gemini`, `claude`, `openai`, `codex`)
-    if (lower === 'agy' || lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
+
+    if (lower === 'agy off') {
+      selfAgyAutoConnected = false;
+      selfAiTool = 'shell';
+      await talk.sendMessage(`$ agy off`, roomId);
+      await talk.sendMessage('agy 자동 모드를 종료했습니다. 이제 일반 메모 모드로 동작합니다.', roomId);
+      return;
+    }
+
+    // `agy` or `agy --mode auto ...` -> execute in Ground Studio :8760 real shell in Auto Mode!
+    if (isAgyLaunchCommand(clean)) {
+      await talk.sendMessage(`$ ${clean}`, roomId);
+      selfAiBusy = true;
+      try {
+        const res = await runAgyAutoBridge(clean, true);
+        selfAgyOnline = res.connected;
+        if (res.connected) {
+          selfAgyAutoConnected = true;
+          selfAiTool = 'agy';
+        }
+        await talk.sendMessage(res.text, roomId);
+      } finally {
+        selfAiBusy = false;
+      }
+      return;
+    }
+
+    // 1-word AI tool switchers (`gemini`, `claude`, `openai`, `codex`)
+    if (lower === 'gemini' || lower === 'claude' || lower === 'openai' || lower === 'codex') {
       const targetTool: AiToolId = lower === 'codex' ? 'openai' : (lower as AiToolId);
       selfAiTool = targetTool;
       setTopPane('terminal');
       await talk.sendMessage(`$ ${clean}`, roomId);
-      if (targetTool === 'agy' && selfAgyOnline) {
-        await talk.sendMessage(`[agy] 로컬 브리지 연결됨`, roomId);
-        return;
-      }
-      const res = await execPtyCommandWithResponse(clean);
-      await talk.sendMessage(res.output, roomId);
+      await talk.sendMessage(`[${targetTool}] AI 모드로 전환했습니다. 이제 바로 질문하세요.`, roomId);
       return;
     }
 
-    // Regular shell command -> write directly to built-in C11 POSIX PTY and post real response in MemoTalk!
+    // Regular shell command -> write directly to built-in persistent shell and post real response in MemoTalk!
     await talk.sendMessage(`$ ${clean}`, roomId);
     selfAiBusy = true;
     try {
@@ -589,13 +615,15 @@
 
     selfAiBusy = true;
     try {
-      if (selfAiTool === 'orchestrate') {
+      const activeTarget: AiToolId = (selfAgyAutoConnected && selfAiTool === 'shell') ? 'agy' : selfAiTool;
+      if (activeTarget === 'orchestrate') {
         const results = await runAiOrchestration(selfOrchProviders, effectivePrompt, selfAiVault, selfAgyOnline);
         for (const r of results) {
           await talk.sendMessage(`[${r.label}]\n${r.text}`, roomId);
         }
-      } else {
-        const res = await invokeSingleAiProvider(selfAiTool, effectivePrompt, selfAiVault, selfAgyOnline);
+      } else if (activeTarget !== 'shell') {
+        const res = await invokeSingleAiProvider(activeTarget, effectivePrompt, selfAiVault, selfAgyOnline);
+        if (activeTarget === 'agy') selfAgyOnline = res.ok;
         await talk.sendMessage(`[${res.label}]\n${res.text}`, roomId);
       }
     } finally {

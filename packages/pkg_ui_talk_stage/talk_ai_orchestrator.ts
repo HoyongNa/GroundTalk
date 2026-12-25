@@ -9,6 +9,9 @@
 export type AiToolId = 'shell' | 'agy' | 'gemini' | 'claude' | 'openai' | 'orchestrate';
 export type AiProviderId = 'agy' | 'gemini' | 'claude' | 'openai';
 
+export const AGY_AUTO_CONTINUE_CMD = 'agy --mode auto --dangerously-skip-permissions --continue';
+export const AGY_AUTO_FRESH_CMD = 'agy --mode auto --dangerously-skip-permissions';
+
 export interface AiKeyVault {
   geminiKey: string;
   claudeKey: string;
@@ -38,6 +41,8 @@ export interface NativePtyBridge {
   agyBridgeSnapshot?: () => string;
   agyBridgeSend?: (text: string, newline: boolean) => boolean;
   agyBridgeCtrlC?: () => boolean;
+  agyBridgeLive?: () => string;
+  agyRunAutoAsync?: (reqId: string, text: string, isLaunchCmd: boolean) => boolean;
   aiCallHttpsAsync?: (reqId: string, urlStr: string, headersJson: string, bodyJson: string) => boolean;
 }
 
@@ -137,6 +142,11 @@ export function normalizeShellCommand(raw: string): string {
   return s;
 }
 
+export function isAgyLaunchCommand(raw: string): boolean {
+  const cmd = normalizeShellCommand(raw);
+  return /^agy(\s|$)/i.test(cmd) && !/^agy\s+off$/i.test(cmd);
+}
+
 /** Strips ANSI escape sequences for crisp high-contrast terminal display */
 export function stripAnsiSequences(raw: string): string {
   return raw
@@ -160,9 +170,58 @@ export function extractShellCommands(md: string): string[] {
 
 const pendingAiCalls = new Map<string, (res: { ok: boolean; status?: number; body?: string; error?: string }) => void>();
 const pendingPtyCalls = new Map<string, (rawOut: string) => void>();
+const pendingAgyCalls = new Map<string, (res: { ok: boolean; connected: boolean; text: string }) => void>();
 let aiCallbackHooked = false;
 let ptyCallbackHooked = false;
+let agyCallbackHooked = false;
 let aiReqSeq = 0;
+
+function ensureAgyCallbackHook(): void {
+  if (agyCallbackHooked || typeof window === 'undefined') return;
+  agyCallbackHooked = true;
+  (window as unknown as Record<string, unknown>).__gtOnAgyResult = (reqId: string, jsonStr: string) => {
+    const cb = pendingAgyCalls.get(reqId);
+    if (!cb) return;
+    pendingAgyCalls.delete(reqId);
+    try {
+      const p = JSON.parse(jsonStr) as { ok?: boolean; connected?: boolean; text?: string };
+      cb({ ok: Boolean(p.ok), connected: Boolean(p.connected), text: String(p.text || '') });
+    } catch {
+      cb({ ok: false, connected: false, text: 'agy 응답 파싱 실패' });
+    }
+  };
+}
+
+/** Launches or talks to Ground Studio `agy` in auto mode via local :8760 bridge */
+export async function runAgyAutoBridge(
+  text: string,
+  isLaunchCmd: boolean
+): Promise<{ ok: boolean; connected: boolean; text: string }> {
+  const clean = isLaunchCmd ? normalizeShellCommand(text) : text.trim();
+  const native = getNativePtyBridge();
+  if (!native?.agyRunAutoAsync) {
+    return { ok: false, connected: false, text: 'agy 자동 모드 브리지는 Android 앱에서 실행됩니다.' };
+  }
+  ensureAgyCallbackHook();
+  const reqId = `agy_${Date.now()}_${++aiReqSeq}`;
+  const timeoutMs = isLaunchCmd ? 12_000 : 125_000;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingAgyCalls.delete(reqId);
+      resolve({ ok: true, connected: true, text: 'agy가 작업을 계속 진행 중입니다. 상단 터미널에서 출력을 확인하세요.' });
+    }, timeoutMs);
+    pendingAgyCalls.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve(res);
+    });
+    const started = native.agyRunAutoAsync?.(reqId, clean, isLaunchCmd);
+    if (!started) {
+      clearTimeout(timer);
+      pendingAgyCalls.delete(reqId);
+      resolve({ ok: false, connected: false, text: 'agy 자동 모드 실행 실패' });
+    }
+  });
+}
 
 function ensurePtyCallbackHook(): void {
   if (ptyCallbackHooked || typeof window === 'undefined') return;
@@ -295,23 +354,13 @@ export async function invokeSingleAiProvider(
 ): Promise<AiOrchResult> {
   const native = getNativePtyBridge();
   if (provider === 'agy') {
-    if (agyBridgeOnline && native?.agyBridgeSend) {
-      const sent = native.agyBridgeSend(prompt, true);
-      return {
-        provider: 'agy',
-        label: 'agy',
-        ok: sent,
-        text: sent ? `→ agy 터미널 전송됨: ${prompt}` : 'agy 브리지 전송 실패',
-        commands: [],
-      };
-    }
-    native?.ptyWrite?.(prompt, true);
+    const r = await runAgyAutoBridge(prompt, false);
     return {
       provider: 'agy',
       label: 'agy',
-      ok: true,
-      text: `→ 내장 터미널 전송됨: ${prompt}`,
-      commands: [],
+      ok: r.ok,
+      text: r.text,
+      commands: extractShellCommands(r.text),
     };
   }
 

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **60** commits · **89** AI moments
+- **Totals**: **60** commits · **90** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
 - [[Daily/2026-12-24|2026-12-24]] 20:51 `4c9fe66` — fix(GroundTalk v3.31.0, vc 435): isolate touch vs mouse swipe (fix pointercancel race) so swiping anywhere on top screen flips File/Notepad/Terminal instantly
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:18 `f348603` — GroundTalk v3.12.1: eliminate false 'new message' alerts on background/TTL/live control sync (silent flag + fg=1 + JS-decrypted BLE/LAN, vc 411)
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
-- [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
+  - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
 - [[Daily/2026-12-24|2026-12-24]] 20:49 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now you have to swipe to the side where the notepad is written, but you can also just click anywhere on the top screen and swipe to move on.**
   - ### Fixed in `GroundTalk v3.31.0` (`vc 435` · `370 KB`): Swipe Anywhere on the Top Screen - **Exact Bug Fixed**: On mobile WebView, `pointercancel` wiped out the shared swipe start point whenever you swiped over scrollable areas (`PhotoBgStage`, Notepad `<textarea>`, Terminal `<p
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
@@ -107,6 +109,4 @@
 - [[Daily/2026-12-24|2026-12-24]] 02:40 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그 그라운드톡으로 보내면 설치링크가 클릭이 되도록 해달라는 말이였어요**
   - **`GroundTalk v3.15.1` (`vc 421`, `315 KB`)** 배포 완료했습니다! ### 이제 GroundTalk 채팅방에서 2가지 방식 모두 1탭 설치 가능합니다 1. **설치 링크 보내기 (가장 간편)** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_chat/ChatPane.svelte), [MainActivity.kt]
 - [[Daily/2026-12-24|2026-12-24]] 02:38 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그라운드톡으로 전달해서 설치할 수 있게 합시다**
-- [[Daily/2026-12-24|2026-12-24]] 02:11 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 잠시 딴길로 새서 카메라 앱을 하나 만들어봅시다. 어머니께서 카메라 찍는데, 빛이 들어와서 어르신들 사진 찍을 때 방해되는게 별로라고 하시네요, 이거 영상편집 기술을 활용해서 주간복지센터에서 사진 찍을 때 태양광이 너무 카메라로 들어와서 방해되지 않게 끔 만들어드립시다. 기본 카메라 앱은 너무 복잡하니까, 어른들이 간편하게 쓸 수 있게 끔 UI를 하고 아주 빠르고 사용하기 쉽고, 사진 잘 나오게 해서 만들어드립시다. 모시는 어르신들 사진 빨 잘나오도록 해**
-  - 어머니께서 주간복지센터에서 어르신들 사진을 눈부심 없이 화사하고 쉽게 찍으실 수 있는 **`햇살카메라 (GroundCam v1.0.0)`** 완성·검증·배포 완료했습니다! (**전체 APK 용량 단 `77.4 KB`** · **인터넷 권한 `0개`** · 어르신 사진 100% 폰 내부 보관) --- ### 1. 태양광 역광 차단 + 어르신 사진빨 2중 엔진 - **1단계 · 카메라 하드웨어 실시간 역광 제어** ([Camera2Controller.kt](file:///data/data/com.te
 <!-- AUTO-CM-END -->

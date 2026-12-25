@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **51** commits · **75** AI moments
+- **Totals**: **51** commits · **76** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-24|2026-12-24]] 21:49 `ea91cad` — feat(GroundTalk v3.32.0, vc 436): auto-run commands typed in Notepad on Enter + strict command vs self-conversation split in MemoTalk (GT-34)
 - [[Daily/2026-12-24|2026-12-24]] 20:38 `397679f` — fix(GroundTalk v3.30.0, vc 434): restore full-height PhotoBgStage (fix 0px double-clip) + top header/stage side-swipe switching (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:28 `c015bff` — fix(GroundTalk v3.29.0, vc 433): bulletproof sentinel-framed Android shell (zero /dev/ptmx SELinux fail) + ultra-neat pure side-swipe top window + conversational computer MemoTalk (GT-33)
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
@@ -40,10 +41,11 @@
 - [[Daily/2026-12-24|2026-12-24]] 00:01 `f58a784` — GroundTalk v3.7.0 (GTALK-09): 0-RTT LAN UDP (2-6ms) + Pre-Warmed 1-Chunk BLE (15-35ms) + 0ms non-blocking vault persist + zero vibration inside active room
 - [[Daily/2026-12-23|2026-12-23]] 23:46 `926f1e6` — GroundTalk v3.6.0 (GTALK-08): Same-Router LAN Wi-Fi Direct (UDP 38798 + TCP 48MB offline) + Turbo Sub-Second BLE (Primary ADV + LOW_LATENCY + Warm Persistent GATT)
 - [[Daily/2026-12-23|2026-12-23]] 23:27 `a52d582` — GroundTalk v3.5.0 (GTALK-07): Ground Studio Stationary-Curtain splitter (0.000px shift), airy featherweight light UI, per-room biometric lock (default OFF in each room's menu)
-- [[Daily/2026-12-23|2026-12-23]] 23:15 `faa47ec` — GroundTalk v3.4.1 (vc 341): Unified Master Release — universal biometric+keyguard fallback (Android 7-15), always-visible security/BLE menu with settings jump, stale OTA purge on APK upgrade, .apk WebView download intercept
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
+  - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
@@ -109,6 +111,4 @@
   - **`GroundTalk v3.13.0` (방별 글자 크기 · 글꼴 설정 — Instant OTA)** 적용·검증·배포 완료했습니다! (`v3.12.1` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 적용 내용 - **대화방별 개별 설정 (`내 메모` · PC 미러 포함)** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTal
 - [[Daily/2026-12-24|2026-12-24]] 01:16 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 뭐죠? 상대측에서 배경만 바꿨는데도, 메시지 왔다고 뜨네요?**
   - **`GroundTalk v3.12.1` (`vc 411`, `312 KB` R8 서명 APK)** 배포 완료했습니다! 이제 상대방이 배경이나 자동소거 설정만 바꿨을 때 `"새 메시지가 도착했습니다"` 오알림이 더 이상 뜨지 않습니다. - **수정 파일**: [serve_talk_hub.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_talk_blind_relay/serve_talk_h
-- [[Daily/2026-12-24|2026-12-24]] 01:04 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **이거 실제로 전화하는 느낌으로 할 수는 없나요? 전화하듯하는 모드 있고 지금처럼 그냥 스피커모드가 있구요**
-  - **`GroundTalk v3.12.0` (`vc 410`, `312 KB` R8 서명 APK)** — **실제 전화 수화기 모드 ↔ 스피커 모드** 구현·검증·배포 완료했습니다. --- ### 1. 실제 전화 느낌 구현 ([MainActivity.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/groundstudio/talk/MainActivity.kt), [Android
 <!-- AUTO-CM-END -->

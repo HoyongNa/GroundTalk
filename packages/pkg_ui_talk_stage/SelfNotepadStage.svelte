@@ -2,7 +2,11 @@
   // 1. IN: GroundTalk v3.27.0 — Swipeable Top Notepad & Frequently-Used Command Pad (Mobile Dev Notes + Prompting)
   import { onMount } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
-  import { isShellCommandText } from './talk_ai_orchestrator';
+  import {
+    AGY_AUTO_CONTINUE_CMD,
+    AGY_AUTO_FRESH_CMD,
+    isShellCommandText,
+  } from './talk_ai_orchestrator';
 
   interface Props {
     roomId: string;
@@ -21,7 +25,7 @@
     onSaveToPhone,
   }: Props = $props();
 
-  const DEFAULT_CMDS = ['agy', 'git status', 'ls -la', 'pwd'];
+  const DEFAULT_CMDS = [AGY_AUTO_CONTINUE_CMD, AGY_AUTO_FRESH_CMD, 'git status', 'ls -la', 'pwd'];
   const CMD_STORAGE_KEY = 'gt_dev_freq_cmds_v1';
 
   let noteText = $state('');
@@ -50,7 +54,11 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          freqCmds = parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 24);
+          const cleaned = parsed
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((c) => (c.trim() === 'agy' ? AGY_AUTO_CONTINUE_CMD : c.trim()));
+          if (!cleaned.includes(AGY_AUTO_CONTINUE_CMD)) cleaned.unshift(AGY_AUTO_CONTINUE_CMD);
+          freqCmds = Array.from(new Set(cleaned)).slice(0, 24);
         }
       }
     } catch {}
