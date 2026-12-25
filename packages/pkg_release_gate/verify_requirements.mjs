@@ -351,11 +351,11 @@ check('GT-31', 'Swipeable Top File/Notepad/Terminal Stage (Default Photo/File, S
   chatSvelteTxt.includes('loadLastTopPane') &&
   chatSvelteTxt.includes('onTopStagePointerUp') &&
   chatSvelteTxt.includes('saveMemoTextFile'));
-check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + Notepad Command File Execution + Clean Regular Terminal',
+check('GT-32', 'MemoTalk Auto Command Classifier + Live PTY Response Reply + Notepad Enter Command Execution + Clean Regular Terminal',
   ptyKtTxt.includes('execAndCaptureAsync') &&
   ktTxt.includes('ptyExecCaptureAsync') &&
   aiOrchTxt.includes('execPtyCommandWithResponse') &&
-  notepadSvelteTxt.includes('handleRunCurrentLine') &&
+  notepadSvelteTxt.includes('isShellCommandText') &&
   chatSvelteTxt.includes('executeSelfMemoCommand') &&
   chatSvelteTxt.includes('isShellCommandText'));
 check('GT-33', 'Bulletproof Sentinel-Framed Persistent /system/bin/sh + Full-Height Non-Clipped Top Backdrop + Header/Stage Side-Swipe',
@@ -431,14 +431,22 @@ check('GT-38', 'Saved agy Conversation ID Resume (--resume <ID> + --list) + Note
   !notepadSvelteTxt.includes('+ 명령어') &&
   chatSvelteTxt.includes('extractAgyResumeId') &&
   chatSvelteTxt.includes('partialText'));
-check('GT-39', 'Guaranteed Native Android ClipboardManager Bridge + 1-Tap Whole-Line Copy & Notion-Style Line Selection View in Notepad',
+check('GT-39', 'Guaranteed Native Android ClipboardManager Copy & Paste Bridge (copyToClipboard + pasteFromClipboard)',
   ktTxt.includes('ClipboardManager') &&
   ktTxt.includes('fun copyToClipboard') &&
+  ktTxt.includes('fun pasteFromClipboard') &&
   aiOrchTxt.includes('copyTextReliable') &&
+  aiOrchTxt.includes('pasteTextReliable') &&
   notepadSvelteTxt.includes('copyTextReliable') &&
-  notepadSvelteTxt.includes('copySingleLineRow') &&
-  notepadSvelteTxt.includes('handleCopyLine') &&
-  notepadSvelteTxt.includes('lineCopyMode'));
+  notepadSvelteTxt.includes('pasteTextReliable'));
+check('GT-40', 'Minimal Clutter-Free Notepad Header (No 줄 선택/줄 복사/▶/전체 Buttons) + Long-Press Floating Menu (ONLY 복사 · 줄 복사 · 붙여넣기)',
+  notepadSvelteTxt.includes('openLongPressMenu') &&
+  notepadSvelteTxt.includes('handleMenuCopy') &&
+  notepadSvelteTxt.includes('handleMenuLineCopy') &&
+  notepadSvelteTxt.includes('handleMenuPaste') &&
+  !notepadSvelteTxt.includes('줄 선택') &&
+  !notepadSvelteTxt.includes('lineCopyMode') &&
+  !notepadSvelteTxt.includes('handleRunCurrentLine'));
 
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);

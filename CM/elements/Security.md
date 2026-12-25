@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **50** commits · **79** AI moments
+- **Totals**: **50** commits · **80** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-25|2026-12-25]] 17:44 `6d38b8c` — feat(notepad): v3.37.0 native Android ClipboardManager + 1-tap whole-line copy & Notion-style line view
 - [[Daily/2026-12-25|2026-12-25]] 17:32 `cc92825` — feat(agy): v3.36.0 saved ID --resume/--list, Notepad commands.md (no chips) & zero-wait live AI streaming in Talk
 - [[Daily/2026-12-25|2026-12-25]] 17:07 `7f31c0d` — feat(agy): v3.35.0 independent agy auto session, live intermediate AI steps in Talk & minimal clean terminal top
 - [[Daily/2026-12-25|2026-12-25]] 15:56 `dfc85d0` — feat(terminal): v3.34.0 standalone Linux runtime (bash/python3/git/curl), bidirectional ~/notes sync & loopback config
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 01:07 `4355e00` — GroundTalk v3.12.0: authentic Handset Call Mode (earpiece + proximity screen-off + native AudioTrack) & Speaker Mode 1-tap toggle (vc 410, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:55 `9ee8c60` — GroundTalk v3.11.0: fix room_fork receiver hash verification + direct raw G.711 u-law 12kHz E2E live audio + Android RECORD_AUDIO (vc 400, 17/17 gate)
 - [[Daily/2026-12-24|2026-12-24]] 00:43 `c022b9f` — GroundTalk v3.10.0 (GTALK-12): GroundBus-grade VWorld/OSM navigation map for live GPS + Room Clone (방 복제) with fresh isolated 256-bit key & auto-armed NFC group invite
-- [[Daily/2026-12-24|2026-12-24]] 00:26 `95ad779` — GroundTalk v3.9.0 (GTALK-11): 1:1 Single-Room Exclusive E2E Live Video Talk & Offline Tactical GPS Radar (GTL. 30s rotating AES-GCM, 0B disk, LAN/BLE/Relay)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-25|2026-12-25]] 17:42 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please allow us to copy entire lines from our notepad. Even if it's not as good as Notion, please be sure to copy the information you want from Notepad.**
+  - Done! **`GroundTalk v3.37.0` (`vc 441`)** adds guaranteed native Android clipboard copying plus **1-tap whole-line copy** right inside Notepad (`commands.md` & `notepad.md`). ### Install GroundTalk `v3.37.0` (`vc 441`, Signed OTA + Native Clipboard) https://github.com/HoyongNa/Gr
 - [[Daily/2026-12-25|2026-12-25]] 17:28 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Yes, please add it. I think it would be good to do it accurately when continuing. Please put the command in notepad. Create a command file and place it in Notepad, and delete frequently used commands. Also, please let us know through Talk about what the artifi**
   - Done! **`GroundTalk v3.36.0` (`vc 440`)** is live with saved-ID `--resume`, Notepad's embedded `commands.md` file (frequent-command chips deleted), and zero-wait live AI streaming right in Talk. ### Install GroundTalk `v3.36.0` (`vc 440`, Signed OTA + Standalone Linux) https://gi
 - [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
@@ -110,6 +112,4 @@
   - **`찾아줘 (GroundTag v1.0.0)`** 앱 개발과 서명 APK 빌드(`72 KB`, `ARM64+ARMv7`, R8)가 **1회 통과(`8/8` 게이트 · `HTTP/2 200`)**로 완료되었습니다. --- ### 1. 앱 다운로드 (그라운드톡에 바로 붙여넣기 가능) * 클릭 설치: [GroundTag-v1.0.0-android.apk (72 KB)](https://github.com/HoyongNa/GroundTag/releases/latest/download/GroundTag-v
 - [[Daily/2026-12-24|2026-12-24]] 02:11 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 잠시 딴길로 새서 카메라 앱을 하나 만들어봅시다. 어머니께서 카메라 찍는데, 빛이 들어와서 어르신들 사진 찍을 때 방해되는게 별로라고 하시네요, 이거 영상편집 기술을 활용해서 주간복지센터에서 사진 찍을 때 태양광이 너무 카메라로 들어와서 방해되지 않게 끔 만들어드립시다. 기본 카메라 앱은 너무 복잡하니까, 어른들이 간편하게 쓸 수 있게 끔 UI를 하고 아주 빠르고 사용하기 쉽고, 사진 잘 나오게 해서 만들어드립시다. 모시는 어르신들 사진 빨 잘나오도록 해**
   - 어머니께서 주간복지센터에서 어르신들 사진을 눈부심 없이 화사하고 쉽게 찍으실 수 있는 **`햇살카메라 (GroundCam v1.0.0)`** 완성·검증·배포 완료했습니다! (**전체 APK 용량 단 `77.4 KB`** · **인터넷 권한 `0개`** · 어르신 사진 100% 폰 내부 보관) --- ### 1. 태양광 역광 차단 + 어르신 사진빨 2중 엔진 - **1단계 · 카메라 하드웨어 실시간 역광 제어** ([Camera2Controller.kt](file:///data/data/com.te
-- [[Daily/2026-12-24|2026-12-24]] 01:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **제 생각에 스플릿터를 아예 없애버리는게 좋을 것 같아요. UI가 구려요. 그냥 아래화면이랑 연결되어 있는 커튼 같은건데, 카튼을 위 아래로 조절 할 수 있다, 이런 컨셉으로 바꾸는게 좋아보여요**
-  - **`GroundTalk v3.15.0` (일체형 라이징 대화 커튼 시트 — 별도 스플릿터 바 완전 제거, Instant OTA)** 배포 완료했습니다! (`v3.14.0` APK가 설치된 폰은 재설치 없이 상단 **`지금 적용`** 1탭으로 0.1초 만에 바로 반영됩니다.) ### 변경 내용 - **별도 스플릿터 바 `0px` 완전 제거 → 하단 대화 일체형 커튼** ([ChatPane.svelte](file:///data/data/com.termux/files/home/ground_studio
 <!-- AUTO-CM-END -->

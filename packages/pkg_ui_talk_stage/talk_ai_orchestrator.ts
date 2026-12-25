@@ -54,6 +54,7 @@ export interface NativePtyBridge {
   commandsSyncWrite?: (content: string) => boolean;
   commandsSyncRead?: () => string;
   copyToClipboard?: (text: string) => boolean;
+  pasteFromClipboard?: () => string;
   notesAppendMemoLog?: (sender: string, text: string) => boolean;
   agyBridgeProbe?: () => boolean;
   agyBridgeSnapshot?: () => string;
@@ -127,6 +128,23 @@ export function copyTextReliable(text: string): boolean {
     } catch {}
   }
   return ok;
+}
+
+/** 100% reliable clipboard paste: Android ClipboardManager -> navigator.clipboard.readText fallback */
+export async function pasteTextReliable(): Promise<string> {
+  try {
+    const n = (window as unknown as { GroundTalkNative?: NativePtyBridge }).GroundTalkNative;
+    if (n?.pasteFromClipboard) {
+      const nativeTxt = n.pasteFromClipboard();
+      if (typeof nativeTxt === 'string' && nativeTxt.length > 0) return nativeTxt;
+    }
+  } catch {}
+  try {
+    if (navigator.clipboard?.readText) {
+      return (await navigator.clipboard.readText()) || '';
+    }
+  } catch {}
+  return '';
 }
 
 export function loadAiKeyVault(): AiKeyVault {
