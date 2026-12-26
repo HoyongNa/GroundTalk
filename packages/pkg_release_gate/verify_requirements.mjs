@@ -521,6 +521,15 @@ check('GT-48', 'AI Task Completion Talk-Style Notification + Room Menu 1-Tap Bac
   notepadSvelteTxt.includes('topBg?: RoomBgConfig | null') &&
   notepadSvelteTxt.includes('--gt-font-family'));
 
+check('GT-49', 'Guaranteed 1-Tap External Link Open + Flowing Unlimited AI Step Progress & Auto-Split Long Replies + 1-Tap GroundBox Archive (v4.4.0)',
+  ktTxt.includes('fun openExternalUrl(') &&
+  ktTxt.includes('fun archiveToGroundBox(') &&
+  chatSvelteTxt.includes('function openChatLink(') &&
+  chatSvelteTxt.includes('splitLongChatText') &&
+  chatSvelteTxt.includes('stepLog.join') &&
+  chatSvelteTxt.includes('archiveMsgToGroundBox') &&
+  notepadSvelteTxt.includes('handleArchiveToGroundBox'));
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

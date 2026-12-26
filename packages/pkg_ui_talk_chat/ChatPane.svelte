@@ -599,6 +599,7 @@
     try {
       const useIndependent = selfAgyMode !== 'shared';
       const replyMsgId = `ai_msg_${Date.now()}`;
+      const stepLog: string[] = [];
       let currentStatus = '생각 중...';
       let lastElapsed = 0;
       let streamedAnswer = '';
@@ -606,9 +607,35 @@
         tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
       };
       const renderLive = () => {
-        if (streamedAnswer) return streamedAnswer;
         const tTag = lastElapsed >= 1 ? ` (${Math.round(lastElapsed)}s)` : '';
-        return `${currentStatus}${tTag}`;
+        const progressBlock = stepLog.length > 0
+          ? `${stepLog.join('\n')}${lastElapsed >= 1 ? `\n⏱ ${Math.round(lastElapsed)}초 진행 중` : ''}`
+          : `${currentStatus}${tTag}`;
+        if (streamedAnswer) {
+          return stepLog.length > 0
+            ? `${stepLog.slice(-6).join('\n')}\n──────────\n${streamedAnswer}`
+            : streamedAnswer;
+        }
+        return progressBlock;
+      };
+      const splitLongChatText = (fullText: string, maxChunk = 1400): string[] => {
+        const cleaned = fullText.trim();
+        if (cleaned.length <= maxChunk) return [cleaned];
+        const paragraphs = cleaned.split(/\n{2,}/);
+        const chunks: string[] = [];
+        let buf = '';
+        for (const para of paragraphs) {
+          if (!buf) {
+            buf = para;
+          } else if (buf.length + 2 + para.length <= maxChunk) {
+            buf += `\n\n${para}`;
+          } else {
+            chunks.push(buf);
+            buf = para;
+          }
+        }
+        if (buf) chunks.push(buf);
+        return chunks.length > 0 ? chunks : [cleaned];
       };
       talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
       scrollDown();
@@ -619,16 +646,19 @@
         if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
         if (st.kind === 'partial' && st.partialText) {
           streamedAnswer = st.partialText;
-          talk.upsertSelfStreamMessage(roomId, replyMsgId, streamedAnswer, 'AI', false);
+          talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
           scrollDown();
           return;
         }
         if (st.label) {
-          currentStatus = st.label.replace(/^●\s*/, '');
-          if (!streamedAnswer) {
-            talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
-            scrollDown();
+          const cleanLbl = st.label.replace(/^●\s*/, '').trim();
+          currentStatus = cleanLbl;
+          if (cleanLbl && st.kind !== 'heartbeat' && stepLog[stepLog.length - 1] !== cleanLbl) {
+            stepLog.push(cleanLbl);
+            if (stepLog.length > 40) stepLog.shift();
           }
+          talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+          scrollDown();
         }
       };
       const res = useIndependent
@@ -640,7 +670,11 @@
         if (selfAgyMode === 'off') selfAgyMode = useIndependent ? 'independent' : 'shared';
       }
       const finalReplyText = res.text || streamedAnswer || '(응답 없음)';
-      talk.upsertSelfStreamMessage(roomId, replyMsgId, finalReplyText, 'AI', true);
+      const chunks = splitLongChatText(finalReplyText, 1400);
+      talk.upsertSelfStreamMessage(roomId, replyMsgId, chunks[0], 'AI', true);
+      for (let ci = 1; ci < chunks.length; ci++) {
+        talk.upsertSelfStreamMessage(roomId, `${replyMsgId}_p${ci}`, chunks[ci], 'AI', true);
+      }
       talk.notifyAiTaskCompleted(roomId, finalReplyText, 'AI');
       scrollDown();
       getNativePtyBridge()?.notesAppendMemoLog?.('AI', finalReplyText);
@@ -757,9 +791,55 @@
     return { kind: 'text', body: line };
   }
 
-  function splitTextLinks(txt: string): Array<{ text: string; isUrl: boolean }> {
-    const parts = txt.split(/(https?:\/\/[^\s]+)/g);
-    return parts.filter(Boolean).map((p) => ({ text: p, isUrl: /^https?:\/\/\S+$/.test(p) }));
+  function splitTextLinks(txt: string): Array<{ text: string; url: string; isUrl: boolean }> {
+    const out: Array<{ text: string; url: string; isUrl: boolean }> = [];
+    const rx = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`]+)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(txt)) !== null) {
+      if (m.index > last) out.push({ text: txt.slice(last, m.index), url: '', isUrl: false });
+      if (m[1] && m[2]) {
+        out.push({ text: m[1], url: m[2], isUrl: true });
+      } else if (m[3]) {
+        let raw = m[3];
+        let trail = '';
+        while (raw.length > 8 && /[)\].,;!?]+$/.test(raw)) {
+          trail = raw.slice(-1) + trail;
+          raw = raw.slice(0, -1);
+        }
+        out.push({ text: raw, url: raw, isUrl: true });
+        if (trail) out.push({ text: trail, url: '', isUrl: false });
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < txt.length) out.push({ text: txt.slice(last), url: '', isUrl: false });
+    return out.length > 0 ? out : [{ text: txt, url: '', isUrl: false }];
+  }
+
+  function openChatLink(e: MouseEvent, url: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!/^https?:\/\//i.test(url)) return;
+    if (getNativePtyBridge()?.openExternalUrl?.(url)) return;
+    if (window.location.host === 'appassets.androidplatform.net') {
+      window.location.href = url;
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  function archiveMsgToGroundBox(txt: string) {
+    const clean = txt.trim();
+    if (!clean) return;
+    const title = clean.split('\n')[0]?.slice(0, 32) || 'GroundTalk 보관 메모';
+    const ok = getNativePtyBridge()?.archiveToGroundBox?.(title, clean, 'memo');
+    if (ok) {
+      try { navigator.vibrate?.(12); } catch {}
+      talk.showToast('GroundBox 안전 금고로 보냈습니다');
+    } else {
+      talk.saveMemoTextFile(title, clean);
+      talk.showToast('기기에 파일로 저장했습니다');
+    }
   }
 
   function fmtTime(ts: number): string {
@@ -1388,7 +1468,7 @@
                       <div>
                         {#each splitTextLinks(m.trText) as seg}
                           {#if seg.isUrl}
-                            <a href={seg.text} target="_blank" rel="noopener noreferrer" class="break-all text-blue-600 underline decoration-blue-300 underline-offset-2">{seg.text}</a>
+                            <a href={seg.url} onclick={(e) => openChatLink(e, seg.url)} class="break-all font-semibold text-blue-600 underline decoration-blue-300 underline-offset-2">{seg.text}</a>
                           {:else}
                             {seg.text}
                           {/if}
@@ -1409,10 +1489,9 @@
                       {#each splitTextLinks(m.text) as seg}
                         {#if seg.isUrl}
                           <a
-                            href={seg.text}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class={`break-all underline underline-offset-2 ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'text-white decoration-white/75' : 'text-blue-600 decoration-blue-300'}`}
+                            href={seg.url}
+                            onclick={(e) => openChatLink(e, seg.url)}
+                            class={`break-all font-semibold underline underline-offset-2 ${m.sender === 'me' && isBleLive && !isDarkBottom ? 'text-white decoration-white/75' : 'text-blue-600 decoration-blue-300'}`}
                           >{seg.text}</a>
                         {:else}
                           {seg.text}
@@ -1661,7 +1740,7 @@
             <button
               type="button"
               onclick={() => { copyNoteText(msgAction!.text); msgAction = null; }}
-              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
+              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
             >
               <TalkIcons name="copy" size={15} />
               <span>복사</span>
@@ -1669,8 +1748,16 @@
             <div class="h-5 w-px bg-slate-200"></div>
             <button
               type="button"
+              onclick={() => { const t = msgAction!.text; msgAction = null; archiveMsgToGroundBox(t); }}
+              class="inline-flex h-10 cursor-pointer items-center gap-1 rounded-xl px-3.5 text-[13.5px] font-bold text-emerald-700 transition hover:bg-emerald-50 active:scale-95"
+            >
+              <span>금고 보관</span>
+            </button>
+            <div class="h-5 w-px bg-slate-200"></div>
+            <button
+              type="button"
               onclick={() => { if (msgAction) msgAction = { ...msgAction, mode: 'font' }; }}
-              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
+              class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-[13.5px] font-semibold text-slate-800 transition hover:bg-[var(--gt-surface)] active:scale-95"
             >
               <span class="font-serif text-[15px] font-bold leading-none">가</span>
               <span>글꼴</span>

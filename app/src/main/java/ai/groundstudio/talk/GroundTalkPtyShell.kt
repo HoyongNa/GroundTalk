@@ -150,7 +150,7 @@ class GroundTalkPtyShell(
         return try {
             val f = EmbeddedRuntimeManager.getMemoLogFile(context)
             val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-            val line = "[$stamp] ($sender) ${clean.replace('\n', ' ').take(800)}\n"
+            val line = "[$stamp] ($sender) ${clean.replace('\n', ' ').take(16000)}\n"
             f.appendText(line, Charsets.UTF_8)
             true
         } catch (_: Throwable) {
@@ -809,7 +809,7 @@ class GroundTalkPtyShell(
                             .put("id", lastStepId)
                             .put("kind", "partial")
                             .put("label", "✍ 답변 작성 중...")
-                            .put("partialText", partial.take(2400))
+                            .put("partialText", partial.take(64000))
                             .put("elapsedSec", elapsed)
                         if (convId.isNotEmpty()) pEv.put("conversationId", convId)
                         onStep(pEv.toString())

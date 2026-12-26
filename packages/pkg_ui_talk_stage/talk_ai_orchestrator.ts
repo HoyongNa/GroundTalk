@@ -57,6 +57,8 @@ export interface NativePtyBridge {
   ptyRuntimeInfo?: () => string;
   notesSyncWrite?: (content: string) => boolean;
   notesSyncRead?: () => string;
+  openExternalUrl?: (url: string) => boolean;
+  archiveToGroundBox?: (title: string, body: string, kind: string) => boolean;
   commandsSyncWrite?: (content: string) => boolean;
   commandsSyncRead?: () => string;
   copyToClipboard?: (text: string) => boolean;

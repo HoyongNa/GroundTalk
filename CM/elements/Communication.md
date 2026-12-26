@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **106** AI moments
+- **Totals**: **59** commits · **107** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
@@ -40,9 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:22 `9117fca` — fix(v3.21.0): use R.drawable.ic_launcher in GroundTalkBgService
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
-- [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
+  - **GroundBox v2.0.0 Signed Android APK (`107 KB`)** 빌드·보안 검증 및 **GroundTalk ↔ GroundBox 1탭 연동**까지 모두 완료했습니다. ### 1. 바로 설치하기 휴대폰 **내 파일 → 다운로드(Download)** 폴더에 서명된 APK가 이미 내려받아져 있습니다: - [GroundBox-v2.0.0-android.apk](file:///sdcard/Download/GroundBox-v2.0.0-android.apk) (`107 KB`, `
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**
   - **`GroundTalk v4.3.1` (`vc 450`) 빌드 · 서명 APK 배포 · 라이브 검증까지 모두 완료되었습니다!** ### 검증 결과 - **자동 회귀 게이트**: [verify_requirements.mjs](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_release_gate/verify_requirements.mjs) **47/47 PASS** (`GT-47` 버전코드 동적
 - [[Daily/2026-12-25|2026-12-25]] 22:09 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **네, NFC를 표준형태로 하는 것도 중요하고 일단 설치파일을 그냥 맞대서 보낼 수 있다는 것은 유용합니다. 앱이 설치되어 있는 경우는 그냥 바로 채팅방이 켜지고 그렇지 않은 경우는 설치가 되도록 하면 좋겠습니다. 상식적으로요**
@@ -109,6 +111,4 @@
   - 정확히 원인을 찾아 **4가지 모두 수정하고 `GroundTalk v3.19.2`로 서버·OTA 즉시 반영**했습니다. --- ### 찾은 원인 (왜 외부로 안 가고 다 `전송`으로만 보였는지) 1. **블라인드 릴레이 재기동 시 `since` 커서 역전 드랍 (가장 결정적 원인)** - 아까 업데이트로 릴레이 서버(`serve_talk_hub.mjs`)를 재기동했을 때 서버 RAM의 메시지 시퀀스(`nextSeq`)가 `0`으로 리셋되었습니다. - 이미 앱을 켜고 계시던 외부 분의 폰이 이전 커
 - [[Daily/2026-12-24|2026-12-24]] 14:05 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **그리고 사람들이 메시지 읽는 간격과 양을 보고 중요도를 생각해서 채팅창 순서를 결정해주세요**
   - 요청하신 **GroundTalk 3종 개선(`🔊 듣기` 네이티브 TTS · TCP식 수신/읽음 확인 · 중요도 자동 정렬)**과 **Ground Studio Mobile 한글→영문 AI 자동 번역 입력**까지 모두 구현·검증·배포 완료했습니다. --- ### 1. GroundTalk `v3.19.1` (APK `v3.19.0 vc 423` · `326 KB` · `25/25` Gate PASS) 1. **`🔊 듣기` 안드로이드 네이티브 음성 출력 수정** ([MainActivity.kt](fi
-- [[Daily/2026-12-24|2026-12-24]] 13:59 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **아, 그리고 이거 상대방이 읽었는지 않읽었는지 확인할 수 있도록해주세요. 인지적으로 명확하게 카톡은 1이 사라지는 식으로 되어있는데(읽은 사람 수 차감), 저희는 음... 읽었다고 알려주는것도 해줍시다. 누구에게 메시지 보내고 실제로 그 사람이 수신했다는 정보를 노티해주는거죠 TCP처럼요.**
-  - **`GroundTalk v3.19.0 (vc 423)`** 먼저 완료되어 배포되었습니다 (`326 KB` · `24/24` 게이트 · `:8798` & 터널 `HTTP/2 200` · 앱 상단 자동 업데이트 배너 반영)! * [GroundTalk v3.19.0 APK 바로 다운로드 (326 KB)](https://github.com/HoyongNa/GroundTalk/releases/latest/download/GroundTalk-v3.19.0-android.apk) **`Ground Studi
 <!-- AUTO-CM-END -->

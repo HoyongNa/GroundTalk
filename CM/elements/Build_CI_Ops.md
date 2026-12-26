@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **116** AI moments
+- **Totals**: **59** commits · **120** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
@@ -40,9 +41,16 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
-- [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
+  - GroundBox(`16/16`) 및 GroundTalk(`49/49`) 동시 빌드·검증이 진행 중입니다. 완료되는 대로 즉시 GroundTalk OTA 배포와 GroundBox v2.0.1 / GroundTalk v4.4.0 Signed APK 빌드로 이어가겠습니다.
+- [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
+  - **GroundBox v2.0.0 Signed Android APK (`107 KB`)** 빌드·보안 검증 및 **GroundTalk ↔ GroundBox 1탭 연동**까지 모두 완료했습니다. ### 1. 바로 설치하기 휴대폰 **내 파일 → 다운로드(Download)** 폴더에 서명된 APK가 이미 내려받아져 있습니다: - [GroundBox-v2.0.0-android.apk](file:///sdcard/Download/GroundBox-v2.0.0-android.apk) (`107 KB`, `
+- [[Daily/2026-12-26|2026-12-26]] 00:26 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡 스튜디오를 통해서 그라운드박스를 만들어볼까요? 그라운드박스. 파일을 저장하는거죠. 저희 메모장 같은 것들을 그냥 저장하는 프로젝트를 만들어봅시다. 구글드라이브 말고. 그냥 로컬에서 긴 경로 봐가면서 하는 그런 저장의 불편함을 없애봅시다. 그냥 그라운드박스를 만들어서 보안을 고려한 정보저장 툴을 제공하는거죠. 저희 그라운드 톡에서 제공하는 보안기술을 그대로 적용하면 좋겠어요. 옵시디언 폴더에 작성하고, 프로젝트 잘 구성해봐주세요.**
+  - **GroundBox v1.0.0** — 경로를 보지 않고 메모·명령어·파일·사진을 즉시 저장하는 **경로-제로(Path-Free) 로컬 암호화 개인 금고** 프로젝트 구성, 옵시디언 문서화, 빌드 및 12/12 자동 검증까지 완료했습니다. --- ### 1. 옵시디언 문서화 (`GroundStudio_Obsidian`) - 아키텍처 설계서: [GroundBox.md](file:///data/data/com.termux/files/home/GroundStudio_Obsidian/Architectu
+- [[Daily/2026-12-26|2026-12-26]] 00:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **인공지능이 작업을 다하면, 마치 사람들이랑 톡 하면 알람주듯이, 알람을 주세요. 그리고 대화방처럼 배경, 글꼴 업데이트할 수 있도록 해주세요**
+  - **`GroundTalk v4.3.8` (AI 완료 톡 알람 + 배경·글꼴 설정 · 무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 반영 내용 1. **AI 작업 완료 톡 알람 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts), [ChatPane.svelte](fil
 - [[Daily/2026-12-25|2026-12-25]] 23:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금은 문장과 문장사이가 두줄인데, 저는 한줄 간격을 원해요**
   - **`GroundTalk v4.3.7` (문장 사이 정확히 1줄 간격 · 무설치 즉시 UI OTA) 배포 및 라이브 검증을 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - `16px` 연한 수평 줄무늬 + `pt-[8px]` + `lead
 - [[Daily/2026-12-25|2026-12-25]] 23:31 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **어려운 요청일까요? 그냥 다음줄로 가는거에 UI로 윗줄 아래줄은 그냥 무늬만 줄이 있는건데요. 엔터치면 눈에 보이기에 다다음줄로가게 만드는건데요..**
@@ -104,11 +112,4 @@
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
   - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
-- [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
-  - ### Done — `GroundTalk v3.28.0` (`vc 432` · `370 KB`): 1-Tap Copy Commands, Clean Regular Terminal & Auto Command Execution in MemoTalk --- ### Visual Flow (Copy Command → Paste in MemoTalk → Terminal Runs & Replies) [diagram/code] --- ### What Changed - **1-Tap Copy on Frequentl
-- [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
-  - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
-- [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
-  - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
-- [[Daily/2026-12-24|2026-12-24]] 19:45 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now let's update my notes. Please insert the built-in terminal here. I think it would be nice to be able to control my cell phone by connecting my memo artificial intelligence like our Ground Studio. I think it would be good to provide basic settings to other **
 <!-- AUTO-CM-END -->

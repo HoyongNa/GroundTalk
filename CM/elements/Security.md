@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **53** commits · **99** AI moments
+- **Totals**: **53** commits · **103** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:26 `a75d7f5` — feat(notepad): GroundTalk v4.3.5 one-time auto-migration of all existing memos to [blank / content / blank / blank] ruled blocks (GT-44)
@@ -40,9 +41,16 @@
 - [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 - [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
-- [[Daily/2026-12-24|2026-12-24]] 14:02 `ac54b56` — GroundTalk v3.19.0 (vc 423): native Android TextToSpeech (듣기) + TCP-style E2E delivery & read receipts (전송 -> ✓ 수신 -> ✓✓ 읽음 + read notification, 24/24 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
+  - GroundBox(`16/16`) 및 GroundTalk(`49/49`) 동시 빌드·검증이 진행 중입니다. 완료되는 대로 즉시 GroundTalk OTA 배포와 GroundBox v2.0.1 / GroundTalk v4.4.0 Signed APK 빌드로 이어가겠습니다.
+- [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
+  - **GroundBox v2.0.0 Signed Android APK (`107 KB`)** 빌드·보안 검증 및 **GroundTalk ↔ GroundBox 1탭 연동**까지 모두 완료했습니다. ### 1. 바로 설치하기 휴대폰 **내 파일 → 다운로드(Download)** 폴더에 서명된 APK가 이미 내려받아져 있습니다: - [GroundBox-v2.0.0-android.apk](file:///sdcard/Download/GroundBox-v2.0.0-android.apk) (`107 KB`, `
+- [[Daily/2026-12-26|2026-12-26]] 00:26 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡 스튜디오를 통해서 그라운드박스를 만들어볼까요? 그라운드박스. 파일을 저장하는거죠. 저희 메모장 같은 것들을 그냥 저장하는 프로젝트를 만들어봅시다. 구글드라이브 말고. 그냥 로컬에서 긴 경로 봐가면서 하는 그런 저장의 불편함을 없애봅시다. 그냥 그라운드박스를 만들어서 보안을 고려한 정보저장 툴을 제공하는거죠. 저희 그라운드 톡에서 제공하는 보안기술을 그대로 적용하면 좋겠어요. 옵시디언 폴더에 작성하고, 프로젝트 잘 구성해봐주세요.**
+  - **GroundBox v1.0.0** — 경로를 보지 않고 메모·명령어·파일·사진을 즉시 저장하는 **경로-제로(Path-Free) 로컬 암호화 개인 금고** 프로젝트 구성, 옵시디언 문서화, 빌드 및 12/12 자동 검증까지 완료했습니다. --- ### 1. 옵시디언 문서화 (`GroundStudio_Obsidian`) - 아키텍처 설계서: [GroundBox.md](file:///data/data/com.termux/files/home/GroundStudio_Obsidian/Architectu
+- [[Daily/2026-12-26|2026-12-26]] 00:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **인공지능이 작업을 다하면, 마치 사람들이랑 톡 하면 알람주듯이, 알람을 주세요. 그리고 대화방처럼 배경, 글꼴 업데이트할 수 있도록 해주세요**
+  - **`GroundTalk v4.3.8` (AI 완료 톡 알람 + 배경·글꼴 설정 · 무설치 즉시 UI OTA) 배포 및 라이브 검증 완료했습니다!** ### 반영 내용 1. **AI 작업 완료 톡 알람 ([talk_store.svelte.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_shell/talk_store.svelte.ts), [ChatPane.svelte](fil
 - [[Daily/2026-12-25|2026-12-25]] 23:45 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금은 문장과 문장사이가 두줄인데, 저는 한줄 간격을 원해요**
   - **`GroundTalk v4.3.7` (문장 사이 정확히 1줄 간격 · 무설치 즉시 UI OTA) 배포 및 라이브 검증을 완료했습니다!** ### 반영 내용 ([SelfNotepadStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/SelfNotepadStage.svelte)) - `16px` 연한 수평 줄무늬 + `pt-[8px]` + `lead
 - [[Daily/2026-12-25|2026-12-25]] 23:31 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **어려운 요청일까요? 그냥 다음줄로 가는거에 UI로 윗줄 아래줄은 그냥 무늬만 줄이 있는건데요. 엔터치면 눈에 보이기에 다다음줄로가게 만드는건데요..**
@@ -102,13 +110,5 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
   - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
 - [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
-  - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was 
-- [[Daily/2026-12-24|2026-12-24]] 18:50 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, and I remember there was a lead compensator, so please apply that as well.**
-  - ### Done — C11 Singer CA-Kalman Observer + Dual OLED Lead Compensator Applied (`GroundTalk v3.24.0` · `vc 428`) Both the **3-State Singer CA-Kalman Observer** and **both Lead Compensators (Drag + Glide)** are now compiled in **0-GC C11 (WASM + ARM64 JNI)** and wired across **Grou
-- [[Daily/2026-12-24|2026-12-24]] 17:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **It has finally become an app that catches my eye, thank you. Now TypeScript is 0, right? And each function is properly distributed to the core and function scheduling is done well, so all functions are optimized, right?**
-  - ### 1. Honest Answer to Your 2 Questions 1. **Is TypeScript `0`?** - **TypeScript errors = `0`** (verified with strict `tsc --noEmit` in `GT-27`; our audit caught and fixed **2 strict TS errors** in [talk_crypto.ts](file:///data/data/com.termux/files/home/ground_studio_mobile/Gro
-- [[Daily/2026-12-24|2026-12-24]] 17:34 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Proceed to step 3. And the UI is well controlled with acados + ruckig for our touch and any actions by the user, right? Also, you are controlling the UI by converting it to C11, but is GPU rendering optimization considered when rendering something like Svelte?**
-  - **Phase 3 + 120Hz GPU Rendering Overhaul (`GroundTalk v3.22.0`, `vc 426`, `333 KB`)** is complete, verified (`26/26` gates), ECDSA-signed, and deployed. [diagram/code] ### Honest 120Hz GPU & `Ruckig+acados` Audit — What We Found & Fixed Checking your question uncovered **5 real b
-- [[Daily/2026-12-24|2026-12-24]] 17:13 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Yes, please proceed.**
-  - **GroundTalk `v3.21.0` (`vc 425`, `332 KB`) — Phase 2 Hardening Completed & Deployed** [diagram/code] ### What Was Upgraded in `GroundTalk v3.21.0` - **Doze-Proof Background Delivery** ([GroundTalkBgService.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTa
+  - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was
 <!-- AUTO-CM-END -->

@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Core_Algo
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **8** commits · **26** AI moments
+- **Totals**: **8** commits · **27** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
@@ -16,6 +16,8 @@
 - [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 00:26 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡 스튜디오를 통해서 그라운드박스를 만들어볼까요? 그라운드박스. 파일을 저장하는거죠. 저희 메모장 같은 것들을 그냥 저장하는 프로젝트를 만들어봅시다. 구글드라이브 말고. 그냥 로컬에서 긴 경로 봐가면서 하는 그런 저장의 불편함을 없애봅시다. 그냥 그라운드박스를 만들어서 보안을 고려한 정보저장 툴을 제공하는거죠. 저희 그라운드 톡에서 제공하는 보안기술을 그대로 적용하면 좋겠어요. 옵시디언 폴더에 작성하고, 프로젝트 잘 구성해봐주세요.**
+  - **GroundBox v1.0.0** — 경로를 보지 않고 메모·명령어·파일·사진을 즉시 저장하는 **경로-제로(Path-Free) 로컬 암호화 개인 금고** 프로젝트 구성, 옵시디언 문서화, 빌드 및 12/12 자동 검증까지 완료했습니다. --- ### 1. 옵시디언 문서화 (`GroundStudio_Obsidian`) - 아키텍처 설계서: [GroundBox.md](file:///data/data/com.termux/files/home/GroundStudio_Obsidian/Architectu
 - [[Daily/2026-12-25|2026-12-25]] 19:08 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please completely revamp that ground talk. What I want is to enable development by simply connecting to artificial intelligence in My Memo. However, the artificial intelligence is not running right now... I wanted to be able to run it very cleanly, so I asked **
   - Revamped cleanly! **`GroundTalk v4.0.0` (`vc 445`)** strips away `561` net lines of UI clutter, fixes why AI wasn't connecting, and makes **My Memo** feel like simply chatting with a person. ### Install GroundTalk `v4.0.0` (`vc 445`, Clean Revamp + Signed OTA) https://github.com/
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**

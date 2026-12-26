@@ -242,6 +242,25 @@
     onSaveToPhone(title, body);
   }
 
+  function handleArchiveToGroundBox() {
+    ctxMenu = null;
+    persistCurrent(false);
+    const body = noteText.trim();
+    if (!body) {
+      flashBadge('내용 없음');
+      return;
+    }
+    const title = isSelfRoom ? 'GroundTalk 내 메모' : `GroundTalk 메모 (${roomId.slice(-4)})`;
+    const ok = getNativePtyBridge()?.archiveToGroundBox?.(title, body, isSelfRoom ? 'command' : 'memo');
+    if (ok) {
+      try { navigator.vibrate?.(12); } catch {}
+      flashBadge('GroundBox 전송됨');
+    } else {
+      onSaveToPhone(title, body);
+      flashBadge('파일 저장됨');
+    }
+  }
+
   function handleEditorInput(e: Event) {
     ctxMenu = null;
     const el = e.currentTarget as HTMLTextAreaElement;
@@ -317,12 +336,20 @@
         {/if}
       </div>
 
-      <button
-        type="button"
-        onclick={handleSaveFile}
-        class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
-        title="기기에 저장"
-      >저장</button>
+      <div class="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onclick={handleArchiveToGroundBox}
+          class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
+          title="GroundBox 안전 금고에 보관"
+        >금고 보관</button>
+        <button
+          type="button"
+          onclick={handleSaveFile}
+          class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
+          title="기기에 저장"
+        >저장</button>
+      </div>
     </div>
 
     <textarea

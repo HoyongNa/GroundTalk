@@ -143,7 +143,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 450
+        private const val CURRENT_APK_VERSION_CODE = 451
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -2580,6 +2580,54 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
         @JavascriptInterface
         fun notesSyncRead(): String = ptyShell?.readNotepadFile() ?: ""
+
+        @JavascriptInterface
+        fun openExternalUrl(urlStr: String?): Boolean {
+            val clean = (urlStr ?: "").trim()
+            if (!clean.startsWith("https://") && !clean.startsWith("http://")) return false
+            return try {
+                val uri = Uri.parse(clean)
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun archiveToGroundBox(title: String?, body: String?, kind: String?): Boolean {
+            val cleanBody = (body ?: "").trim()
+            if (cleanBody.isEmpty()) return false
+            val cleanTitle = (title ?: "").trim().ifEmpty { "GroundTalk 메모" }
+            val cleanKind = if (kind == "command") "command" else "memo"
+            return try {
+                val explicit = Intent("ai.groundstudio.box.ACTION_ARCHIVE").apply {
+                    setPackage("ai.groundstudio.box")
+                    putExtra("gb_title", cleanTitle)
+                    putExtra("gb_body", cleanBody)
+                    putExtra("gb_kind", cleanKind)
+                    putExtra("gb_source", "GroundTalk")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (explicit.resolveActivity(packageManager) != null) {
+                    startActivity(explicit)
+                    true
+                } else {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, cleanTitle)
+                        putExtra(Intent.EXTRA_TEXT, cleanBody)
+                    }
+                    startActivity(Intent.createChooser(share, "GroundBox로 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                }
+            } catch (_: Throwable) {
+                false
+            }
+        }
 
         @JavascriptInterface
         fun commandsSyncWrite(content: String?): Boolean {
