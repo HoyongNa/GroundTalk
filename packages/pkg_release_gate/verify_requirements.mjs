@@ -530,6 +530,12 @@ check('GT-49', 'Guaranteed 1-Tap External Link Open + Flowing Unlimited AI Step 
   chatSvelteTxt.includes('archiveMsgToGroundBox') &&
   notepadSvelteTxt.includes('handleArchiveToGroundBox'));
 
+check('GT-50', 'Auto-Preempt Running AI Turn on New User Message (Immediate Interrupt + Instant Reply on Same Session, v4.4.1)',
+  chatSvelteTxt.includes('const myTurn = ++aiTurnSeq;') &&
+  chatSvelteTxt.includes('새 메시지로 자동 중단됨') &&
+  ptyKtTxt.includes('activeIndepTurnSeq') &&
+  ptyKtTxt.includes('"interrupt", true'));
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }

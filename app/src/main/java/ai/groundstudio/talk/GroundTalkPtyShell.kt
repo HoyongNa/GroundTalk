@@ -675,6 +675,8 @@ class GroundTalkPtyShell(
      * auto-saves every conversation ID into `~/notes/commands.md`, and streams intermediate
      * steps + live partial text + elapsed heartbeats so the user never waits blindly!
      */
+    private val activeIndepTurnSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     fun runAgyIndependentAsync(
         text: String,
         isLaunchCmd: Boolean,
@@ -686,6 +688,7 @@ class GroundTalkPtyShell(
         val clean = text.trim()
         val cleanResume = resumeId.trim()
         if (clean.isEmpty()) return false
+        val myTurnSeq = activeIndepTurnSeq.incrementAndGet()
         Thread({
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
@@ -723,9 +726,10 @@ class GroundTalkPtyShell(
                 }
 
                 appendOutput("You -> agy(독립): $clean\n")
-                val sendBody = JSONObject().put("prompt", clean).put("fresh", freshSession)
+                val sendBody = JSONObject().put("prompt", clean).put("fresh", freshSession).put("interrupt", true)
                 if (cleanResume.isNotEmpty()) sendBody.put("conversationId", cleanResume)
                 val sent = postLocalJson("/api/talk-agy/send", sendBody)
+                if (activeIndepTurnSeq.get() != myTurnSeq) return@Thread
                 if (!sent.optBoolean("ok", false)) {
                     val errCode = sent.optString("error", "offline")
                     val errMsg = if (errCode == "busy") {
@@ -736,6 +740,8 @@ class GroundTalkPtyShell(
                     onDone(JSONObject().put("ok", false).put("connected", errCode == "busy").put("text", errMsg).toString())
                     return@Thread
                 }
+
+                val sentTurnId = sent.optString("turnId", "")
 
                 var lastStepId = 0
                 var lastPartialLen = 0
@@ -764,9 +770,15 @@ class GroundTalkPtyShell(
 
                 // Wait up to 30 minutes while `agy` is actively working so long multi-file edits/builds NEVER time out early at 5 min!
                 while (System.currentTimeMillis() - startAt < 1_800_000L) {
+                    if (activeIndepTurnSeq.get() != myTurnSeq) return@Thread
                     Thread.sleep(450L)
+                    if (activeIndepTurnSeq.get() != myTurnSeq) return@Thread
                     val cur = getLocalJson("/api/talk-agy/status?since=$lastStepId")
                     if (!cur.optBoolean("ok", false)) continue
+                    val curTurnId = cur.optString("turnId", "")
+                    if (sentTurnId.isNotEmpty() && curTurnId.isNotEmpty() && curTurnId != sentTurnId) {
+                        return@Thread
+                    }
                     val cid = cur.optString("conversationId", "")
                     if (cid.isNotEmpty()) {
                         convId = cid
@@ -865,6 +877,7 @@ class GroundTalkPtyShell(
                     saveResumeCommandToFile(convId, clean)
                 }
 
+                if (activeIndepTurnSeq.get() != myTurnSeq) return@Thread
                 appendOutput("agy: ${finalReply.take(700)}\n")
                 val res = JSONObject()
                     .put("ok", true)

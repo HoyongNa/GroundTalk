@@ -501,10 +501,18 @@
     }
   }
 
+  let aiTurnSeq = 0;
+  let activeAiReplyMsgId = '';
+  let activeAiReplyText = '';
+
   function stopRunningAi() {
+    aiTurnSeq += 1;
     getNativePtyBridge()?.agyBridgeCtrlC?.();
     if (selfAiBusy) {
       selfAiBusy = false;
+      if (activeAiReplyMsgId && room) {
+        talk.upsertSelfStreamMessage(room.id, activeAiReplyMsgId, `${activeAiReplyText || '작업 중'}\n(중단됨)`, 'AI', true);
+      }
       talk.showToast('작업 중단 요청됨');
     } else {
       selfAiConnected = false;
@@ -595,12 +603,30 @@
 
     await talk.sendMessage(clean, roomId);
 
+    const myTurn = ++aiTurnSeq;
+    const wasBusy = selfAiBusy;
+    if (wasBusy) {
+      if (activeAiReplyMsgId) {
+        talk.upsertSelfStreamMessage(
+          roomId,
+          activeAiReplyMsgId,
+          `${activeAiReplyText || '이전 작업'}\n(새 메시지로 자동 중단됨)`,
+          'AI',
+          true
+        );
+      }
+      getNativePtyBridge()?.agyBridgeCtrlC?.();
+      await new Promise((r) => setTimeout(r, 150));
+      if (myTurn !== aiTurnSeq) return;
+    }
+
     selfAiBusy = true;
     try {
       const useIndependent = selfAgyMode !== 'shared';
-      const replyMsgId = `ai_msg_${Date.now()}`;
-      const stepLog: string[] = [];
-      let currentStatus = '생각 중...';
+      const replyMsgId = `ai_msg_${Date.now()}_${myTurn}`;
+      activeAiReplyMsgId = replyMsgId;
+      const stepLog: string[] = wasBusy ? ['⚡ 이전 작업 자동 중단 → 바로 답변 중...'] : [];
+      let currentStatus = wasBusy ? '이전 작업 중단 → 새 질문 확인 중...' : '생각 중...';
       let lastElapsed = 0;
       let streamedAnswer = '';
       const scrollDown = () => {
@@ -637,16 +663,19 @@
         if (buf) chunks.push(buf);
         return chunks.length > 0 ? chunks : [cleaned];
       };
-      talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+      activeAiReplyText = renderLive();
+      talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
       scrollDown();
       const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
+        if (myTurn !== aiTurnSeq) return;
         if (st.conversationId && st.conversationId !== selfAgyConvId) {
           bindActiveAgyConvId(st.conversationId, roomId);
         }
         if (typeof st.elapsedSec === 'number') lastElapsed = st.elapsedSec;
         if (st.kind === 'partial' && st.partialText) {
           streamedAnswer = st.partialText;
-          talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+          activeAiReplyText = renderLive();
+          talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
           scrollDown();
           return;
         }
@@ -657,13 +686,15 @@
             stepLog.push(cleanLbl);
             if (stepLog.length > 40) stepLog.shift();
           }
-          talk.upsertSelfStreamMessage(roomId, replyMsgId, renderLive(), 'AI', false);
+          activeAiReplyText = renderLive();
+          talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
           scrollDown();
         }
       };
       const res = useIndependent
         ? await runAgyIndependentBridge(effectivePrompt, false, false, onStep, selfAgyConvId)
         : await runAgyAutoBridge(effectivePrompt, false, onStep);
+      if (myTurn !== aiTurnSeq) return;
       if (res.connected) {
         selfAiConnected = true;
         if (res.conversationId) bindActiveAgyConvId(res.conversationId, roomId);
@@ -671,6 +702,7 @@
       }
       const finalReplyText = res.text || streamedAnswer || '(응답 없음)';
       const chunks = splitLongChatText(finalReplyText, 1400);
+      activeAiReplyText = chunks[0];
       talk.upsertSelfStreamMessage(roomId, replyMsgId, chunks[0], 'AI', true);
       for (let ci = 1; ci < chunks.length; ci++) {
         talk.upsertSelfStreamMessage(roomId, `${replyMsgId}_p${ci}`, chunks[ci], 'AI', true);
@@ -679,7 +711,9 @@
       scrollDown();
       getNativePtyBridge()?.notesAppendMemoLog?.('AI', finalReplyText);
     } finally {
-      selfAiBusy = false;
+      if (myTurn === aiTurnSeq) {
+        selfAiBusy = false;
+      }
     }
   }
 

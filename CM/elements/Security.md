@@ -6,6 +6,7 @@
 - **Totals**: **53** commits · **103** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
 - [[Daily/2026-12-25|2026-12-25]] 23:37 `4f95af5` — feat(notepad): GroundTalk v4.3.6 pure UI 3-row decorative ruled notebook (16px x 3 = 48px, zero fake newlines, GT-44)
@@ -40,11 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
 - [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 - [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
-- [[Daily/2026-12-24|2026-12-24]] 14:07 `1f3c2b1` — GroundTalk v3.19.1: on-device relationship importance room sorting (read-interval speed x weighted volume x recency, 25/25 gate)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
-  - GroundBox(`16/16`) 및 GroundTalk(`49/49`) 동시 빌드·검증이 진행 중입니다. 완료되는 대로 즉시 GroundTalk OTA 배포와 GroundBox v2.0.1 / GroundTalk v4.4.0 Signed APK 빌드로 이어가겠습니다.
+  - 요청하신 **5가지 모두 해결하고 배포·검증**을 마쳤습니다! --- ### 1. 그라운드박스 바로 설치 링크 아래 링크를 누르면 최신 **GroundBox v2.0.1 (107 KB)** 설치 파일이 바로 내려받아집니다: https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk *(이미 휴대폰 **내 파일 → 다운로드** 폴더에도 [GroundBox-v2.0.1-android.apk](fi
 - [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
   - **GroundBox v2.0.0 Signed Android APK (`107 KB`)** 빌드·보안 검증 및 **GroundTalk ↔ GroundBox 1탭 연동**까지 모두 완료했습니다. ### 1. 바로 설치하기 휴대폰 **내 파일 → 다운로드(Download)** 폴더에 서명된 APK가 이미 내려받아져 있습니다: - [GroundBox-v2.0.0-android.apk](file:///sdcard/Download/GroundBox-v2.0.0-android.apk) (`107 KB`, `
 - [[Daily/2026-12-26|2026-12-26]] 00:26 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡 스튜디오를 통해서 그라운드박스를 만들어볼까요? 그라운드박스. 파일을 저장하는거죠. 저희 메모장 같은 것들을 그냥 저장하는 프로젝트를 만들어봅시다. 구글드라이브 말고. 그냥 로컬에서 긴 경로 봐가면서 하는 그런 저장의 불편함을 없애봅시다. 그냥 그라운드박스를 만들어서 보안을 고려한 정보저장 툴을 제공하는거죠. 저희 그라운드 톡에서 제공하는 보안기술을 그대로 적용하면 좋겠어요. 옵시디언 폴더에 작성하고, 프로젝트 잘 구성해봐주세요.**
