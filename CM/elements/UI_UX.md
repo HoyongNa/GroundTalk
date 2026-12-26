@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **121** AI moments
+- **Totals**: **58** commits · **123** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
@@ -40,11 +41,14 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
-- [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
+  - 네, 훨씬 깔끔하고 직관적인 구조입니다! 1. **메모장 옆으로 넘기기**: 메모장 안에서 좌우로 스와이프(또는 상단 페이지 점/화살표 탭)하면 `메모 1 ↔ 메모 2 ↔ 메모 3 ... (+ 새 페이지)`로 부드럽게 넘어가고, `메모 1`에서 오른쪽으로 넘기면 기존처럼 `사진/파일`로 돌아갑니다. 2. **단일 `금고` 버튼 통합**: 기존 `금고 보관` · `저장` 두 버튼을 없애고 **`금고` 버튼 하나만** 남겨, 누르면 바로 열리는 **내장 암호화 금고 화면** 안에서: - **현재 메모
+- [[Daily/2026-12-26|2026-12-26]] 15:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **이전에 요청했던 작업이 마무리 된건가요? 그리고, 그라운드톡을 껏다가 키니까, 세션 이어서 분석 중이라고 뜨는데, 이건 ai가 실행중이라는 착오를 일으킵니다. 수정해주세요**
+  - **네, 요청하신 모든 작업이 100% 마무리되었고 방금 말씀하신 "껐다 켰을 때 `세션 이어서 분석 중` 착오" 버그까지 바로 수정·배포했습니다!** --- ### 1. 새로 빌드되어 다운로드 완료된 설치 파일 (`/sdcard/Download`) 휴대폰 **내 파일 → 다운로드** 폴더에서 바로 설치하실 수 있습니다: 1. [GroundTalk-v4.5.0-android.apk](file:///sdcard/Download/GroundTalk-v4.5.0-android.apk) (`19 MB`)
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
-  - 이제 **3단계(Termux `:8760`에 `/api/gsync/*` 탑재)**와 **5단계(Ground Studio `:8762`에 `GroundSyncServer` 탑재)**를 병렬로 적용합니다.
+  - 두 APK 빌드(`GroundTalk v4.5.0`, `Ground Studio v8.0.2-standalone-agy`)를 병렬로 대기 중입니다. 빌드가 끝나고 `/sdcard/Download/` 다운로드가 완료되면 바로 안내해 드리겠습니다.
 - [[Daily/2026-12-26|2026-12-26]] 14:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **저희 그라운드톡에서 제가 메시지를 보내면 자동으로 중단처리하고 답변을 하도록 만들 수 있나요? 그리고 방금 그라운드스튜디오에서 내장터미널로 agy가 가능해진 사항을 쉽게 설명해주세요**
   - ### 1. 그라운드톡: 새 메시지 보내면 자동 중단 → 바로 답변 (적용 완료!) 방금 **GroundTalk `v4.4.1` Signed UI OTA** 배포와 `50/50` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: - **이전 동작**: AI가 긴 작업을 돌고 있을 때 새 톡을 보내면 `이전 작업을 실행 중`이라며 막히거나, 멈춤 버튼을 따로 눌러야 했습니다. - **바뀐 동작** ([ChatPane.svelte](file
 - [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
@@ -108,8 +112,4 @@
   - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
 - [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
   - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
-- [[Daily/2026-12-24|2026-12-24]] 20:49 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now you have to swipe to the side where the notepad is written, but you can also just click anywhere on the top screen and swipe to move on.**
-  - ### Fixed in `GroundTalk v3.31.0` (`vc 435` · `370 KB`): Swipe Anywhere on the Top Screen - **Exact Bug Fixed**: On mobile WebView, `pointercancel` wiped out the shared swipe start point whenever you swiped over scrollable areas (`PhotoBgStage`, Notepad `<textarea>`, Terminal `<p
-- [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
-  - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 <!-- AUTO-CM-END -->

@@ -3,9 +3,11 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **124** AI moments
+- **Totals**: **59** commits · **125** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:59 `431d943` — fix(talk): use context field in GroundTalkPtyShell bundled agy runner
+- [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
@@ -39,12 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
-- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
-- [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **이전에 요청했던 작업이 마무리 된건가요? 그리고, 그라운드톡을 껏다가 키니까, 세션 이어서 분석 중이라고 뜨는데, 이건 ai가 실행중이라는 착오를 일으킵니다. 수정해주세요**
+  - **네, 요청하신 모든 작업이 100% 마무리되었고 방금 말씀하신 "껐다 켰을 때 `세션 이어서 분석 중` 착오" 버그까지 바로 수정·배포했습니다!** --- ### 1. 새로 빌드되어 다운로드 완료된 설치 파일 (`/sdcard/Download`) 휴대폰 **내 파일 → 다운로드** 폴더에서 바로 설치하실 수 있습니다: 1. [GroundTalk-v4.5.0-android.apk](file:///sdcard/Download/GroundTalk-v4.5.0-android.apk) (`19 MB`)
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
-  - 이제 **3단계(Termux `:8760`에 `/api/gsync/*` 탑재)**와 **5단계(Ground Studio `:8762`에 `GroundSyncServer` 탑재)**를 병렬로 적용합니다.
+  - 두 APK 빌드(`GroundTalk v4.5.0`, `Ground Studio v8.0.2-standalone-agy`)를 병렬로 대기 중입니다. 빌드가 끝나고 `/sdcard/Download/` 다운로드가 완료되면 바로 안내해 드리겠습니다.
 - [[Daily/2026-12-26|2026-12-26]] 14:43 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **제 생각에는 그라운드 스튜디오를 다운로드 받은 사람이 독립적인 개발을 할 수 있도록 만들어주려면, 그라운드톡도 독립적으로 돌아야합니다. 오히려 독립성은 그라운드톡이 더 절실하게 요구됩니다. 지금 termux에 있는 프로젝트들을 그라운드톡에도 놓고, 그라운드스튜디오에서도 놓읍시다. 그리고 제 개발 환경에서는 그라운드톡이랑 그라운드 스튜디오랑 연동이 되어야할 것 같은데요? 파일들이 싱크가 되어야 혼동이 적으니까요. 이 구조를 어떻게 만들죠?**
   - 방금 현재 Termux 워크스페이스 용량을 실측해 보았습니다: - 전체 용량: **`6.0 GB`** (빌드 산출물·`node_modules`·APK 포함) - 순수 텍스트/소스 파일 전체(50여 개 프로젝트 합계): **`7,149개 · 634.5 MB`** *(단, 개별 앱 1개는 보통 **1~5 MB** 수준)* 이 실측치를 바탕으로 **일반 사용자는 Termux 없이 완전 독립 개발**하고, **대표님 폰에서는 Termux · Ground Studio · GroundTalk 3곳의 파일이 
 - [[Daily/2026-12-26|2026-12-26]] 14:32 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡의 내장터미널도 독립적인가요?**
@@ -110,6 +112,4 @@
   - **네, 지금 모든 AI · 터미널 연결이 100% 정상 동작 중입니다!** (지금 보내신 메시지도 바로 수신되어 응답하고 있습니다!) [diagram/code] ### 실시간 점검 결과 - **AI (`agy`)**: `agyRunning: true` · 정상 응답 중 (`Step 7760`) - **로컬 브리지 (`:8760`)**: `ok: true` · 루프백 연결 정상 (`network_security_config.xml` 적용 완료) - **GroundTalk 릴레이 (`:8798`)*
 - [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
   - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
-- [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
-  - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
 <!-- AUTO-CM-END -->

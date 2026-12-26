@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Communication
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **108** AI moments
+- **Totals**: **58** commits · **108** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
@@ -40,11 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
-- [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
-  - 이제 **3단계(Termux `:8760`에 `/api/gsync/*` 탑재)**와 **5단계(Ground Studio `:8762`에 `GroundSyncServer` 탑재)**를 병렬로 적용합니다.
+  - 두 APK 빌드(`GroundTalk v4.5.0`, `Ground Studio v8.0.2-standalone-agy`)를 병렬로 대기 중입니다. 빌드가 끝나고 `/sdcard/Download/` 다운로드가 완료되면 바로 안내해 드리겠습니다.
 - [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
   - **GroundBox v2.0.0 Signed Android APK (`107 KB`)** 빌드·보안 검증 및 **GroundTalk ↔ GroundBox 1탭 연동**까지 모두 완료했습니다. ### 1. 바로 설치하기 휴대폰 **내 파일 → 다운로드(Download)** 폴더에 서명된 APK가 이미 내려받아져 있습니다: - [GroundBox-v2.0.0-android.apk](file:///sdcard/Download/GroundBox-v2.0.0-android.apk) (`107 KB`, `
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**

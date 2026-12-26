@@ -59,6 +59,7 @@
   let nameDraft = $state('');
   let splitContainerEl = $state<HTMLDivElement | null>(null);
   let splitterRef = $state<{ glideTo: (r: number, v?: number) => void } | null>(null);
+  let notepadRef = $state<{ handleHorizontalSwipe: (dir: 'next' | 'prev') => boolean } | null>(null);
   let containerHeight = $state(560);
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
@@ -184,6 +185,10 @@
 
   function finishTopSwipe(dx: number, dy: number) {
     if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+    if (topPane === 'notepad' && notepadRef?.handleHorizontalSwipe?.(dx < 0 ? 'next' : 'prev')) {
+      try { navigator.vibrate?.(10); } catch {}
+      return;
+    }
     const order: TopPaneId[] = ['media', 'notepad'];
     const idx = order.indexOf(topPane);
     if (dx < 0 && idx < order.length - 1) {
@@ -1428,6 +1433,7 @@
       >
         {#if topPane === 'notepad'}
           <SelfNotepadStage
+            bind:this={notepadRef}
             roomId={room.id}
             heightPx={mediaHeightPx}
             {isSelfRoom}

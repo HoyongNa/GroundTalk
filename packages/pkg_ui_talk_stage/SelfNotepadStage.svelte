@@ -1,7 +1,8 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.3.7 — Pure Visual 2-Row Decorative Ruled Notebook (16px Rule × 2 = 32px Pitch, pt-2 -> Exact 1 Empty Ruled Row Between Lines!)
+  // 1. IN: GroundTalk v4.5.2 — Swipeable Multi-Page Ruled Notepad (16px Rule × 2 = 32px Pitch) + Single Unified 금고 Button
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
+  import MemoVaultModal from './MemoVaultModal.svelte';
   import type { RoomBgConfig } from '../pkg_ui_talk_shell/talk_store.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
@@ -48,13 +49,15 @@
     'agy --mode auto --dangerously-skip-permissions --resume <ID>',
     'agy off',
   ];
-
-  // Pure single-newline text; visual 3-row ruled notebook (16px x 3 = 48px) renders decorative empty rows above & below each line!
   const INITIAL_SELF_NOTE = SEED_COMMANDS.join('\n');
+  const MAX_PAGES = 12;
 
+  let pages = $state<string[]>(['', '', '']);
+  let pageIdx = $state<number>(0);
   let noteText = $state('');
   let prevNoteText = '';
   let savedLabel = $state('');
+  let vaultOpen = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLoadedRoom = $state('');
   let rootEl = $state<HTMLDivElement | null>(null);
@@ -65,15 +68,12 @@
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let pressOrigin: { x: number; y: number } | null = null;
 
-  function noteKey(rid: string): string {
-    return `gt_top_notepad_v1_${rid}`;
-  }
+  function noteKey(rid: string): string { return `gt_top_notepad_v1_${rid}`; }
+  function pagesKey(rid: string): string { return `gt_top_notepad_pages_v1_${rid}`; }
+  function pageIdxKey(rid: string): string { return `gt_top_notepad_pageidx_v1_${rid}`; }
+  function migrateFlagKey(rid: string): string { return `gt_top_notepad_v436_purelines_${rid}`; }
 
-  function migrateFlagKey(rid: string): string {
-    return `gt_top_notepad_v436_purelines_${rid}`;
-  }
-
-  /** Strips legacy fake blank lines (\n\n / \n\n\n) back to clean 1-line-per-entry text for visual 3-row ruled rendering */
+  /** Strips legacy fake blank lines (\n\n / \n\n\n) back to clean 1-line-per-entry text for visual ruled rendering */
   function collapseLegacyBlankLines(raw: string): string {
     const entries = String(raw || '')
       .replace(/\r\n/g, '\n')
@@ -94,31 +94,114 @@
     try {
       const local = localStorage.getItem(noteKey(rid)) || '';
       const disk = isSelfRoom ? (getNativePtyBridge()?.notesSyncRead?.() || '') : '';
-      let chosen = local.trim() ? local : disk;
-      if (isSelfRoom && (!chosen.trim() || chosen.includes('# GroundTalk AI 실행 명령어'))) {
-        chosen = INITIAL_SELF_NOTE;
-      } else if (chosen.trim().length > 0 && localStorage.getItem(migrateFlagKey(rid)) !== '1') {
-        chosen = collapseLegacyBlankLines(chosen);
+      let page0 = local.trim() ? local : disk;
+      if (isSelfRoom && (!page0.trim() || page0.includes('# GroundTalk AI 실행 명령어'))) {
+        page0 = INITIAL_SELF_NOTE;
+      } else if (page0.trim().length > 0 && localStorage.getItem(migrateFlagKey(rid)) !== '1') {
+        page0 = collapseLegacyBlankLines(page0);
       }
       localStorage.setItem(migrateFlagKey(rid), '1');
-      noteText = chosen;
-      prevNoteText = chosen;
-      localStorage.setItem(noteKey(rid), chosen);
-      if (isSelfRoom && chosen !== disk) {
-        getNativePtyBridge()?.notesSyncWrite?.(chosen);
+
+      let loadedPages: string[] = [page0, '', ''];
+      const rawPages = localStorage.getItem(pagesKey(rid));
+      if (rawPages) {
+        try {
+          const arr = JSON.parse(rawPages) as unknown;
+          if (Array.isArray(arr) && arr.length >= 1) {
+            loadedPages = arr.map((x) => (typeof x === 'string' ? x : '')).slice(0, MAX_PAGES);
+            loadedPages[0] = page0;
+            while (loadedPages.length < 3) loadedPages.push('');
+          }
+        } catch {}
+      }
+
+      const savedIdx = Number(localStorage.getItem(pageIdxKey(rid)) || 0);
+      const safeIdx = Number.isFinite(savedIdx) ? Math.max(0, Math.min(loadedPages.length - 1, savedIdx)) : 0;
+
+      pages = loadedPages;
+      pageIdx = safeIdx;
+      noteText = loadedPages[safeIdx] || '';
+      prevNoteText = noteText;
+
+      localStorage.setItem(noteKey(rid), page0);
+      localStorage.setItem(pagesKey(rid), JSON.stringify(loadedPages));
+      if (isSelfRoom && page0 !== disk) {
+        getNativePtyBridge()?.notesSyncWrite?.(page0);
       }
     } catch {
-      noteText = isSelfRoom ? INITIAL_SELF_NOTE : '';
-      prevNoteText = noteText;
+      const p0 = isSelfRoom ? INITIAL_SELF_NOTE : '';
+      pages = [p0, '', ''];
+      pageIdx = 0;
+      noteText = p0;
+      prevNoteText = p0;
     }
   }
 
   function persistCurrent(showBadge = true) {
     try {
-      localStorage.setItem(noteKey(roomId), noteText);
-      if (isSelfRoom) getNativePtyBridge()?.notesSyncWrite?.(noteText);
+      const nextPages = [...pages];
+      nextPages[pageIdx] = noteText;
+      pages = nextPages;
+      localStorage.setItem(pagesKey(roomId), JSON.stringify(nextPages));
+      localStorage.setItem(pageIdxKey(roomId), String(pageIdx));
+      if (pageIdx === 0) {
+        localStorage.setItem(noteKey(roomId), noteText);
+        if (isSelfRoom) getNativePtyBridge()?.notesSyncWrite?.(noteText);
+      }
       if (showBadge) flashBadge('저장됨');
     } catch {}
+  }
+
+  function switchToPage(idx: number) {
+    const target = Math.max(0, Math.min(pages.length - 1, idx));
+    if (target === pageIdx) return;
+    persistCurrent(false);
+    ctxMenu = null;
+    pageIdx = target;
+    noteText = pages[target] || '';
+    prevNoteText = noteText;
+    try { localStorage.setItem(pageIdxKey(roomId), String(target)); } catch {}
+    flashBadge(`${target + 1}쪽`);
+  }
+
+  function addNewPage(initialText = '') {
+    persistCurrent(false);
+    if (pages.length >= MAX_PAGES) {
+      flashBadge(`최대 ${MAX_PAGES}쪽`);
+      return;
+    }
+    const nextPages = [...pages, initialText];
+    pages = nextPages;
+    pageIdx = nextPages.length - 1;
+    noteText = initialText;
+    prevNoteText = initialText;
+    try {
+      localStorage.setItem(pagesKey(roomId), JSON.stringify(nextPages));
+      localStorage.setItem(pageIdxKey(roomId), String(pageIdx));
+    } catch {}
+    flashBadge(`${pageIdx + 1}쪽 추가`);
+  }
+
+  /** Called by ChatPane.finishTopSwipe when swiping horizontally on Notepad */
+  export function handleHorizontalSwipe(dir: 'next' | 'prev'): boolean {
+    if (vaultOpen) return true;
+    if (dir === 'next') {
+      if (pageIdx < pages.length - 1) {
+        switchToPage(pageIdx + 1);
+        return true;
+      }
+      if (noteText.trim().length > 0 && pages.length < MAX_PAGES) {
+        addNewPage('');
+        return true;
+      }
+      return true;
+    }
+    // dir === 'prev' (swipe right)
+    if (pageIdx > 0) {
+      switchToPage(pageIdx - 1);
+      return true;
+    }
+    return false; // Let ChatPane flip back to 사진/파일
   }
 
   function getLineBoundsAtCaret(): { start: number; end: number; text: string } {
@@ -144,10 +227,7 @@
   }
 
   function cancelLongPressTimer() {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
     pressOrigin = null;
   }
 
@@ -210,10 +290,7 @@
   async function handleMenuPaste() {
     ctxMenu = null;
     const clip = await pasteTextReliable();
-    if (!clip) {
-      flashBadge('클립보드 비어 있음');
-      return;
-    }
+    if (!clip) { flashBadge('클립보드 비어 있음'); return; }
     const text = noteText;
     const el = editorEl;
     const s = el?.selectionStart ?? text.length;
@@ -233,30 +310,15 @@
     flashBadge('붙여넣음');
   }
 
-  function handleSaveFile() {
-    ctxMenu = null;
-    persistCurrent(true);
-    const body = noteText.trim();
-    if (!body) return;
-    const title = isSelfRoom ? 'GroundTalk_MyMemo' : `GroundTalk_Note_${roomId.slice(-4)}`;
-    onSaveToPhone(title, body);
-  }
-
-  function handleArchiveToGroundBox() {
-    ctxMenu = null;
-    persistCurrent(false);
-    const body = noteText.trim();
-    if (!body) {
-      flashBadge('내용 없음');
-      return;
-    }
-    const title = isSelfRoom ? 'GroundTalk 내 메모' : `GroundTalk 메모 (${roomId.slice(-4)})`;
-    const ok = getNativePtyBridge()?.archiveToGroundBox?.(title, body, isSelfRoom ? 'command' : 'memo');
+  function handleArchiveToGroundBox(title: string, body: string) {
+    const clean = body.trim();
+    if (!clean) return;
+    const ok = getNativePtyBridge()?.archiveToGroundBox?.(title, clean, isSelfRoom ? 'command' : 'memo');
     if (ok) {
       try { navigator.vibrate?.(12); } catch {}
-      flashBadge('GroundBox 전송됨');
+      flashBadge('GroundBox 전송');
     } else {
-      onSaveToPhone(title, body);
+      onSaveToPhone(title, clean);
       flashBadge('파일 저장됨');
     }
   }
@@ -267,7 +329,6 @@
     const cur = el.value;
     const prev = prevNoteText;
 
-    // Pure single Enter -> visually jumps cleanly to the next ruled text line across decorative empty rows!
     let finishedLine = '';
     if (cur.length === prev.length + 1) {
       const caret = el.selectionStart ?? cur.length;
@@ -281,7 +342,6 @@
     prevNoteText = cur;
     persistCurrent(false);
 
-    // Notepad doubles as a simple terminal: pressing Enter on any command line runs it cleanly!
     if (isSelfRoom && onRunCommand && finishedLine && !finishedLine.startsWith('#') && isShellCommandText(finishedLine)) {
       onRunCommand(finishedLine);
       flashBadge('실행됨');
@@ -294,11 +354,19 @@
     win.__gtOnNotesFileChanged = (diskContent: string) => {
       if (typeof prevNoteCb === 'function') prevNoteCb(diskContent);
       if (!isSelfRoom || typeof diskContent !== 'string') return;
-      if (diskContent !== noteText) {
-        noteText = diskContent;
-        prevNoteText = diskContent;
-        try { localStorage.setItem(noteKey(roomId), diskContent); } catch {}
-        flashBadge('동기화됨');
+      if (diskContent !== pages[0]) {
+        const nextPages = [...pages];
+        nextPages[0] = diskContent;
+        pages = nextPages;
+        try {
+          localStorage.setItem(noteKey(roomId), diskContent);
+          localStorage.setItem(pagesKey(roomId), JSON.stringify(nextPages));
+        } catch {}
+        if (pageIdx === 0) {
+          noteText = diskContent;
+          prevNoteText = diskContent;
+          flashBadge('동기화됨');
+        }
       }
     };
     return () => {
@@ -317,7 +385,7 @@
   });
 </script>
 
-<!-- 3. OUT: Pure Clean Notepad + Long-Press Copy / Line Copy / Paste Popup -->
+<!-- 3. OUT: Swipeable Multi-Page Ruled Notepad + Single Unified 금고 Button -->
 <div
   bind:this={rootEl}
   class={`absolute inset-x-0 top-0 z-10 flex flex-col overflow-hidden ${isDarkTop ? 'text-slate-100' : 'text-slate-800'}`}
@@ -330,33 +398,54 @@
     <div class={`gt-hairline-b relative z-10 flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-1.5 ${isDarkTop ? 'bg-zinc-900/90' : 'bg-white/95'}`}>
       <div class="flex min-w-0 items-center gap-1.5">
         <TalkIcons name="note" size={14} class="text-amber-600" />
-        <span class={`text-[12px] font-bold ${isDarkTop ? 'text-slate-100' : 'text-slate-800'}`}>메모장</span>
+        <span class={`text-[12px] font-bold ${isDarkTop ? 'text-slate-100' : 'text-slate-800'}`}>
+          메모 {pageIdx + 1}/{pages.length}
+        </span>
+
+        <!-- Subtle 1-Tap Page Switcher Pills (Also Swipe Left/Right Anywhere!) -->
+        <div data-no-stage-swipe="1" class="flex items-center gap-0.5 pl-0.5">
+          {#each pages as _, pi}
+            <button
+              type="button"
+              onclick={() => switchToPage(pi)}
+              aria-label={`메모 ${pi + 1}쪽`}
+              class={`flex h-5 min-w-[18px] cursor-pointer items-center justify-center rounded-md px-1 text-[10px] font-bold transition ${
+                pi === pageIdx
+                  ? (isDarkTop ? 'bg-white text-zinc-900' : 'bg-[#111113] text-white')
+                  : (isDarkTop ? 'text-slate-400 hover:bg-white/10' : 'text-slate-400 hover:bg-slate-100')
+              }`}
+            >{pi + 1}</button>
+          {/each}
+          {#if pages.length < MAX_PAGES}
+            <button
+              type="button"
+              onclick={() => addNewPage('')}
+              aria-label="새 메모장 추가"
+              class={`flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-[12px] font-bold transition ${isDarkTop ? 'text-slate-400 hover:bg-white/10' : 'text-slate-400 hover:bg-slate-100'}`}
+            >+</button>
+          {/if}
+        </div>
+
         {#if savedLabel}
           <span class="truncate rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">{savedLabel}</span>
         {/if}
       </div>
 
-      <div class="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onclick={handleArchiveToGroundBox}
-          class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
-          title="GroundBox 안전 금고에 보관"
-        >금고 보관</button>
-        <button
-          type="button"
-          onclick={handleSaveFile}
-          class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[10.5px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
-          title="기기에 저장"
-        >저장</button>
-      </div>
+      <!-- Single Clean Unified Vault Button (Save & Load Inside!) -->
+      <button
+        type="button"
+        data-no-stage-swipe="1"
+        onclick={() => { persistCurrent(false); ctxMenu = null; vaultOpen = true; }}
+        class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[11px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
+        title="메모 금고 (저장 · 불러오기)"
+      >금고</button>
     </div>
 
     <textarea
       bind:this={editorEl}
       value={noteText}
       oninput={handleEditorInput}
-      onblur={() => persistCurrent(true)}
+      onblur={() => persistCurrent(false)}
       onclick={() => { if (ctxMenu) ctxMenu = null; }}
       ontouchstart={onEditorTouchStart}
       ontouchmove={onEditorTouchMove}
@@ -364,7 +453,7 @@
       ontouchcancel={cancelLongPressTimer}
       oncontextmenu={onEditorContextMenu}
       spellcheck={false}
-      placeholder="메모 작성 · 길게 눌러 복사 · 줄 복사 · 붙여넣기"
+      placeholder={pageIdx === 0 ? '메모 작성 · 옆으로 넘겨 다른 메모장 보기' : `메모 ${pageIdx + 1}쪽 · 옆으로 넘기거나 금고에서 불러오기`}
       style={isDarkTop
         ? 'background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(255, 255, 255, 0.12) 15px, rgba(255, 255, 255, 0.12) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local; font-family: var(--gt-font-family);'
         : 'background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 15px, rgba(15, 23, 42, 0.085) 15px, rgba(15, 23, 42, 0.085) 16px); background-size: 100% 16px; background-position: 0 0; background-attachment: local; font-family: var(--gt-font-family);'}
@@ -405,3 +494,22 @@
     {/if}
   {/if}
 </div>
+
+<MemoVaultModal
+  open={vaultOpen}
+  currentText={noteText}
+  pageNumber={pageIdx + 1}
+  onClose={() => { vaultOpen = false; }}
+  onLoadIntoCurrent={(txt, title) => {
+    noteText = txt;
+    prevNoteText = txt;
+    persistCurrent(false);
+    flashBadge(`불러옴: ${title.slice(0, 10)}`);
+  }}
+  onLoadIntoNewPage={(txt, title) => {
+    addNewPage(txt);
+    flashBadge(`새 쪽: ${title.slice(0, 10)}`);
+  }}
+  onSendToGroundBox={handleArchiveToGroundBox}
+  onExportTextFile={onSaveToPhone}
+/>

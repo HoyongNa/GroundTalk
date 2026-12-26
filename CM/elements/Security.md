@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **53** commits · **105** AI moments
+- **Totals**: **52** commits · **107** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
@@ -40,9 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
-- [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
+  - 네, 훨씬 깔끔하고 직관적인 구조입니다! 1. **메모장 옆으로 넘기기**: 메모장 안에서 좌우로 스와이프(또는 상단 페이지 점/화살표 탭)하면 `메모 1 ↔ 메모 2 ↔ 메모 3 ... (+ 새 페이지)`로 부드럽게 넘어가고, `메모 1`에서 오른쪽으로 넘기면 기존처럼 `사진/파일`로 돌아갑니다. 2. **단일 `금고` 버튼 통합**: 기존 `금고 보관` · `저장` 두 버튼을 없애고 **`금고` 버튼 하나만** 남겨, 누르면 바로 열리는 **내장 암호화 금고 화면** 안에서: - **현재 메모
+- [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
+  - 두 APK 빌드(`GroundTalk v4.5.0`, `Ground Studio v8.0.2-standalone-agy`)를 병렬로 대기 중입니다. 빌드가 끝나고 `/sdcard/Download/` 다운로드가 완료되면 바로 안내해 드리겠습니다.
 - [[Daily/2026-12-26|2026-12-26]] 14:36 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **자기 방 파일만 볼 수 있다는게 지금까지 해온 작업이 제한 될 수 있다는건가요? 다른 프로젝트들을 수정하는 등의 작업이요**
   - **네, 정확하게 보셨습니다!** 아주 핵심적인 부분을 짚어주셨어요. --- ### 왜 제한이 생기나요? (안드로이드의 "방 잠금" 규칙) 지금까지 만들어 온 50여 개 프로젝트(`GroundTalk`, `GroundBox`, `GroundPay`, `ground_studio_mobile_ide` 등)는 모두 **Termux의 방**(`/data/data/com.termux/files/home/ground_studio_mobile/`) 안에 저장되어 있습니다. 안드로이드 OS는 보안을 위해 **앱
 - [[Daily/2026-12-26|2026-12-26]] 14:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **저희 그라운드톡에서 제가 메시지를 보내면 자동으로 중단처리하고 답변을 하도록 만들 수 있나요? 그리고 방금 그라운드스튜디오에서 내장터미널로 agy가 가능해진 사항을 쉽게 설명해주세요**
@@ -107,8 +111,4 @@
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 - [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
   - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
-- [[Daily/2026-12-24|2026-12-24]] 20:10 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **I should be able to copy frequently used commands, and the terminal should be just a regular terminal. And if I copy a command and put it into MemoTalk, it will determine whether it is a command or not, and if it is a command, it will be written in the termina**
-  - ### Done — `GroundTalk v3.28.0` (`vc 432` · `370 KB`): 1-Tap Copy Commands, Clean Regular Terminal & Auto Command Execution in MemoTalk --- ### Visual Flow (Copy Command → Paste in MemoTalk → Terminal Runs & Replies) [diagram/code] --- ### What Changed - **1-Tap Copy on Frequentl
-- [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
-  - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
 <!-- AUTO-CM-END -->

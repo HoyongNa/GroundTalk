@@ -191,6 +191,7 @@ export interface TalkMessage {
   prevHash: string;
   expiresAt?: number;
   sendState?: 'sending' | 'relay_ok' | 'local_ok' | 'failed';
+  ephemeralProgress?: boolean;
   deliveredBy?: string[];
   readBy?: string[];
 }
@@ -2463,9 +2464,27 @@ class GroundTalkStore {
     } else {
       loaded = loaded.map((r) => (r.id === 'rm_self_note' ? { ...r, isSelf: true } : r));
     }
+    let cleanedStaleProgress = false;
+    const isStaleAiProgressBubble = (m: TalkMessage): boolean => {
+      if (m.ephemeralProgress) return true;
+      if (!m.id?.startsWith('ai_msg_')) return false;
+      const t = String(m.text || '').trim();
+      if (!t) return true;
+      if (/^(💭|⚡)?\s*(생각 중\.\.\.|세션\([^)]*\)\s*이어서 분석 중\.\.\.|새 독립 agy 세션 분석 중\.\.\.|이전 작업 (자동 )?중단|답변 작성 중\.\.\.)/.test(t) && !t.includes('──────────')) {
+        return true;
+      }
+      if (/⏱\s*\d+초 진행 중$/.test(t) && !t.includes('──────────')) return true;
+      return false;
+    };
+    loaded = loaded.map((r) => {
+      if (!r.isSelf && r.id !== 'rm_self_note') return r;
+      const filtered = r.messages.filter((m) => !isStaleAiProgressBubble(m));
+      if (filtered.length !== r.messages.length) cleanedStaleProgress = true;
+      return { ...r, isSelf: true, messages: filtered };
+    });
     this.rooms = loaded;
     this.activeRoomId = '';
-    if (addedSelf) {
+    if (addedSelf || cleanedStaleProgress) {
       this.schedulePersistVault();
     }
 
@@ -2506,8 +2525,12 @@ class GroundTalkStore {
       this.persistTimer = null;
     }
     const { key } = await this.ensureVaultKey();
+    // Strip ephemeral in-progress AI bubbles so reopening the app NEVER shows ghost "분석 중..." status!
+    const persistableRooms = this.rooms.map((r) =>
+      r.isSelf ? { ...r, messages: r.messages.filter((m) => !m.ephemeralProgress) } : r
+    );
     // Phase 3: Externalize >16KB photos/files into content-addressed encrypted IDB blobs (<1ms vault save!)
-    const slimRooms = await externalizeRoomsForVault(key, this.rooms);
+    const slimRooms = await externalizeRoomsForVault(key, persistableRooms);
     const blob = await encryptJson(key, { rooms: slimRooms });
     await idbSet(VAULT_IDB_KEY, blob);
     if (this.mirrorLinked) this.pushSnapshotToPc().catch(() => {});
@@ -3333,7 +3356,7 @@ class GroundTalkStore {
     const idx = room.messages.findIndex((m) => m.id === msgId);
     if (idx >= 0) {
       const nextMsgs = [...room.messages];
-      nextMsgs[idx] = { ...nextMsgs[idx], text, senderName, ts: nowTs };
+      nextMsgs[idx] = { ...nextMsgs[idx], text, senderName, ts: nowTs, ephemeralProgress: !persistNow };
       room.messages = nextMsgs;
     } else {
       room.sendSeq += 1;
@@ -3349,6 +3372,7 @@ class GroundTalkStore {
           seq: room.sendSeq,
           msgHash: '',
           prevHash: room.lastHash,
+          ephemeralProgress: !persistNow,
         },
       ];
     }
