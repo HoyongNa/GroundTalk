@@ -454,7 +454,7 @@ class GroundTalkPtyShell(
 
     fun probeLocalAgyBridge(): Boolean {
         if (probeHttp8760Bridge()) return true
-        return EmbeddedRuntimeManager.isBundledAgyAvailable(ctx)
+        return EmbeddedRuntimeManager.isBundledAgyAvailable(context)
     }
 
     private fun probeHttp8760Bridge(): Boolean {
@@ -703,7 +703,7 @@ class GroundTalkPtyShell(
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
                 // Standalone Zero-Termux Route: if :8760 is offline and GroundTalk has bundled libgs_agy.so, run natively!
-                if (!probeHttp8760Bridge() && EmbeddedRuntimeManager.isBundledAgyAvailable(ctx)) {
+                if (!probeHttp8760Bridge() && EmbeddedRuntimeManager.isBundledAgyAvailable(context)) {
                     runBundledAgyDirect(clean, isLaunchCmd, freshSession, cleanResume, myTurnSeq, onStep, onDone)
                     return@Thread
                 }
@@ -928,12 +928,12 @@ class GroundTalkPtyShell(
         onDone: (String) -> Unit
     ) {
         try {
-            EmbeddedRuntimeManager.ensureBootstrapped(ctx)
-            val agyBin = EmbeddedRuntimeManager.getBundledAgyPath(ctx) ?: run {
+            EmbeddedRuntimeManager.ensureBootstrapped(context)
+            val agyBin = EmbeddedRuntimeManager.getBundledAgyPath(context) ?: run {
                 onDone(JSONObject().put("ok", false).put("connected", false).put("text", "내장 agy 바이너리가 없습니다.").toString())
                 return
             }
-            val projRoot = EmbeddedRuntimeManager.getProjectsDir(ctx)
+            val projRoot = EmbeddedRuntimeManager.getProjectsDir(context)
             if (freshSession) bundledAgyConvId = ""
             if (cleanResume.isNotEmpty()) bundledAgyConvId = cleanResume
 
@@ -971,7 +971,7 @@ class GroundTalkPtyShell(
             val pb = ProcessBuilder(args).apply {
                 directory(projRoot)
                 redirectErrorStream(true)
-                EmbeddedRuntimeManager.applyShellEnv(ctx, environment())
+                EmbeddedRuntimeManager.applyShellEnv(context, environment())
             }
             val proc = pb.start()
             activeBundledAgyProc.set(proc)
@@ -997,7 +997,7 @@ class GroundTalkPtyShell(
                             try {
                                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(m.value))
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                ctx.startActivity(intent)
+                                context.startActivity(intent)
                             } catch (_: Throwable) {}
                         }
                     }
