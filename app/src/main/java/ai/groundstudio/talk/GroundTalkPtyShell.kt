@@ -448,8 +448,16 @@ class GroundTalkPtyShell(
         }
     }
 
-    // ── Local Ground Studio / `agy` Bridge (127.0.0.1:8760) ──
+    // ── Local Ground Studio / `agy` Bridge (127.0.0.1:8760) + Standalone Bundled `libgs_agy.so` ──
+    private val activeBundledAgyProc = java.util.concurrent.atomic.AtomicReference<Process?>(null)
+    @Volatile private var bundledAgyConvId: String = ""
+
     fun probeLocalAgyBridge(): Boolean {
+        if (probeHttp8760Bridge()) return true
+        return EmbeddedRuntimeManager.isBundledAgyAvailable(ctx)
+    }
+
+    private fun probeHttp8760Bridge(): Boolean {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL("$LOCAL_AGY_BASE/api/talk-agy/status").openConnection() as HttpURLConnection).apply {
@@ -507,8 +515,10 @@ class GroundTalkPtyShell(
     }
 
     fun sendLocalAgyCtrlC(): Boolean {
+        try { activeBundledAgyProc.getAndSet(null)?.destroyForcibly() } catch (_: Throwable) {}
         var conn: HttpURLConnection? = null
         return try {
+            try { postLocalJson("/api/talk-agy/stop", JSONObject()) } catch (_: Throwable) {}
             conn = (URL("$LOCAL_AGY_BASE/api/term/shell-ctrlc").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 1200
@@ -692,6 +702,11 @@ class GroundTalkPtyShell(
         Thread({
             TalkNative.pinSafe(TalkNative.ROLE_IO_NET)
             try {
+                // Standalone Zero-Termux Route: if :8760 is offline and GroundTalk has bundled libgs_agy.so, run natively!
+                if (!probeHttp8760Bridge() && EmbeddedRuntimeManager.isBundledAgyAvailable(ctx)) {
+                    runBundledAgyDirect(clean, isLaunchCmd, freshSession, cleanResume, myTurnSeq, onStep, onDone)
+                    return@Thread
+                }
                 if (isLaunchCmd) {
                     val reqBody = JSONObject().put("fresh", freshSession)
                     if (cleanResume.isNotEmpty()) reqBody.put("conversationId", cleanResume)
@@ -897,6 +912,154 @@ class GroundTalkPtyShell(
             start()
         }
         return true
+    }
+
+    /**
+     * 100% Termux-Free Standalone Bundled `agy` Runner (`libgs_agy.so` inside GroundTalk's own sandbox).
+     * Runs against `filesDir/ws/projects` (kept synced via GroundSync :8763 <-> Studio :8762 <-> Termux :8760).
+     */
+    private fun runBundledAgyDirect(
+        clean: String,
+        isLaunchCmd: Boolean,
+        freshSession: Boolean,
+        cleanResume: String,
+        myTurnSeq: Long,
+        onStep: (String) -> Unit,
+        onDone: (String) -> Unit
+    ) {
+        try {
+            EmbeddedRuntimeManager.ensureBootstrapped(ctx)
+            val agyBin = EmbeddedRuntimeManager.getBundledAgyPath(ctx) ?: run {
+                onDone(JSONObject().put("ok", false).put("connected", false).put("text", "내장 agy 바이너리가 없습니다.").toString())
+                return
+            }
+            val projRoot = EmbeddedRuntimeManager.getProjectsDir(ctx)
+            if (freshSession) bundledAgyConvId = ""
+            if (cleanResume.isNotEmpty()) bundledAgyConvId = cleanResume
+
+            if (isLaunchCmd) {
+                val msg = if (bundledAgyConvId.isNotEmpty()) {
+                    "● 독립 내장 agy 연결됨 (ID: ${bundledAgyConvId.take(8)}) — 바로 대화하세요."
+                } else {
+                    "● 독립 내장 agy 준비됨 (Termux 불필요) — 바로 대화하세요."
+                }
+                onDone(JSONObject()
+                    .put("ok", true)
+                    .put("connected", true)
+                    .put("independent", true)
+                    .put("conversationId", bundledAgyConvId)
+                    .put("text", msg)
+                    .toString())
+                return
+            }
+
+            try { activeBundledAgyProc.getAndSet(null)?.destroyForcibly() } catch (_: Throwable) {}
+            val args = mutableListOf(
+                agyBin,
+                "--mode", "auto",
+                "--dangerously-skip-permissions",
+                "--print-timeout", "0",
+                "--output-format", "stream-json"
+            )
+            if (bundledAgyConvId.isNotEmpty()) {
+                args.add("--resume")
+                args.add(bundledAgyConvId)
+            }
+            args.add("-p")
+            args.add(clean)
+
+            val pb = ProcessBuilder(args).apply {
+                directory(projRoot)
+                redirectErrorStream(true)
+                EmbeddedRuntimeManager.applyShellEnv(ctx, environment())
+            }
+            val proc = pb.start()
+            activeBundledAgyProc.set(proc)
+
+            val startAt = System.currentTimeMillis()
+            val partialBuf = StringBuilder()
+            var finalReply = ""
+            var stepSeq = 0
+            var convId = bundledAgyConvId
+
+            proc.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                while (true) {
+                    if (activeIndepTurnSeq.get() != myTurnSeq) {
+                        try { proc.destroyForcibly() } catch (_: Throwable) {}
+                        return
+                    }
+                    val line = br.readLine() ?: break
+                    val t = line.trim()
+                    if (t.isEmpty()) continue
+                    if (t.contains("https://accounts.google.com/")) {
+                        val m = Regex("https://accounts\\.google\\.com/[^\\s\"']+").find(t)
+                        if (m != null) {
+                            try {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(m.value))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ctx.startActivity(intent)
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                    if (!t.startsWith("{")) continue
+                    val ev = try { JSONObject(t) } catch (_: Throwable) { continue }
+                    val evType = ev.optString("event", "")
+                    val elapsed = (System.currentTimeMillis() - startAt) / 1000.0
+                    if (evType == "init") {
+                        val cid = ev.optString("conversation_id", ev.optJSONObject("init")?.optString("conversation_id", "") ?: "")
+                        if (cid.isNotEmpty()) {
+                            convId = cid
+                            bundledAgyConvId = cid
+                        }
+                        stepSeq += 1
+                        onStep(JSONObject().put("id", stepSeq).put("kind", "init").put("label", "● 독립 agy 세션 (${convId.take(8)})").put("conversationId", convId).put("elapsedSec", elapsed).toString())
+                    } else if (evType == "step_update") {
+                        val su = ev.optJSONObject("step_update") ?: continue
+                        val stType = su.optString("step_type", "")
+                        if (stType == "tool") {
+                            val tn = su.optString("tool_name", su.optJSONObject("tool_info")?.optString("name", "tool") ?: "tool")
+                            val state = su.optString("state", "")
+                            stepSeq += 1
+                            val lbl = if (state == "DONE") "✓ $tn 완료" else "⚙ $tn 실행 중..."
+                            onStep(JSONObject().put("id", stepSeq).put("kind", "tool").put("label", lbl).put("conversationId", convId).put("elapsedSec", elapsed).toString())
+                        } else if (stType == "agent_response") {
+                            val delta = su.optString("text_delta", "")
+                            val full = su.optString("text", "")
+                            if (delta.isNotEmpty()) partialBuf.append(delta)
+                            else if (full.length > partialBuf.length) {
+                                partialBuf.setLength(0)
+                                partialBuf.append(full)
+                            }
+                            if (partialBuf.isNotEmpty()) {
+                                onStep(JSONObject().put("id", stepSeq).put("kind", "partial").put("label", "✍ 답변 작성 중...").put("partialText", partialBuf.toString()).put("conversationId", convId).put("elapsedSec", elapsed).toString())
+                            }
+                        }
+                    } else if (evType == "result") {
+                        val r = ev.optJSONObject("result") ?: continue
+                        val cid = r.optString("conversation_id", "")
+                        if (cid.isNotEmpty()) { convId = cid; bundledAgyConvId = cid }
+                        val resp = r.optString("response", "").trim()
+                        if (resp.isNotEmpty()) finalReply = resp
+                    }
+                }
+            }
+            proc.waitFor()
+            activeBundledAgyProc.compareAndSet(proc, null)
+            if (activeIndepTurnSeq.get() != myTurnSeq) return
+
+            val outText = finalReply.ifEmpty { partialBuf.toString().trim() }.ifEmpty { "독립 agy 작업이 완료되었습니다." }
+            onDone(JSONObject()
+                .put("ok", true)
+                .put("connected", true)
+                .put("independent", true)
+                .put("conversationId", convId)
+                .put("text", outText)
+                .toString())
+        } catch (t: Throwable) {
+            if (activeIndepTurnSeq.get() == myTurnSeq) {
+                onDone(JSONObject().put("ok", false).put("connected", false).put("text", "독립 agy 오류: ${t.message}").toString())
+            }
+        }
     }
 
     /**

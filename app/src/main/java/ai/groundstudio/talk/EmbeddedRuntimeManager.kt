@@ -36,6 +36,23 @@ object EmbeddedRuntimeManager {
         return File(libDir, "libgs_bash.so").exists()
     }
 
+    fun isBundledAgyAvailable(context: Context): Boolean {
+        val libDir = context.applicationInfo.nativeLibraryDir ?: return false
+        return File(libDir, "libgs_agy.so").exists()
+    }
+
+    fun getBundledAgyPath(context: Context): String? {
+        val libDir = context.applicationInfo.nativeLibraryDir ?: return null
+        val f = File(libDir, "libgs_agy.so")
+        return if (f.exists()) f.absolutePath else null
+    }
+
+    fun getProjectsDir(context: Context): File =
+        File(getWorkHome(context), "projects").apply { mkdirs() }
+
+    fun getBundledAgyTokenFile(context: Context): File =
+        File(getWorkHome(context), ".gemini/antigravity-cli/antigravity-oauth-token")
+
     fun getBashPath(context: Context): String {
         val libDir = context.applicationInfo.nativeLibraryDir ?: ""
         val bundled = File(libDir, "libgs_bash.so")
@@ -257,12 +274,21 @@ object EmbeddedRuntimeManager {
                 }
             }
 
+            val agyTarget = File(libDir, "libgs_agy.so")
+            if (agyTarget.exists()) {
+                safeSymlink(agyTarget.absolutePath, File(binDir, "agy"))
+            }
+
             val rcFile = File(homeDir, ".bashrc")
             val rcContent = buildString {
-                appendLine("# GroundTalk v3.34.0 Standalone Linux + Notes-Linked Shell")
+                appendLine("# GroundTalk v4.5.0 Standalone Linux + Bundled AGY + GroundSync Shell")
                 appendLine("export HOME=\"${homeDir.absolutePath}\"")
+                appendLine("export USER=\"gt\"")
+                appendLine("export SHELL=\"${File(binDir, "bash").absolutePath}\"")
                 appendLine("export PREFIX=\"${usrDir.absolutePath}\"")
                 appendLine("export TMPDIR=\"${tmpDir.absolutePath}\"")
+                appendLine("export XDG_CONFIG_HOME=\"${File(homeDir, ".config").absolutePath}\"")
+                appendLine("export XDG_CACHE_HOME=\"${File(homeDir, ".cache").absolutePath}\"")
                 appendLine("export PATH=\"${binDir.absolutePath}:/system/bin:/system/xbin\"")
                 appendLine("export LD_LIBRARY_PATH=\"$libDir\"")
                 appendLine("export PYTHONHOME=\"${usrDir.absolutePath}\"")
@@ -312,9 +338,13 @@ object EmbeddedRuntimeManager {
         val cmdsFile = getCommandsFile(context).absolutePath
         val memoLogFile = getMemoLogFile(context).absolutePath
         env["HOME"] = homeDir
+        env["USER"] = "gt"
+        env["SHELL"] = File(binDir, "bash").absolutePath
         env["PWD"] = homeDir
         env["PREFIX"] = usrDir.absolutePath
         env["TMPDIR"] = tmpDir.absolutePath
+        env["XDG_CONFIG_HOME"] = "$homeDir/.config"
+        env["XDG_CACHE_HOME"] = "$homeDir/.cache"
         env["PATH"] = "${binDir.absolutePath}:/system/bin:/system/xbin:/vendor/bin"
         if (libDir.isNotEmpty()) env["LD_LIBRARY_PATH"] = libDir
         env["PYTHONHOME"] = usrDir.absolutePath

@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **53** commits · **103** AI moments
+- **Totals**: **53** commits · **105** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
@@ -40,9 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 - [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
 - [[Daily/2026-12-24|2026-12-24]] 16:39 `0f0cd82` — feat(v3.20.0): Phase 1 security hardening, zero-storm relay & UX reliability fixes
-- [[Daily/2026-12-24|2026-12-24]] 14:20 `223d3a9` — GroundTalk v3.19.2: fix external delivery cursor drop on relay restart, honest send states (전송중/전송됨/전송실패·재전송), serialized per-room ratchet queues & auto relay rediscovery
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 14:36 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **자기 방 파일만 볼 수 있다는게 지금까지 해온 작업이 제한 될 수 있다는건가요? 다른 프로젝트들을 수정하는 등의 작업이요**
+  - **네, 정확하게 보셨습니다!** 아주 핵심적인 부분을 짚어주셨어요. --- ### 왜 제한이 생기나요? (안드로이드의 "방 잠금" 규칙) 지금까지 만들어 온 50여 개 프로젝트(`GroundTalk`, `GroundBox`, `GroundPay`, `ground_studio_mobile_ide` 등)는 모두 **Termux의 방**(`/data/data/com.termux/files/home/ground_studio_mobile/`) 안에 저장되어 있습니다. 안드로이드 OS는 보안을 위해 **앱
+- [[Daily/2026-12-26|2026-12-26]] 14:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **저희 그라운드톡에서 제가 메시지를 보내면 자동으로 중단처리하고 답변을 하도록 만들 수 있나요? 그리고 방금 그라운드스튜디오에서 내장터미널로 agy가 가능해진 사항을 쉽게 설명해주세요**
+  - ### 1. 그라운드톡: 새 메시지 보내면 자동 중단 → 바로 답변 (적용 완료!) 방금 **GroundTalk `v4.4.1` Signed UI OTA** 배포와 `50/50` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: - **이전 동작**: AI가 긴 작업을 돌고 있을 때 새 톡을 보내면 `이전 작업을 실행 중`이라며 막히거나, 멈춤 버튼을 따로 눌러야 했습니다. - **바뀐 동작** ([ChatPane.svelte](file
 - [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
   - 요청하신 **5가지 모두 해결하고 배포·검증**을 마쳤습니다! --- ### 1. 그라운드박스 바로 설치 링크 아래 링크를 누르면 최신 **GroundBox v2.0.1 (107 KB)** 설치 파일이 바로 내려받아집니다: https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk *(이미 휴대폰 **내 파일 → 다운로드** 폴더에도 [GroundBox-v2.0.1-android.apk](fi
 - [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
@@ -107,8 +111,4 @@
   - ### Done — `GroundTalk v3.28.0` (`vc 432` · `370 KB`): 1-Tap Copy Commands, Clean Regular Terminal & Auto Command Execution in MemoTalk --- ### Visual Flow (Copy Command → Paste in MemoTalk → Terminal Runs & Replies) [diagram/code] --- ### What Changed - **1-Tap Copy on Frequentl
 - [[Daily/2026-12-24|2026-12-24]] 19:56 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Hmm... Please make the file window at the top default to Notepad so that you can use it as a notepad for frequently used commands. The default is a photo file, and if you swipe to the side, a notepad appears. If you recently opened it with Notepad, it would be**
   - ### Done — `GroundTalk v3.27.0` (`vc 431` · `369 KB`): Swipeable Top File / Notepad / Terminal Stage The top window now supports **sideways swipe switching**, **remembers your last opened pane**, and combines **mobile note-taking + frequently-used command pad + prompting + saving
-- [[Daily/2026-12-24|2026-12-24]] 19:48 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **To enable AI orchestration**
-  - ### Done — `GroundTalk v3.26.0` (`vc 430` · `367 KB`): My Memo Built-In Terminal & Multi-AI Orchestration Hub **My Memo (`내 메모`)** now has a **built-in C11 POSIX PTY terminal**, **1-tap AI tool icons (`Shell` · `agy` · `Gemini` · `Claude` · `OpenAI` · `Orchestrate`)**, **automati
-- [[Daily/2026-12-24|2026-12-24]] 19:08 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **And looking at this, it seems like the other person has to open the chat to say that they are connected. Can't it just be recognized right away and automatically recognize Bluetooth for Bluetooth connection?**
-  - ### Fixed in `GroundTalk v3.25.0` (`vc 429`) — Always-On Auto-Discovery Bluetooth & LAN Mesh **Why the other person had to open the app before:** 1. `bleMesh` and `lanDirect` lived inside `MainActivity` and were **killed in `onDestroy()`** as soon as the app closed. 2. There was
 <!-- AUTO-CM-END -->

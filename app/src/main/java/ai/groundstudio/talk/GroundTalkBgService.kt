@@ -387,12 +387,19 @@ class GroundTalkBgService : Service() {
         }
     }
 
+    private var syncServer: GroundSyncServer? = null
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
         ensureChannels()
         startForegroundSafe(bootConnectedOnly = false)
         registerBtStateReceiver()
+        syncServer = GroundSyncServer(
+            peerId = "talk",
+            port = 8763,
+            workspaceRoot = EmbeddedRuntimeManager.getProjectsDir(applicationContext)
+        ).also { it.start() }
         val (ble, lan) = ensureMeshEngines(applicationContext)
         ble.start(foreground = isUiForeground)
         lan.start(foreground = isUiForeground)
@@ -460,6 +467,8 @@ class GroundTalkBgService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        try { syncServer?.stop() } catch (_: Throwable) {}
+        syncServer = null
         stopWatcher()
         unregisterBtStateReceiver()
         sharedBleMesh?.stop()

@@ -62,6 +62,9 @@
   let containerHeight = $state(560);
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
+  let hasUnreadBelow = $state(false);
+  let lastAutoScrollRoomId = '';
+  let lastAutoScrollMsgCount = 0;
   let inputEl = $state<HTMLTextAreaElement | null>(null);
   let photoInputEl = $state<HTMLInputElement | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
@@ -414,15 +417,59 @@
     lastMediaCount = c;
   });
 
-  $effect(() => {
-    void textItems.length;
-    void talk.imeOpen;
+  function isNearBottom(threshold = 44): boolean {
+    if (!scrollEl) return true;
+    return scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight <= threshold;
+  }
+
+  function jumpToBottomNow() {
+    hasUnreadBelow = false;
     tick().then(() => {
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
-      requestAnimationFrame(() => {
-        if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
-      });
     });
+  }
+
+  function onChatScroll() {
+    if (hasUnreadBelow && isNearBottom(40)) {
+      hasUnreadBelow = false;
+    }
+  }
+
+  function markUnreadIfBelow() {
+    tick().then(() => {
+      if (!isNearBottom(44)) {
+        hasUnreadBelow = true;
+      }
+    });
+  }
+
+  $effect(() => {
+    const rid = room?.id || '';
+    const count = textItems.length;
+    if (!rid) return;
+    const roomChanged = rid !== lastAutoScrollRoomId;
+    const grew = count > lastAutoScrollMsgCount;
+    const lastMsg = count > 0 ? textItems[count - 1] : null;
+    lastAutoScrollRoomId = rid;
+    lastAutoScrollMsgCount = count;
+
+    if (roomChanged) {
+      hasUnreadBelow = false;
+      tick().then(() => {
+        if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+        requestAnimationFrame(() => {
+          if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+        });
+      });
+    } else if (grew) {
+      // Only auto-scroll when the USER themselves sent a message!
+      // NEVER yank scroll position during AI progress updates or incoming peer replies!
+      if (lastMsg?.sender === 'me') {
+        jumpToBottomNow();
+      } else {
+        markUnreadIfBelow();
+      }
+    }
   });
 
   function beginRename() {
@@ -629,9 +676,6 @@
       let currentStatus = wasBusy ? '이전 작업 중단 → 새 질문 확인 중...' : '생각 중...';
       let lastElapsed = 0;
       let streamedAnswer = '';
-      const scrollDown = () => {
-        tick().then(() => { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; });
-      };
       const renderLive = () => {
         const tTag = lastElapsed >= 1 ? ` (${Math.round(lastElapsed)}s)` : '';
         const progressBlock = stepLog.length > 0
@@ -665,7 +709,7 @@
       };
       activeAiReplyText = renderLive();
       talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
-      scrollDown();
+      markUnreadIfBelow();
       const onStep = (st: { kind?: string; label: string; partialText?: string; elapsedSec?: number; conversationId?: string }) => {
         if (myTurn !== aiTurnSeq) return;
         if (st.conversationId && st.conversationId !== selfAgyConvId) {
@@ -676,7 +720,7 @@
           streamedAnswer = st.partialText;
           activeAiReplyText = renderLive();
           talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
-          scrollDown();
+          markUnreadIfBelow();
           return;
         }
         if (st.label) {
@@ -688,7 +732,7 @@
           }
           activeAiReplyText = renderLive();
           talk.upsertSelfStreamMessage(roomId, replyMsgId, activeAiReplyText, 'AI', false);
-          scrollDown();
+          markUnreadIfBelow();
         }
       };
       const res = useIndependent
@@ -708,7 +752,7 @@
         talk.upsertSelfStreamMessage(roomId, `${replyMsgId}_p${ci}`, chunks[ci], 'AI', true);
       }
       talk.notifyAiTaskCompleted(roomId, finalReplyText, 'AI');
-      scrollDown();
+      markUnreadIfBelow();
       getNativePtyBridge()?.notesAppendMemoLog?.('AI', finalReplyText);
     } finally {
       if (myTurn === aiTurnSeq) {
@@ -1437,6 +1481,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           bind:this={scrollEl}
+          onscroll={onChatScroll}
           onpointerdown={onBottomBgPointerDown}
           onpointermove={onBottomBgPointerMove}
           onpointerup={cancelBottomBgPress}
@@ -1596,6 +1641,13 @@
             {/each}
           </div>
         </div>
+        {#if hasUnreadBelow}
+          <button
+            type="button"
+            onclick={jumpToBottomNow}
+            class="absolute right-4 bottom-3 z-30 inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-[#111113]/92 px-3 text-[11.5px] font-bold text-white shadow-lg transition active:scale-95"
+          >↓ 새 답변 보기</button>
+        {/if}
       </div>
 
       <!-- Seamless Integrated Curtain Top Rim Handle (z-30, Zero Separate Bar!) -->

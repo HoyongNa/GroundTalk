@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **121** AI moments
+- **Totals**: **59** commits · **124** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
 - [[Daily/2026-12-26|2026-12-26]] 00:03 `388659e` — feat(talk-ai): GroundTalk v4.3.8 AI task completion talk notifications + 1-tap room menu background/font controls & notepad theme sync (GT-48)
 - [[Daily/2026-12-25|2026-12-25]] 23:48 `65cf632` — feat(notepad): GroundTalk v4.3.7 exact 1-blank-row decorative ruled spacing (16px x 2 = 32px pitch + pt-[8px], GT-44)
@@ -40,11 +41,16 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
-- [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
+  - 이제 **3단계(Termux `:8760`에 `/api/gsync/*` 탑재)**와 **5단계(Ground Studio `:8762`에 `GroundSyncServer` 탑재)**를 병렬로 적용합니다.
+- [[Daily/2026-12-26|2026-12-26]] 14:43 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **제 생각에는 그라운드 스튜디오를 다운로드 받은 사람이 독립적인 개발을 할 수 있도록 만들어주려면, 그라운드톡도 독립적으로 돌아야합니다. 오히려 독립성은 그라운드톡이 더 절실하게 요구됩니다. 지금 termux에 있는 프로젝트들을 그라운드톡에도 놓고, 그라운드스튜디오에서도 놓읍시다. 그리고 제 개발 환경에서는 그라운드톡이랑 그라운드 스튜디오랑 연동이 되어야할 것 같은데요? 파일들이 싱크가 되어야 혼동이 적으니까요. 이 구조를 어떻게 만들죠?**
+  - 방금 현재 Termux 워크스페이스 용량을 실측해 보았습니다: - 전체 용량: **`6.0 GB`** (빌드 산출물·`node_modules`·APK 포함) - 순수 텍스트/소스 파일 전체(50여 개 프로젝트 합계): **`7,149개 · 634.5 MB`** *(단, 개별 앱 1개는 보통 **1~5 MB** 수준)* 이 실측치를 바탕으로 **일반 사용자는 Termux 없이 완전 독립 개발**하고, **대표님 폰에서는 Termux · Ground Studio · GroundTalk 3곳의 파일이 
+- [[Daily/2026-12-26|2026-12-26]] 14:32 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **그라운드톡의 내장터미널도 독립적인가요?**
+  - 정확히 **절반은 완전 독립, `agy`만 연결 방식**입니다! 한눈에 구분해 드릴게요: | 기능 | 독립 여부 | 설명 | |---|---|---| | **리눅스 터미널 (`bash`, `python3`, `git`, `curl`, `pip`)** | **100% 완전 독립** | [EmbeddedRuntimeManager.kt](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/app/src/main/java/ai/
 - [[Daily/2026-12-26|2026-12-26]] 14:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **저희 그라운드톡에서 제가 메시지를 보내면 자동으로 중단처리하고 답변을 하도록 만들 수 있나요? 그리고 방금 그라운드스튜디오에서 내장터미널로 agy가 가능해진 사항을 쉽게 설명해주세요**
-  - 네, **100% 가능하고 지금 바로 구현해 드릴 수 있습니다!** 현재 `talk_agy_session.mjs`가 AI가 작업 중(`busy`)일 때 새 메시지를 거절하도록 되어 있어 자동 중단·즉시 답변이 안 되고 있었습니다. 바로 아래 3곳을 함께 수정해 **"AI가 작업 중일 때 톡을 보내면 → 이전 작업을 즉시 중단하고 → 같은 대화 맥락을 이어서 새 질문에 바로 답변"**하도록 만들고, 그라운드스튜디오 내장 `agy` 원리도 쉽게 풀어서 설명해 드리겠습니다. 먼저 관련 코드를 확인합니다
+  - ### 1. 그라운드톡: 새 메시지 보내면 자동 중단 → 바로 답변 (적용 완료!) 방금 **GroundTalk `v4.4.1` Signed UI OTA** 배포와 `50/50` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: - **이전 동작**: AI가 긴 작업을 돌고 있을 때 새 톡을 보내면 `이전 작업을 실행 중`이라며 막히거나, 멈춤 버튼을 따로 눌러야 했습니다. - **바뀐 동작** ([ChatPane.svelte](file
 - [[Daily/2026-12-26|2026-12-26]] 13:27 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **일단 그라운드 박스 설치 링크를 주시구요. 톡에서 링크를 클릭하면 바로 링크연결이 되는지 확인해주시고, 톡이 한 메시지에 길이 제한이 있어서 인공지능 작업 진행사항이 눈에 쭉 보이지 않으니 이 사항들 해소해주시고. 보안 쪽 용어가 낮서니, 보안 쪽 용어를 풀어서 설명해주세요. 그리고 톡과 그라운드박스 연동하는 것은 자연스럽게 추가해주세요. 사용하는게 정말 초등학생도 이해하기 쉬울정도로 쉬워야해요**
   - 요청하신 **5가지 모두 해결하고 배포·검증**을 마쳤습니다! --- ### 1. 그라운드박스 바로 설치 링크 아래 링크를 누르면 최신 **GroundBox v2.0.1 (107 KB)** 설치 파일이 바로 내려받아집니다: https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk *(이미 휴대폰 **내 파일 → 다운로드** 폴더에도 [GroundBox-v2.0.1-android.apk](fi
 - [[Daily/2026-12-26|2026-12-26]] 13:00 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **2번으로 하시죠. UX를 최대한 고려해서 아주 직관적이고 간편하게 사용가능하도록 해주세요. 핸드폰이 해킹당하더라도, 그라운드박스 내용은 보전되도록 보안성능 한번 더 확인해주시구요**
@@ -106,10 +112,4 @@
   - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
   - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
-- [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
-  - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
-- [[Daily/2026-12-24|2026-12-24]] 20:49 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **Now you have to swipe to the side where the notepad is written, but you can also just click anywhere on the top screen and swipe to move on.**
-  - ### Fixed in `GroundTalk v3.31.0` (`vc 435` · `370 KB`): Swipe Anywhere on the Top Screen - **Exact Bug Fixed**: On mobile WebView, `pointercancel` wiped out the shared swipe start point whenever you swiped over scrollable areas (`PhotoBgStage`, Notepad `<textarea>`, Terminal `<p
-- [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
-  - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
 <!-- AUTO-CM-END -->

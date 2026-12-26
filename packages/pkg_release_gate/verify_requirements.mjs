@@ -536,6 +536,17 @@ check('GT-50', 'Auto-Preempt Running AI Turn on New User Message (Immediate Inte
   ptyKtTxt.includes('activeIndepTurnSeq') &&
   ptyKtTxt.includes('"interrupt", true'));
 
+const rtKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/EmbeddedRuntimeManager.kt'), 'utf8');
+const syncKtTxt = fs.readFileSync(path.join(ROOT, 'app/src/main/java/ai/groundstudio/talk/GroundSyncServer.kt'), 'utf8');
+check('GT-51', 'Zero-Yank AI Reading Scroll Lock + GroundTalk Standalone Bundled AGY + GroundSync :8763 Delta Bus (v4.5.0)',
+  chatSvelteTxt.includes('hasUnreadBelow') &&
+  chatSvelteTxt.includes('markUnreadIfBelow') &&
+  chatSvelteTxt.includes('↓ 새 답변 보기') &&
+  rtKtTxt.includes('fun isBundledAgyAvailable(') &&
+  ptyKtTxt.includes('fun runBundledAgyDirect(') &&
+  syncKtTxt.includes('class GroundSyncServer') &&
+  syncKtTxt.includes('HmacSHA256'));
+
 for (const c of checks) {
   console.log(`${c.ok ? 'PASS' : 'FAIL'} [${c.id}] ${c.desc}${c.detail ? ` (${c.detail})` : ''}`);
 }
