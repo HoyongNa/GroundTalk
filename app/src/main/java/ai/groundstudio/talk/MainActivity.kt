@@ -143,7 +143,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val DEFAULT_RELAY_URL = "https://dec-hometown-kingdom-ali.trycloudflare.com"
         private const val OTA_MANIFEST_URL = "https://hoyongna.github.io/talk/relay.json"
         private const val OTA_BASE_URL = "https://hoyongna.github.io/talk/"
-        private const val CURRENT_APK_VERSION_CODE = 452
+        private const val CURRENT_APK_VERSION_CODE = 453
         // Pinned ECDSA P-256 (prime256v1) X.509 SPKI public key for cryptographic OTA & APK verification (API 24–36)
         private const val PINNED_OTA_ECDSA_PUB_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExofDov7ta46/c4JBaC3tlpYrBcd7OLqC1rwKkUjcEmLGAr9Sk/rty+iuAUodKZ4H/fzQWakmv9Fosn3nkrRiiQ=="
@@ -156,6 +156,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         private const val REQ_BLE = 9405
         private const val REQ_LOCATION = 9406
         private const val REQ_FAST_PHOTO = 9407
+        private const val REQ_GROUNDBOX_VAULT = 9408
     }
 
     @Volatile private var pendingFastPhotoRoomId: String = ""
@@ -1327,6 +1328,19 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_GROUNDBOX_VAULT) {
+            if (resultCode == RESULT_OK && data != null) {
+                val retTitle = data.getStringExtra("gb_title") ?: ""
+                val retBody = data.getStringExtra("gb_body") ?: ""
+                if (retBody.isNotBlank()) {
+                    val js = "window.__gtOnGroundBoxMemoReturned && window.__gtOnGroundBoxMemoReturned(${JSONObject.quote(retTitle)}, ${JSONObject.quote(retBody)})"
+                    runOnUiThread {
+                        if (this::webView.isInitialized) webView.evaluateJavascript(js, null)
+                    }
+                }
+            }
+            return
+        }
         if (requestCode == REQ_FAST_PHOTO) {
             val rid = pendingFastPhotoRoomId
             pendingFastPhotoRoomId = ""
@@ -2598,6 +2612,28 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         }
 
         @JavascriptInterface
+        fun openGroundBoxVault(title: String?, body: String?, kind: String?): Boolean {
+            val cleanBody = (body ?: "").trim()
+            val cleanTitle = (title ?: "").trim().ifEmpty { "GroundTalk 메모" }
+            val cleanKind = if (kind == "command") "command" else "memo"
+            return try {
+                val explicit = Intent("ai.groundstudio.box.ACTION_VAULT").apply {
+                    setPackage("ai.groundstudio.box")
+                    putExtra("gb_title", cleanTitle)
+                    putExtra("gb_body", cleanBody)
+                    putExtra("gb_kind", cleanKind)
+                    putExtra("gb_source", "GroundTalk")
+                    putExtra("gb_return_result", true)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(explicit, REQ_GROUNDBOX_VAULT)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun archiveToGroundBox(title: String?, body: String?, kind: String?): Boolean {
             val cleanBody = (body ?: "").trim()
             if (cleanBody.isEmpty()) return false
@@ -2612,10 +2648,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     putExtra("gb_source", "GroundTalk")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (explicit.resolveActivity(packageManager) != null) {
-                    startActivity(explicit)
-                    true
-                } else {
+                startActivity(explicit)
+                true
+            } catch (_: Throwable) {
+                try {
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, cleanTitle)
@@ -2623,9 +2659,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     }
                     startActivity(Intent.createChooser(share, "GroundBox로 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     true
+                } catch (_: Throwable) {
+                    false
                 }
-            } catch (_: Throwable) {
-                false
             }
         }
 

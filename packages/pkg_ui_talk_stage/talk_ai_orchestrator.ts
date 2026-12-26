@@ -58,6 +58,7 @@ export interface NativePtyBridge {
   notesSyncWrite?: (content: string) => boolean;
   notesSyncRead?: () => string;
   openExternalUrl?: (url: string) => boolean;
+  openGroundBoxVault?: (title: string, body: string, kind: string) => boolean;
   archiveToGroundBox?: (title: string, body: string, kind: string) => boolean;
   commandsSyncWrite?: (content: string) => boolean;
   commandsSyncRead?: () => string;

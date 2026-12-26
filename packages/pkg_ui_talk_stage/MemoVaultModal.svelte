@@ -188,6 +188,19 @@
 
       <!-- Save Current Page Into Vault -->
       <div class="gt-hairline-b shrink-0 space-y-2 bg-slate-50/80 px-4 py-3">
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2">
+          <span class="text-[11px] font-bold text-emerald-900">GroundBox 앱과 바로 연동하려면 최신 앱이 필요해요</span>
+          <a
+            href="https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk"
+            onclick={(e) => {
+              e.preventDefault();
+              const url = 'https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk';
+              if (window.location.host === 'appassets.androidplatform.net') window.location.href = url;
+              else window.open(url, '_blank', 'noopener,noreferrer');
+            }}
+            class="shrink-0 rounded-lg bg-emerald-700 px-2.5 py-1 text-[10.5px] font-bold text-white"
+          >GroundBox 설치</a>
+        </div>
         <div class="flex items-center justify-between">
           <span class="text-[11.5px] font-bold text-slate-500">현재 메모 {pageNumber}쪽 저장</span>
           {#if statusMsg}

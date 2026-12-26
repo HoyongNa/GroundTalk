@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: UI_UX
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **58** commits · **123** AI moments
+- **Totals**: **58** commits · **124** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
 - [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
@@ -40,11 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
-- [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:17 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **금고 버튼을 눌러봤는데, 그라운드박스가 안뜨네요? 저는 그라운드박스가 그라운드톡과 기본연동이 되길바라는데요**
+  - GroundBox(`v2.1.0`) 쪽에 `ACTION_VAULT` 양방향 연동(`현재 메모 저장` + `톡에 불러오기` → GroundTalk으로 자동 복귀) 구현을 마쳤습니다. 이제 **2단계: GroundTalk(`v4.5.3`) `AndroidManifest.xml` `<queries>` 추가, `openGroundBoxVault` 양방향 브리지 연결, 메모장 `금고` 버튼 → GroundBox 즉시 실행**을 적용합니다.
 - [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
-  - 네, 훨씬 깔끔하고 직관적인 구조입니다! 1. **메모장 옆으로 넘기기**: 메모장 안에서 좌우로 스와이프(또는 상단 페이지 점/화살표 탭)하면 `메모 1 ↔ 메모 2 ↔ 메모 3 ... (+ 새 페이지)`로 부드럽게 넘어가고, `메모 1`에서 오른쪽으로 넘기면 기존처럼 `사진/파일`로 돌아갑니다. 2. **단일 `금고` 버튼 통합**: 기존 `금고 보관` · `저장` 두 버튼을 없애고 **`금고` 버튼 하나만** 남겨, 누르면 바로 열리는 **내장 암호화 금고 화면** 안에서: - **현재 메모
+  - 완료되었습니다! **GroundTalk `v4.5.2` Signed UI OTA** 배포와 `52/52` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: ### 1. 옆으로 넘기는 다중 메모장 (`사진/파일 ↔ 메모 1 ↔ 메모 2 ↔ 메모 3 ...`) - **손가락으로 옆으로 넘기기**: 메모장 안에서 왼쪽으로 넘기면 `메모 1 → 메모 2 → 메모 3`으로 부드럽게 넘어가고, 마지막 쪽에 내용이 있을 때 한 번 더 넘기면 새 쪽이
 - [[Daily/2026-12-26|2026-12-26]] 15:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **이전에 요청했던 작업이 마무리 된건가요? 그리고, 그라운드톡을 껏다가 키니까, 세션 이어서 분석 중이라고 뜨는데, 이건 ai가 실행중이라는 착오를 일으킵니다. 수정해주세요**
   - **네, 요청하신 모든 작업이 100% 마무리되었고 방금 말씀하신 "껐다 켰을 때 `세션 이어서 분석 중` 착오" 버그까지 바로 수정·배포했습니다!** --- ### 1. 새로 빌드되어 다운로드 완료된 설치 파일 (`/sdcard/Download`) 휴대폰 **내 파일 → 다운로드** 폴더에서 바로 설치하실 수 있습니다: 1. [GroundTalk-v4.5.0-android.apk](file:///sdcard/Download/GroundTalk-v4.5.0-android.apk) (`19 MB`)
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
@@ -110,6 +112,4 @@
   - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 - [[Daily/2026-12-25|2026-12-25]] 15:39 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **Please register the command to run agy in our Ground Studio and make it executable in agy auto mode in Ground Talk. I've only tried running agy now, but it doesn't work.**
   - Done! `agy --mode auto` is now registered in **Ground Studio** and works live inside **GroundTalk `v3.33.0`** (`vc 437`). ### Install GroundTalk `v3.33.0` (`vc 437`, signed OTA + APK live) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk-v3.33.0-android.
-- [[Daily/2026-12-24|2026-12-24]] 21:46 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **If you type a command in notepad, it goes straight to the terminal and runs. When I type a command, I can tell if it's a command and send anything that needs to go to the terminal to do the work. Otherwise, it's just a conversation with myself.**
-  - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
 <!-- AUTO-CM-END -->

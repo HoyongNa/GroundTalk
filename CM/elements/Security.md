@@ -6,6 +6,7 @@
 - **Totals**: **52** commits · **107** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
 - [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
 - [[Daily/2026-12-26|2026-12-26]] 13:33 `15d6249` — feat(talk): v4.4.0 guaranteed 1-tap external links, flowing unlimited AI step progress & 1-tap GroundBox archive (GT-49)
@@ -40,11 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 - [[Daily/2026-12-24|2026-12-24]] 17:49 `b5cf959` — feat(v3.23.0): ARM64 heterogeneous C11 core pinning, full 11-package schedule & strict 0-error TS gate
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
-- [[Daily/2026-12-24|2026-12-24]] 17:19 `ad08d02` — feat(v3.21.0): Phase 2 Doze ForegroundService, ECDSA-signed OTA, multi-peer BLE, real-ACK LAN & DH ratchet epoch
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
-  - 네, 훨씬 깔끔하고 직관적인 구조입니다! 1. **메모장 옆으로 넘기기**: 메모장 안에서 좌우로 스와이프(또는 상단 페이지 점/화살표 탭)하면 `메모 1 ↔ 메모 2 ↔ 메모 3 ... (+ 새 페이지)`로 부드럽게 넘어가고, `메모 1`에서 오른쪽으로 넘기면 기존처럼 `사진/파일`로 돌아갑니다. 2. **단일 `금고` 버튼 통합**: 기존 `금고 보관` · `저장` 두 버튼을 없애고 **`금고` 버튼 하나만** 남겨, 누르면 바로 열리는 **내장 암호화 금고 화면** 안에서: - **현재 메모
+  - 완료되었습니다! **GroundTalk `v4.5.2` Signed UI OTA** 배포와 `52/52` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: ### 1. 옆으로 넘기는 다중 메모장 (`사진/파일 ↔ 메모 1 ↔ 메모 2 ↔ 메모 3 ...`) - **손가락으로 옆으로 넘기기**: 메모장 안에서 왼쪽으로 넘기면 `메모 1 → 메모 2 → 메모 3`으로 부드럽게 넘어가고, 마지막 쪽에 내용이 있을 때 한 번 더 넘기면 새 쪽이
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
   - 두 APK 빌드(`GroundTalk v4.5.0`, `Ground Studio v8.0.2-standalone-agy`)를 병렬로 대기 중입니다. 빌드가 끝나고 `/sdcard/Download/` 다운로드가 완료되면 바로 안내해 드리겠습니다.
 - [[Daily/2026-12-26|2026-12-26]] 14:36 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **자기 방 파일만 볼 수 있다는게 지금까지 해온 작업이 제한 될 수 있다는건가요? 다른 프로젝트들을 수정하는 등의 작업이요**

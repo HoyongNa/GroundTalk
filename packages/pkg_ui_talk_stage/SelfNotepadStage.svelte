@@ -310,6 +310,23 @@
     flashBadge('붙여넣음');
   }
 
+  function handleOpenVaultButton() {
+    persistCurrent(false);
+    ctxMenu = null;
+    const title = noteText
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.length > 0)
+      ?.slice(0, 28) || (isSelfRoom ? `GroundTalk 메모 ${pageIdx + 1}` : `메모 ${pageIdx + 1}`);
+    const openedNative = getNativePtyBridge()?.openGroundBoxVault?.(title, noteText, isSelfRoom ? 'command' : 'memo');
+    if (openedNative) {
+      try { navigator.vibrate?.(12); } catch {}
+      return;
+    }
+    // Fallback when GroundBox APK is not installed yet (or on older GroundTalk APK before v4.5.3)
+    vaultOpen = true;
+  }
+
   function handleArchiveToGroundBox(title: string, body: string) {
     const clean = body.trim();
     if (!clean) return;
@@ -351,6 +368,15 @@
   onMount(() => {
     const win = window as unknown as Record<string, unknown>;
     const prevNoteCb = win.__gtOnNotesFileChanged;
+    const prevGbRetCb = win.__gtOnGroundBoxMemoReturned;
+    win.__gtOnGroundBoxMemoReturned = (retTitle: string, retBody: string) => {
+      if (typeof prevGbRetCb === 'function') prevGbRetCb(retTitle, retBody);
+      if (typeof retBody !== 'string' || !retBody.trim()) return;
+      noteText = retBody;
+      prevNoteText = retBody;
+      persistCurrent(false);
+      flashBadge(`금고에서 불러옴`);
+    };
     win.__gtOnNotesFileChanged = (diskContent: string) => {
       if (typeof prevNoteCb === 'function') prevNoteCb(diskContent);
       if (!isSelfRoom || typeof diskContent !== 'string') return;
@@ -371,6 +397,7 @@
     };
     return () => {
       win.__gtOnNotesFileChanged = prevNoteCb;
+      win.__gtOnGroundBoxMemoReturned = prevGbRetCb;
       cancelLongPressTimer();
       if (saveTimer) clearTimeout(saveTimer);
     };
@@ -431,13 +458,13 @@
         {/if}
       </div>
 
-      <!-- Single Clean Unified Vault Button (Save & Load Inside!) -->
+      <!-- Single Clean Unified Vault Button -> Launches GroundBox Directly (with Built-In Fallback) -->
       <button
         type="button"
         data-no-stage-swipe="1"
-        onclick={() => { persistCurrent(false); ctxMenu = null; vaultOpen = true; }}
+        onclick={handleOpenVaultButton}
         class={`inline-flex h-6.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-[11px] font-bold transition active:scale-95 ${isDarkTop ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-[#111113] text-white hover:bg-zinc-800'}`}
-        title="메모 금고 (저장 · 불러오기)"
+        title="GroundBox 금고 열기 (저장 · 불러오기)"
       >금고</button>
     </div>
 

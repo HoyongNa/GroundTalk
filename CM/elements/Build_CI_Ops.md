@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Build_CI_Ops
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **59** commits · **125** AI moments
+- **Totals**: **59** commits · **127** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
 - [[Daily/2026-12-26|2026-12-26]] 14:59 `431d943` — fix(talk): use context field in GroundTalkPtyShell bundled agy runner
 - [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
@@ -40,9 +41,12 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
-- [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:17 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **금고 버튼을 눌러봤는데, 그라운드박스가 안뜨네요? 저는 그라운드박스가 그라운드톡과 기본연동이 되길바라는데요**
+  - GroundBox(`v2.1.0`) 쪽에 `ACTION_VAULT` 양방향 연동(`현재 메모 저장` + `톡에 불러오기` → GroundTalk으로 자동 복귀) 구현을 마쳤습니다. 이제 **2단계: GroundTalk(`v4.5.3`) `AndroidManifest.xml` `<queries>` 추가, `openGroundBoxVault` 양방향 브리지 연결, 메모장 `금고` 버튼 → GroundBox 즉시 실행**을 적용합니다.
+- [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
+  - 완료되었습니다! **GroundTalk `v4.5.2` Signed UI OTA** 배포와 `52/52` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: ### 1. 옆으로 넘기는 다중 메모장 (`사진/파일 ↔ 메모 1 ↔ 메모 2 ↔ 메모 3 ...`) - **손가락으로 옆으로 넘기기**: 메모장 안에서 왼쪽으로 넘기면 `메모 1 → 메모 2 → 메모 3`으로 부드럽게 넘어가고, 마지막 쪽에 내용이 있을 때 한 번 더 넘기면 새 쪽이
 - [[Daily/2026-12-26|2026-12-26]] 15:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **이전에 요청했던 작업이 마무리 된건가요? 그리고, 그라운드톡을 껏다가 키니까, 세션 이어서 분석 중이라고 뜨는데, 이건 ai가 실행중이라는 착오를 일으킵니다. 수정해주세요**
   - **네, 요청하신 모든 작업이 100% 마무리되었고 방금 말씀하신 "껐다 켰을 때 `세션 이어서 분석 중` 착오" 버그까지 바로 수정·배포했습니다!** --- ### 1. 새로 빌드되어 다운로드 완료된 설치 파일 (`/sdcard/Download`) 휴대폰 **내 파일 → 다운로드** 폴더에서 바로 설치하실 수 있습니다: 1. [GroundTalk-v4.5.0-android.apk](file:///sdcard/Download/GroundTalk-v4.5.0-android.apk) (`19 MB`)
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
@@ -108,8 +112,4 @@
   - Done! **`GroundTalk v3.36.0` (`vc 440`)** is live with saved-ID `--resume`, Notepad's embedded `commands.md` file (frequent-command chips deleted), and zero-wait live AI streaming right in Talk. ### Install GroundTalk `v3.36.0` (`vc 440`, Signed OTA + Standalone Linux) https://gi
 - [[Daily/2026-12-25|2026-12-25]] 17:01 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **I want an independent session. Please prepare the command in GroundTalk. Also, please express the intermediate processes performed by artificial intelligence through Talk. And please clean the top of the terminal.**
   - Done! All 3 upgrades are live in **`GroundTalk v3.35.0` (`vc 439`)** + the `:8760` independent session engine. ### Install GroundTalk `v3.35.0` (`vc 439`, Standalone Linux + Independent `agy` + Signed OTA) https://github.com/HoyongNa/GroundTalk/releases/download/latest/GroundTalk
-- [[Daily/2026-12-25|2026-12-25]] 16:06 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **지금 잘 인공지능 잘 되고 있나요?**
-  - **네, 지금 모든 AI · 터미널 연결이 100% 정상 동작 중입니다!** (지금 보내신 메시지도 바로 수신되어 응답하고 있습니다!) [diagram/code] ### 실시간 점검 결과 - **AI (`agy`)**: `agyRunning: true` · 정상 응답 중 (`Step 7760`) - **로컬 브리지 (`:8760`)**: `ok: true` · 루프백 연결 정상 (`network_security_config.xml` 적용 완료) - **GroundTalk 릴레이 (`:8798`)*
-- [[Daily/2026-12-25|2026-12-25]] 15:50 ([[Conversations/2026-12-25_4e8e627a|4e8e627a]]): **It says that the Ground Studio local server is turned off. What I want is to have a terminal built into GroundTalk like Ground Studio and linked to my notes.**
-  - Fixed and upgraded! **`GroundTalk v3.34.0` (`vc 438`)** now has the **same standalone built-in Linux terminal as Ground Studio Mobile** (`bash · busybox · python3 · venv · pip · git · curl`), **bidirectionally linked to your Notes (`~/notes/notepad.md` & `~/notes/memo_log.md`)**,
 <!-- AUTO-CM-END -->
