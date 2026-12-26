@@ -3,7 +3,7 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Security
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **52** commits · **107** AI moments
+- **Totals**: **52** commits · **108** AI moments
 
 ### Baseline Commits
 - [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
@@ -43,6 +43,8 @@
 - [[Daily/2026-12-24|2026-12-24]] 17:37 `c273014` — feat(v3.22.0): Phase 3 content-addressed encrypted IDB vault + true 120Hz OLED GPU compositor lock
 
 ### AI Decisions & Changes
+- [[Daily/2026-12-26|2026-12-26]] 15:17 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **금고 버튼을 눌러봤는데, 그라운드박스가 안뜨네요? 저는 그라운드박스가 그라운드톡과 기본연동이 되길바라는데요**
+  - **완료되었습니다!** 이제 GroundTalk 메모장의 **`금고`** 버튼을 누르면 **GroundBox 앱 자체가 바로 열리고, 저장·불러오기까지 양방향으로 자연스럽게 연결**됩니다. --- ### 1. 두 앱만 업데이트 설치해 주세요 (다운로드 폴더에 이미 받아두었습니다) Android 11+ 보안 규칙상 `<queries>`와 양방향 `ACTION_VAULT` 브리지가 네이티브 앱에 들어가야 하므로 아래 두 APK를 한 번만 설치해 주세요: 1. **GroundBox v2.1.0 (`10
 - [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
   - 완료되었습니다! **GroundTalk `v4.5.2` Signed UI OTA** 배포와 `52/52` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: ### 1. 옆으로 넘기는 다중 메모장 (`사진/파일 ↔ 메모 1 ↔ 메모 2 ↔ 메모 3 ...`) - **손가락으로 옆으로 넘기기**: 메모장 안에서 왼쪽으로 넘기면 `메모 1 → 메모 2 → 메모 3`으로 부드럽게 넘어가고, 마지막 쪽에 내용이 있을 때 한 번 더 넘기면 새 쪽이
 - [[Daily/2026-12-26|2026-12-26]] 14:51 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **네 그라운드sync를 만들어봅시다. 그리고 그라운드톡도 독립화합시다. 이런 구조로가면 제가 요청하면 당신이 그라운드sync를 통해 전체적으로 sync를 맞출수 있다는거죠? 좋습니다. 진행해주세요. 그리고 그라운드톡 이거 인공지능작업이 갱신되면 아래로 내려가는데, 제가 읽다가 화면이 변경되면 불편합니다. 작업이 갱신되어도, 화면이 바뀌지 않도록 해주세요**
@@ -109,6 +111,4 @@
   - ### Done — `GroundTalk v3.32.0` (`vc 436` · `371 KB`): Notepad Commands Auto-Run + Clean Command vs. Self-Chat Split --- ### Visual Flow (`v3.32.0`) [diagram/code] --- ### What Changed - **Notepad Auto-Runs Commands on Enter**: In [SelfNotepadStage.svelte](file:///data/data/com.t
 - [[Daily/2026-12-24|2026-12-24]] 20:36 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top UI is now broken. Please swipe sideways from the top of our Ground Studio mobile to change the screen.**
   - ### Fixed in `GroundTalk v3.30.0` (`vc 434` · `370 KB`): Top UI Restored + Swipe Sideways from the Top Bar - **Exact Bug Fixed**: Wrapping [PhotoBgStage.svelte](file:///data/data/com.termux/files/home/ground_studio_mobile/GroundTalk/packages/pkg_ui_talk_stage/PhotoBgStage.svelte)
-- [[Daily/2026-12-24|2026-12-24]] 20:25 ([[Conversations/2026-12-24_4e8e627a|4e8e627a]]): **The top should be very neat. Just swipe to the side and Notepad should appear. And even if I write it in Talk now, the terminal doesn't work? I wanted to use the terminal as a concept of having a conversation with a computer.**
-  - ### Fixed in `GroundTalk v3.29.0` (`vc 433` · `370 KB`): Working Conversational Computer Terminal + Ultra-Neat Side-Swipe Top **Why the terminal didn't respond before:** - Android 15 (`targetSdk 35`) SELinux blocked `/dev/ptmx` + `W^X` helper scripts with no fallback, so the shel
 <!-- AUTO-CM-END -->

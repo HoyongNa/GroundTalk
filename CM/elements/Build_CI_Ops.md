@@ -6,6 +6,7 @@
 - **Totals**: **59** commits · **127** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 15:19 `b955750` — feat(talk): v4.5.3 native GroundBox ACTION_VAULT bidirectional integration + Android 11+ queries
 - [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
 - [[Daily/2026-12-26|2026-12-26]] 14:59 `431d943` — fix(talk): use context field in GroundTalkPtyShell bundled agy runner
 - [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
@@ -40,11 +41,10 @@
 - [[Daily/2026-12-24|2026-12-24]] 20:14 `7f01280` — feat(GroundTalk v3.28.0, vc 432): 1-tap copy command chips + clean regular terminal + MemoTalk auto command classifier with live PTY response (GT-32)
 - [[Daily/2026-12-24|2026-12-24]] 19:59 `8634fae` — feat(GroundTalk v3.27.0, vc 431): swipeable top File/Notepad/Terminal stage + command pad + phone .txt save + last-pane memory (GT-31)
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
-- [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-26|2026-12-26]] 15:17 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **금고 버튼을 눌러봤는데, 그라운드박스가 안뜨네요? 저는 그라운드박스가 그라운드톡과 기본연동이 되길바라는데요**
-  - GroundBox(`v2.1.0`) 쪽에 `ACTION_VAULT` 양방향 연동(`현재 메모 저장` + `톡에 불러오기` → GroundTalk으로 자동 복귀) 구현을 마쳤습니다. 이제 **2단계: GroundTalk(`v4.5.3`) `AndroidManifest.xml` `<queries>` 추가, `openGroundBoxVault` 양방향 브리지 연결, 메모장 `금고` 버튼 → GroundBox 즉시 실행**을 적용합니다.
+  - **완료되었습니다!** 이제 GroundTalk 메모장의 **`금고`** 버튼을 누르면 **GroundBox 앱 자체가 바로 열리고, 저장·불러오기까지 양방향으로 자연스럽게 연결**됩니다. --- ### 1. 두 앱만 업데이트 설치해 주세요 (다운로드 폴더에 이미 받아두었습니다) Android 11+ 보안 규칙상 `<queries>`와 양방향 `ACTION_VAULT` 브리지가 네이티브 앱에 들어가야 하므로 아래 두 APK를 한 번만 설치해 주세요: 1. **GroundBox v2.1.0 (`10
 - [[Daily/2026-12-26|2026-12-26]] 15:10 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **메모장도 옆으로 넘기면 다른 메모장이 나타나도록 해주세요 그리고, 금고보관이라는 것과 저장이라는 버튼이 있는데, 그냥 금고 버튼을 하나두고 금고 안에 들어가서 메모를 저장하고 불러올 수 있도록 해주세요**
   - 완료되었습니다! **GroundTalk `v4.5.2` Signed UI OTA** 배포와 `52/52` 자동 게이트 검증까지 모두 마쳤습니다. **GroundTalk을 한 번 닫았다 다시 열면** 바로 적용됩니다: ### 1. 옆으로 넘기는 다중 메모장 (`사진/파일 ↔ 메모 1 ↔ 메모 2 ↔ 메모 3 ...`) - **손가락으로 옆으로 넘기기**: 메모장 안에서 왼쪽으로 넘기면 `메모 1 → 메모 2 → 메모 3`으로 부드럽게 넘어가고, 마지막 쪽에 내용이 있을 때 한 번 더 넘기면 새 쪽이
 - [[Daily/2026-12-26|2026-12-26]] 15:01 ([[Conversations/2026-12-26_456c13a8|456c13a8]]): **이전에 요청했던 작업이 마무리 된건가요? 그리고, 그라운드톡을 껏다가 키니까, 세션 이어서 분석 중이라고 뜨는데, 이건 ai가 실행중이라는 착오를 일으킵니다. 수정해주세요**

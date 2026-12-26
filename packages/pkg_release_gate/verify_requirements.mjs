@@ -548,13 +548,14 @@ check('GT-51', 'Zero-Yank AI Reading Scroll Lock + GroundTalk Standalone Bundled
   syncKtTxt.includes('HmacSHA256'));
 
 const memoVaultTxt = fs.readFileSync(path.join(ROOT, 'packages/pkg_ui_talk_stage/MemoVaultModal.svelte'), 'utf8');
-check('GT-52', 'Swipeable Multi-Page Notepad + Single Unified 금고 Button (In-Vault AES-256-GCM Save & Load, v4.5.2)',
+check('GT-52', 'Swipeable Multi-Page Notepad + Single Unified 금고 Button (Top-Level Non-Clipped Vault Modal: 저장 · 불러오기 · 저장된 항목, v4.5.4)',
   notepadSvelteTxt.includes('export function handleHorizontalSwipe(') &&
-  notepadSvelteTxt.includes('MemoVaultModal') &&
+  chatSvelteTxt.includes('MemoVaultModal') &&
   !notepadSvelteTxt.includes('>저장</button>') &&
   chatSvelteTxt.includes('notepadRef?.handleHorizontalSwipe') &&
+  memoVaultTxt.includes('z-[80]') &&
   memoVaultTxt.includes('AES-GCM') &&
-  memoVaultTxt.includes('금고 저장') &&
+  memoVaultTxt.includes('저장된 항목') &&
   memoVaultTxt.includes('불러오기'));
 
 for (const c of checks) {

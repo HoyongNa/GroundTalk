@@ -2,7 +2,6 @@
   // 1. IN: GroundTalk v4.5.2 — Swipeable Multi-Page Ruled Notepad (16px Rule × 2 = 32px Pitch) + Single Unified 금고 Button
   import { onMount, tick } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
-  import MemoVaultModal from './MemoVaultModal.svelte';
   import type { RoomBgConfig } from '../pkg_ui_talk_shell/talk_store.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
@@ -21,6 +20,7 @@
     topBg?: RoomBgConfig | null;
     onRunCommand?: (cmd: string) => void;
     onSaveToPhone: (title: string, content: string) => void;
+    onOpenVaultModal?: (currentText: string, pageNumber: number) => void;
   }
   let {
     roomId,
@@ -29,6 +29,7 @@
     topBg = null,
     onRunCommand,
     onSaveToPhone,
+    onOpenVaultModal,
   }: Props = $props();
 
   let safeTopBg = $derived(sanitizeRoomBgConfig(topBg));
@@ -57,7 +58,6 @@
   let noteText = $state('');
   let prevNoteText = '';
   let savedLabel = $state('');
-  let vaultOpen = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLoadedRoom = $state('');
   let rootEl = $state<HTMLDivElement | null>(null);
@@ -182,9 +182,21 @@
     flashBadge(`${pageIdx + 1}쪽 추가`);
   }
 
+  /** Called by ChatPane when loading a memo from top-level MemoVaultModal */
+  export function loadVaultTextIntoCurrent(txt: string, title = '') {
+    noteText = txt;
+    prevNoteText = txt;
+    persistCurrent(false);
+    flashBadge(title ? `불러옴: ${title.slice(0, 8)}` : '불러옴');
+  }
+
+  export function loadVaultTextIntoNewPage(txt: string, title = '') {
+    addNewPage(txt);
+    flashBadge(title ? `새 쪽: ${title.slice(0, 8)}` : '새 쪽');
+  }
+
   /** Called by ChatPane.finishTopSwipe when swiping horizontally on Notepad */
   export function handleHorizontalSwipe(dir: 'next' | 'prev'): boolean {
-    if (vaultOpen) return true;
     if (dir === 'next') {
       if (pageIdx < pages.length - 1) {
         switchToPage(pageIdx + 1);
@@ -323,8 +335,7 @@
       try { navigator.vibrate?.(12); } catch {}
       return;
     }
-    // Fallback when GroundBox APK is not installed yet (or on older GroundTalk APK before v4.5.3)
-    vaultOpen = true;
+    onOpenVaultModal?.(noteText, pageIdx + 1);
   }
 
   function handleArchiveToGroundBox(title: string, body: string) {
@@ -521,22 +532,3 @@
     {/if}
   {/if}
 </div>
-
-<MemoVaultModal
-  open={vaultOpen}
-  currentText={noteText}
-  pageNumber={pageIdx + 1}
-  onClose={() => { vaultOpen = false; }}
-  onLoadIntoCurrent={(txt, title) => {
-    noteText = txt;
-    prevNoteText = txt;
-    persistCurrent(false);
-    flashBadge(`불러옴: ${title.slice(0, 10)}`);
-  }}
-  onLoadIntoNewPage={(txt, title) => {
-    addNewPage(txt);
-    flashBadge(`새 쪽: ${title.slice(0, 10)}`);
-  }}
-  onSendToGroundBox={handleArchiveToGroundBox}
-  onExportTextFile={onSaveToPhone}
-/>

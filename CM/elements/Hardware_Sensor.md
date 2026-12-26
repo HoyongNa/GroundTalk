@@ -3,9 +3,10 @@
 <!-- AUTO-CM-START -->
 ## GroundTalk · Element: Hardware_Sensor
 - **Project**: [[Projects/GroundTalk|GroundTalk]] · **Hub**: [[CM_GRAPH_HUB]]
-- **Totals**: **42** commits · **39** AI moments
+- **Totals**: **43** commits · **39** AI moments
 
 ### Baseline Commits
+- [[Daily/2026-12-26|2026-12-26]] 15:19 `b955750` — feat(talk): v4.5.3 native GroundBox ACTION_VAULT bidirectional integration + Android 11+ queries
 - [[Daily/2026-12-26|2026-12-26]] 15:13 `d35ba39` — feat(talk): v4.5.2 swipeable multi-page notepad + single unified 금고 button with in-vault AES-256-GCM save & load (GT-52)
 - [[Daily/2026-12-26|2026-12-26]] 14:57 `f60f3cf` — feat(talk): v4.5.0 zero-yank AI reading scroll lock, GroundSync :8763 delta bus & standalone bundled agy runner (GT-51)
 - [[Daily/2026-12-26|2026-12-26]] 14:29 `9282980` — feat(talk): v4.4.1 auto-preempt running AI turn on new user message (GT-50)
@@ -40,7 +41,6 @@
 - [[Daily/2026-12-24|2026-12-24]] 19:53 `c12695a` — feat(GroundTalk v3.26.0, vc 430): My Memo built-in C11 POSIX PTY terminal + Multi-AI Icon Orchestration (agy/Gemini/Claude/OpenAI) + peer-lang AI translation + clean input (GT-30)
 - [[Daily/2026-12-24|2026-12-24]] 19:12 `fc45f58` — feat(GroundTalk v3.25.0, vc 429): always-on service-owned BLE/LAN auto-discovery mesh + BT/Boot receivers + offline BLE push queue (GT-29)
 - [[Daily/2026-12-24|2026-12-24]] 19:00 `e141189` — ci(build-apk): derive APK asset version dynamically from app/build.gradle.kts (v3.24.0)
-- [[Daily/2026-12-24|2026-12-24]] 18:57 `2e153fd` — feat(GroundTalk v3.24.0, vc 428): C11 WASM+JNI 3-State Singer CA-Kalman Observer + Dual OLED VSync Lead Compensator + C2 handoff (GT-28)
 
 ### AI Decisions & Changes
 - [[Daily/2026-12-25|2026-12-25]] 22:23 ([[Conversations/2026-12-25_456c13a8|456c13a8]]): **지금 업데이트 설치를 했는데, 상단에 4.3버전 설치 가 아직도 떠있네요. 설치하는것에 문제가 있는지 확인해주세요**

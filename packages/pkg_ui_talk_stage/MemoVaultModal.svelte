@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1. IN: GroundTalk v4.5.2 — Built-In AES-256-GCM Encrypted Memo Vault Modal (1-Tap Save & Load)
+  // 1. IN: GroundTalk v4.5.4 — Ultra-Simple Top-Level Encrypted Memo Vault Modal (저장 · 불러오기 · 저장된 항목들)
   import { onMount } from 'svelte';
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
 
@@ -17,8 +17,6 @@
     onClose: () => void;
     onLoadIntoCurrent: (text: string, title: string) => void;
     onLoadIntoNewPage: (text: string, title: string) => void;
-    onSendToGroundBox: (title: string, body: string) => void;
-    onExportTextFile: (title: string, body: string) => void;
   }
 
   let {
@@ -28,8 +26,6 @@
     onClose,
     onLoadIntoCurrent,
     onLoadIntoNewPage,
-    onSendToGroundBox,
-    onExportTextFile,
   }: Props = $props();
 
   const VAULT_KEY_ID = 'gt_memo_vault_k_v1';
@@ -37,23 +33,14 @@
 
   let entries = $state<VaultMemoEntry[]>([]);
   let titleDraft = $state('');
-  let query = $state('');
   let statusMsg = $state('');
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
-
-  let filteredEntries = $derived.by(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (e) => e.title.toLowerCase().includes(q) || e.body.toLowerCase().includes(q)
-    );
-  });
 
   // 2. CORE: Zero-Plaintext AES-256-GCM Local Vault Persistence
   function flashStatus(msg: string) {
     statusMsg = msg;
     if (statusTimer) clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => { statusMsg = ''; }, 1800);
+    statusTimer = setTimeout(() => { statusMsg = ''; }, 1600);
   }
 
   function suggestTitle(txt: string): string {
@@ -61,7 +48,7 @@
       .split('\n')
       .map((l) => l.trim())
       .find((l) => l.length > 0);
-    return first ? first.slice(0, 28) : `메모 ${pageNumber}`;
+    return first ? first.slice(0, 26) : `메모 ${pageNumber}`;
   }
 
   async function ensureVaultCryptoKey(): Promise<CryptoKey> {
@@ -119,7 +106,7 @@
   async function saveCurrentToVault() {
     const body = currentText.trim();
     if (!body) {
-      flashStatus('메모장이 비어 있습니다');
+      flashStatus('메모장이 비어 있어요');
       return;
     }
     const title = titleDraft.trim() || suggestTitle(body);
@@ -132,13 +119,12 @@
     entries = [entry, ...entries.filter((e) => !(e.title === title && e.body === currentText))].slice(0, 120);
     await persistVaultEntries(entries);
     try { navigator.vibrate?.(12); } catch {}
-    flashStatus('금고에 암호화 저장됨');
+    flashStatus('저장됨');
   }
 
   async function deleteVaultEntry(id: string) {
     entries = entries.filter((e) => e.id !== id);
     await persistVaultEntries(entries);
-    flashStatus('금고에서 삭제됨');
   }
 
   function fmtTime(ts: number): string {
@@ -154,27 +140,26 @@
   $effect(() => {
     if (open) {
       titleDraft = suggestTitle(currentText);
-      query = '';
       void loadVaultEntries();
     }
   });
 </script>
 
-<!-- 3. OUT: Clean Swiss-White Memo Vault Sheet (Save, Load, New Page, GroundBox) -->
+<!-- 3. OUT: Pure Top-Level Centered Modal (Zero Splitter Clipping!) — ONLY 저장 · 불러오기 · 저장된 항목들 -->
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div
     data-no-stage-swipe="1"
-    class="fixed inset-0 z-50 flex items-end justify-center bg-black/35 sm:items-center sm:p-4"
+    class="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[1px]"
     onclick={(e) => e.target === e.currentTarget && onClose()}
   >
-    <div class="flex max-h-[82dvh] w-full max-w-[400px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+    <div class="flex max-h-[78dvh] w-full max-w-[360px] flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
       <div class="gt-hairline-b flex shrink-0 items-center justify-between px-4 py-3">
         <div class="flex items-center gap-2">
-          <span class="text-[15px] font-extrabold tracking-tight text-slate-900">메모 금고</span>
-          <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
-            암호화 보관 · {entries.length}
-          </span>
+          <span class="text-[15px] font-extrabold text-slate-900">금고</span>
+          {#if statusMsg}
+            <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">{statusMsg}</span>
+          {/if}
         </div>
         <button
           type="button"
@@ -186,106 +171,56 @@
         </button>
       </div>
 
-      <!-- Save Current Page Into Vault -->
-      <div class="gt-hairline-b shrink-0 space-y-2 bg-slate-50/80 px-4 py-3">
-        <div class="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2">
-          <span class="text-[11px] font-bold text-emerald-900">GroundBox 앱과 바로 연동하려면 최신 앱이 필요해요</span>
-          <a
-            href="https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk"
-            onclick={(e) => {
-              e.preventDefault();
-              const url = 'https://github.com/HoyongNa/GroundBox/releases/latest/download/GroundBox-latest-android.apk';
-              if (window.location.host === 'appassets.androidplatform.net') window.location.href = url;
-              else window.open(url, '_blank', 'noopener,noreferrer');
-            }}
-            class="shrink-0 rounded-lg bg-emerald-700 px-2.5 py-1 text-[10.5px] font-bold text-white"
-          >GroundBox 설치</a>
-        </div>
-        <div class="flex items-center justify-between">
-          <span class="text-[11.5px] font-bold text-slate-500">현재 메모 {pageNumber}쪽 저장</span>
-          {#if statusMsg}
-            <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">{statusMsg}</span>
-          {/if}
-        </div>
-        <div class="flex items-center gap-1.5">
-          <input
-            type="text"
-            bind:value={titleDraft}
-            placeholder="메모 제목"
-            class="h-9.5 min-w-0 flex-1 rounded-xl bg-white px-3 text-[13px] font-semibold text-slate-900 outline-none"
-            style="border: var(--gt-px) solid var(--gt-line-strong);"
-          />
-          <button
-            type="button"
-            onclick={saveCurrentToVault}
-            class="h-9.5 shrink-0 cursor-pointer rounded-xl bg-[#111113] px-3.5 text-[12.5px] font-bold text-white transition active:scale-95"
-          >금고 저장</button>
-        </div>
-        <div class="flex items-center gap-1.5 pt-0.5">
-          <button
-            type="button"
-            onclick={() => {
-              const body = currentText.trim();
-              if (!body) { flashStatus('메모장이 비어 있습니다'); return; }
-              onSendToGroundBox(titleDraft.trim() || suggestTitle(body), body);
-              flashStatus('GroundBox 앱으로 보냄');
-            }}
-            class="h-7.5 flex-1 cursor-pointer rounded-lg bg-emerald-50 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
-          >GroundBox 앱으로 보내기</button>
-          <button
-            type="button"
-            onclick={() => {
-              const body = currentText.trim();
-              if (!body) { flashStatus('메모장이 비어 있습니다'); return; }
-              onExportTextFile(titleDraft.trim() || suggestTitle(body), body);
-              flashStatus('텍스트 파일 저장됨');
-            }}
-            class="h-7.5 flex-1 cursor-pointer rounded-lg bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-100"
-            style="border: var(--gt-px) solid var(--gt-line-strong);"
-          >파일(.txt) 내보내기</button>
-        </div>
+      <!-- 1. 저장 -->
+      <div class="gt-hairline-b flex shrink-0 items-center gap-1.5 bg-slate-50/80 px-4 py-3">
+        <input
+          type="text"
+          bind:value={titleDraft}
+          placeholder="저장할 메모 이름"
+          class="h-10 min-w-0 flex-1 rounded-xl bg-white px-3 text-[13px] font-semibold text-slate-900 outline-none"
+          style="border: var(--gt-px) solid var(--gt-line-strong);"
+        />
+        <button
+          type="button"
+          onclick={saveCurrentToVault}
+          class="h-10 shrink-0 cursor-pointer rounded-xl bg-[#111113] px-4 text-[13px] font-bold text-white transition active:scale-95"
+        >저장</button>
       </div>
 
-      <!-- Saved Vault Memos List (1-Tap Load) -->
+      <!-- 2. 저장된 항목들 + 불러오기 -->
       <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        {#if entries.length > 2}
-          <input
-            type="search"
-            bind:value={query}
-            placeholder="금고 메모 검색"
-            class="mb-2.5 h-8.5 w-full rounded-xl bg-slate-50 px-3 text-[12.5px] outline-none"
-            style="border: var(--gt-px) solid var(--gt-line-strong);"
-          />
-        {/if}
+        <div class="mb-2 text-[11.5px] font-bold text-slate-400">저장된 항목 ({entries.length})</div>
 
-        {#if filteredEntries.length === 0}
+        {#if entries.length === 0}
           <div class="py-10 text-center text-[12.5px] text-slate-400">
-            {entries.length === 0 ? '아직 금고에 저장된 메모가 없습니다' : '검색 결과가 없습니다'}
+            저장된 항목이 없습니다
           </div>
         {:else}
           <div class="space-y-2">
-            {#each filteredEntries as item (item.id)}
+            {#each entries as item (item.id)}
               <div class="rounded-2xl bg-white p-3" style="border: var(--gt-px) solid var(--gt-line-strong);">
-                <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
                   <div class="min-w-0 truncate text-[13.5px] font-bold text-slate-900">{item.title}</div>
                   <span class="shrink-0 font-mono text-[10px] text-slate-400">{fmtTime(item.savedAt)}</span>
                 </div>
-                <pre class="mt-1.5 max-h-[48px] overflow-hidden whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-2 py-1.5 font-mono text-[11px] leading-[1.45] text-slate-600">{item.body}</pre>
-                <div class="mt-2 flex items-center justify-end gap-1.5">
+                <div class="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[11.5px] leading-[1.45] text-slate-500">
+                  {item.body}
+                </div>
+                <div class="mt-2.5 flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onclick={() => { onLoadIntoCurrent(item.body, item.title); onClose(); }}
-                    class="h-7 cursor-pointer rounded-lg bg-[#111113] px-2.5 text-[11px] font-bold text-white active:scale-95"
+                    class="h-7.5 cursor-pointer rounded-lg bg-[#111113] px-3 text-[11.5px] font-bold text-white active:scale-95"
                   >불러오기</button>
                   <button
                     type="button"
                     onclick={() => { onLoadIntoNewPage(item.body, item.title); onClose(); }}
-                    class="h-7 cursor-pointer rounded-lg bg-slate-100 px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 active:scale-95"
-                  >새 쪽으로</button>
+                    class="h-7.5 cursor-pointer rounded-lg bg-slate-100 px-2.5 text-[11.5px] font-bold text-slate-700 active:scale-95"
+                  >새 쪽</button>
                   <button
                     type="button"
                     onclick={() => deleteVaultEntry(item.id)}
-                    class="h-7 cursor-pointer rounded-lg px-2 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                    class="h-7.5 cursor-pointer rounded-lg px-2 text-[11.5px] font-bold text-rose-600 hover:bg-rose-50"
                   >삭제</button>
                 </div>
               </div>

@@ -17,6 +17,7 @@
   import TalkIcons from '../pkg_ui_talk_shell/TalkIcons.svelte';
   import PhotoBgStage from '../pkg_ui_talk_stage/PhotoBgStage.svelte';
   import SelfNotepadStage from '../pkg_ui_talk_stage/SelfNotepadStage.svelte';
+  import MemoVaultModal from '../pkg_ui_talk_stage/MemoVaultModal.svelte';
   import TalkSplitterBar from '../pkg_ui_talk_stage/TalkSplitterBar.svelte';
   import { sanitizeRoomBgConfig } from '../pkg_talk_webcrypto/talk_crypto';
   import {
@@ -59,7 +60,16 @@
   let nameDraft = $state('');
   let splitContainerEl = $state<HTMLDivElement | null>(null);
   let splitterRef = $state<{ glideTo: (r: number, v?: number) => void } | null>(null);
-  let notepadRef = $state<{ handleHorizontalSwipe: (dir: 'next' | 'prev') => boolean } | null>(null);
+  let notepadRef = $state<{
+    handleHorizontalSwipe: (dir: 'next' | 'prev') => boolean;
+    loadVaultTextIntoCurrent: (txt: string, title?: string) => void;
+    loadVaultTextIntoNewPage: (txt: string, title?: string) => void;
+  } | null>(null);
+  let memoVaultModal = $state<{ open: boolean; text: string; pageNumber: number }>({
+    open: false,
+    text: '',
+    pageNumber: 1,
+  });
   let containerHeight = $state(560);
   let splitRatio = $state(0.5);
   let scrollEl = $state<HTMLDivElement | null>(null);
@@ -1440,6 +1450,9 @@
             topBg={room.topBg || null}
             onRunCommand={runCommandInSelfTerminal}
             onSaveToPhone={(title, body) => talk.saveMemoTextFile(title, body)}
+            onOpenVaultModal={(txt, pageNum) => {
+              memoVaultModal = { open: true, text: txt, pageNumber: pageNum };
+            }}
           />
         {:else}
           <PhotoBgStage
@@ -1668,6 +1681,15 @@
         onChangeRatio={(r) => { splitRatio = r; }}
       />
     </div>
+
+    <MemoVaultModal
+      open={memoVaultModal.open}
+      currentText={memoVaultModal.text}
+      pageNumber={memoVaultModal.pageNumber}
+      onClose={() => { memoVaultModal = { ...memoVaultModal, open: false }; }}
+      onLoadIntoCurrent={(txt, title) => { notepadRef?.loadVaultTextIntoCurrent(txt, title); }}
+      onLoadIntoNewPage={(txt, title) => { notepadRef?.loadVaultTextIntoNewPage(txt, title); }}
+    />
 
     {#if showLangSheet}
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
